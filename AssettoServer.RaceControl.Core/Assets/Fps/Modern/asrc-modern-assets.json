@@ -306,7 +306,7 @@
       "sharedAnimations": "officer",
       "source": "FPS/Characters/Ghost_IURgXpX/Ghost.blend",
       "sourceSha256": "93b0d5b59937fb204753ef637b58d535cf5d6c931c5a01b1651016b0a4319449",
-      "redistributionRightsConfirmedByUser": false,
+      "redistributionRightsConfirmedByUser": true,
       "teamSkins": {
         "team1": "embedded original uniform and gear",
         "team2Uniform": "asrc_modern_ghost_team2_uniform.png",

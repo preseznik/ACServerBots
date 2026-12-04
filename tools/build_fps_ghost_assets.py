@@ -23,6 +23,7 @@ import build_fps_modern_assets as modern
 
 
 GHOST_FILE = "asrc_modern_ghost_carbine.kn5"
+CLEARED_GHOST_SOURCE_SHA256 = "93b0d5b59937fb204753ef637b58d535cf5d6c931c5a01b1651016b0a4319449"
 GHOST_UNIFORM = "asrc_modern_ghost_team2_uniform.png"
 GHOST_GEAR = "asrc_modern_ghost_team2_gear.png"
 GROUPS = ("HEAD", "UNIFORM", "GEAR")
@@ -488,12 +489,13 @@ def main():
     render_pose(rig, output / "asrc_operator_ghost.png", textured=True, portrait=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(cache / "ghost-production.blend"), compress=True)
     triangles = sum(modern.triangle_count(o) for o in bpy.context.scene.objects if o.type == "MESH")
+    source_sha256 = modern.sha256(Path(options.source))
     metadata = {
         "file": GHOST_FILE, "triangles": triangles, "materials": 4, "bones": 68,
         "clips": list(modern.OPERATOR_CLIPS), "sharedAnimations": "officer",
         "source": "FPS/Characters/Ghost_IURgXpX/Ghost.blend",
-        "sourceSha256": modern.sha256(Path(options.source)),
-        "redistributionRightsConfirmedByUser": False,
+        "sourceSha256": source_sha256,
+        "redistributionRightsConfirmedByUser": source_sha256 == CLEARED_GHOST_SOURCE_SHA256,
         "teamSkins": {"team1": "embedded original uniform and gear",
                       "team2Uniform": GHOST_UNIFORM, "team2Gear": GHOST_GEAR},
     }

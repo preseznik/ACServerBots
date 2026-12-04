@@ -1,4 +1,4 @@
-# Local release packaging
+# Release packaging
 
 Version **0.1.7** builds from the published 0.1.6 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
@@ -8,13 +8,12 @@ metadata in `Release/Release.props`.
 Build all Windows x64 artifacts with:
 
 ```powershell
-pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1 -LocalReview
+pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
 ```
 
 Output directory for this build is `dist/v0.1.7/`. An existing version directory is never overwritten.
-`-LocalReview` records the local-only intent in the release manifest and permits
-packaging the current Ghost assets without changing their redistribution record.
-The default public-package check still requires Ghost-specific permission.
+`-LocalReview` produces a local-only package. The default public build checks the
+Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
 the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
@@ -132,9 +131,10 @@ network addresses/ports and remembered page/session state are reset. No previous
 presets or history are imported. Existing saved settings and arena customizations
 take precedence over these templates.
 
-Retain all map READMEs and notices. Some map artwork notices explicitly restrict
-public distribution pending provenance review. This is a local review release;
-no public upload is performed or implied.
+On 2026-12-04 the project maintainer confirmed the rights to redistribute Nuketown 2020,
+Dust II, Fire Pit, Krvava Rotunda, and Shipment 1519, including their bundled artwork, in
+the public Race Control 0.1.7 GitHub release. The original map READMEs and attributions
+are retained. The Ghost model and skin confirmation is recorded in `docs/fps-operators.md`.
 
 The analysis below records the original architecture and decisions. Its proposed
 steps and pre-implementation evidence are historical; the implementation above

@@ -132,14 +132,14 @@ folder select an administrator installation when prompted by Setup.
 
 FPS clients need CSP 0.3.0-preview520 or newer, the host's carrier car and arena.
 Cars, other tracks, Assetto Corsa, Content Manager and CSP are supplied separately.
-Retain each map README and its artwork/provenance restrictions. Some map notices
-restrict public distribution pending artwork review; this is a local review build.
+Retain the original map READMEs and artwork attributions. The corresponding source
+includes the release-specific redistribution record in docs/release-packaging.md.
 The server delivers its versioned online Lua/model archives when an FPS session
 runs; the local client ZIP supplies the HUD, audio, and shared visual assets.
 Racing works without the optional FPS pack.
 
 Download buttons fetch this exact compatible fork release, not upstream/latest.
-For this local release use Import ZIP until the assets are published at:
+You can import the ZIPs offline or download the published assets at:
 https://github.com/preseznik/ACServerBots/releases/tag/race-control-v$version
 
 Source: RaceControl-$version-Source.zip accompanies this release and contains

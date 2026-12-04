@@ -136,10 +136,10 @@ Distance LODs and custom Ghost first-person arms are deferred.
 
 ## Redistribution and local packaging
 
-Ghost-specific redistribution permission is **not recorded**. Existing Officer/carbine permission
-does not cover Ghost, and the supplied folder has no license. The manifest records this explicitly;
-`Build-RaceControlRelease.ps1` stops before creating a public release while permission is missing.
-Do not change that flag without recording the actual permission and its scope.
+On 2026-12-04 the project maintainer confirmed the rights to redistribute the bundled Ghost
+character model and its skins publicly on GitHub with Race Control 0.1.7. The manifest records
+the confirmation for the Ghost source identified by its SHA-256. A different source requires
+its own confirmation.
 
 Local development builds go in `F:\Coding\Codex\Mods\AssettoCorsaMods\out-race-control`, using
 `tools/Publish-RaceControl.ps1` with its default output directory. Saved launcher settings can point
@@ -147,5 +147,4 @@ to `out-race-control\lib\Server`; building into a different directory does not u
 server, and can leave the launcher serving an old FPS menu. Verify the staged server's protocol and
 Modern archive revision when checking a delivered update.
 
-Generated development assets and packages are for local validation until permission and live
-acceptance are complete.
+Live visual and performance acceptance are tracked above.
