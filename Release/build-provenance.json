@@ -1,6 +1,6 @@
 {
-  "version": "0.1.7",
-  "baselineCommit": "f3c6a588fd8d0edf979c8f36f15f2479e31fcc33",
+  "version": "0.1.8",
+  "baselineCommit": "4121e460ebad31981b5d0b2a91746334c3c0d01b",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.6 with gearing-based full-skill speed ceilings, start/finish braking corrections, and improved player awareness during following and overtakes. Uses FPS client pack 60 and map pack 2."
+  "sourceSelection": "Race Control 0.1.7 with registered and portable Content Manager discovery and accessible server join links."
 }

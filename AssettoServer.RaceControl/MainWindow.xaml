@@ -1152,10 +1152,16 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Joining" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="After launch, other PCs on the same network can find the event under Content Manager → Drive → Online → LAN. If they can't (another subnet, or a VPN such as Tailscale), Launch &amp; Live shows the address to join with and a Content Manager link to copy."
+                                    <TextBlock Text="Copy your configured join details before launch, or the active server's details while it runs. Players can also find the running server in Content Manager under Drive → Online → LAN."
                                                TextWrapping="Wrap" Margin="0,0,0,12" />
-                                    <Button Content="Open Content Manager" Command="{Binding OpenContentManagerCommand}" HorizontalAlignment="Left"
-                                            ToolTip="Launch Content Manager so this PC can browse or join the server under Online → LAN." />
+                                    <WrapPanel>
+                                        <Button Content="Open Content Manager" Command="{Binding OpenContentManagerCommand}" Margin="0,0,7,7"
+                                                ToolTip="Launch Content Manager, or browse to its executable if Race Control cannot find it." />
+                                        <Button Content="Copy CM link" Command="{Binding CopyJoinLinkCommand}" Margin="0,0,7,7"
+                                                ToolTip="Copy an acmanager:// link for the server. No password is included." />
+                                        <Button Content="Copy address" Command="{Binding CopyJoinAddressCommand}" Margin="0,0,0,7"
+                                                ToolTip="Copy the IP and HTTP port for joining manually in Content Manager." />
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

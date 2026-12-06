@@ -65,6 +65,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private double _gridPopulationMaximumPowerToWeight = 350;
     private InstanceSummary? _selectedRecentInstance;
     private StagedInstance? _lastInstance;
+    private string? _selectedContentManagerExecutable;
     private bool _isBusy;
     private int _selectedPageIndex;
     private string _statusText = "Ready";
@@ -154,9 +155,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                   && File.Exists(Path.Combine(_paths.WorkingInstanceDirectory,
                       "race-control-instance.json")));
         OpenInstanceCommand = new RelayCommand(OpenInstance, () => _lastInstance is not null || SelectedRecentInstance is not null);
-        OpenContentManagerCommand = new RelayCommand(OpenContentManager);
-        CopyJoinAddressCommand = new RelayCommand(() => CopyJoinText(JoinInfo?.Endpoint, "Join address"), () => HasJoinInfo);
-        CopyJoinLinkCommand = new RelayCommand(() => CopyJoinText(JoinInfo?.ContentManagerLink, "Content Manager join link"), () => HasJoinInfo);
+        OpenContentManagerCommand = new RelayCommand(() => OpenContentManager());
+        CopyJoinAddressCommand = new RelayCommand(() => CopyJoinText(asLink: false));
+        CopyJoinLinkCommand = new RelayCommand(() => CopyJoinText(asLink: true));
         JoinFromThisPcCommand = new RelayCommand(JoinFromThisPc, () => HasJoinInfo);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
 
@@ -171,8 +172,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!IsServerRunning)
                 ClearLiveDriverNames();
             OnPropertyChanged(nameof(JoinSummary));
-            CopyJoinAddressCommand.RaiseCanExecuteChanged();
-            CopyJoinLinkCommand.RaiseCanExecuteChanged();
             JoinFromThisPcCommand.RaiseCanExecuteChanged();
             RaiseCommandStates();
         });
@@ -908,6 +907,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ServerJoinInfo? JoinInfo => IsServerRunning && !_processController.IsSimulation ? _lastInstance?.Join : null;
     public bool HasJoinInfo => JoinInfo is not null;
     public string JoinSummary => JoinInfo?.Summary ?? string.Empty;
+
+    private ServerJoinInfo? ShareableJoinInfo => _processController.State == ServerProcessState.Stopped
+        || _processController.IsSimulation
+            ? ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort)
+            : _lastInstance?.Join;
 
     public async Task InitializeAsync(ApplicationSettings? settings = null)
     {
@@ -2730,19 +2734,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            // No handler for acmanager:// links means Content Manager isn't installed or registered.
-            StatusText = "Content Manager didn't open. Install it, or join by address under Online in Content Manager.";
+            // A portable copy can accept the join link as an argument without Windows registration.
+            if (OpenContentManager(join.ContentManagerLink))
+                StatusText = $"Opening Content Manager to join {join.Endpoint}…";
         }
     }
 
-    private void CopyJoinText(string? text, string label)
+    private void CopyJoinText(bool asLink)
     {
-        if (string.IsNullOrEmpty(text))
+        if (ShareableJoinInfo is not { } join)
+        {
+            StatusText = "Choose a specific bind address and a valid HTTP port on the Network tab to copy join details.";
             return;
+        }
+
+        string text = asLink ? join.ContentManagerLink : join.Endpoint;
+        string label = asLink ? "Content Manager join link" : "Join address";
         try
         {
             Clipboard.SetText(text);
-            StatusText = $"{label} copied: {text}";
+            StatusText = JoinInfo is not null
+                ? $"{label} copied: {text}"
+                : $"{label} copied for the configured server: {text}. Start the server to accept connections.";
         }
         catch (System.Runtime.InteropServices.ExternalException exception)
         {
@@ -2751,21 +2764,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OpenContentManager()
+    private bool OpenContentManager(string? joinLink = null)
     {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AcTools Content Manager");
-        var executable = new[]
-        {
-            Path.Combine(directory, "Content Manager.exe"),
-            Path.Combine(directory, "Content Manager", "Content Manager.exe"),
-        }.FirstOrDefault(File.Exists);
+        string? executable = File.Exists(_selectedContentManagerExecutable)
+            ? _selectedContentManagerExecutable
+            : InstallationLocator.FindContentManagerExecutable(Preset.AssettoCorsaRoot);
         if (executable is null)
         {
-            StatusText = "Content Manager executable was not found in its local application folder.";
-            return;
+            var dialog = new OpenFileDialog
+            {
+                Title = "Locate Content Manager",
+                FileName = "Content Manager.exe",
+                Filter = "Applications (*.exe)|*.exe",
+            };
+            if (dialog.ShowDialog() != true)
+            {
+                StatusText = "Content Manager location is unknown. Use Copy CM link or Copy address in Network → Joining.";
+                return false;
+            }
+
+            executable = _selectedContentManagerExecutable = dialog.FileName;
         }
 
-        Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
+        try
+        {
+            var startInfo = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(executable)!,
+            };
+            if (joinLink is not null)
+                startInfo.ArgumentList.Add(joinLink);
+            Process.Start(startInfo);
+            return true;
+        }
+        catch (Win32Exception exception)
+        {
+            StatusText = $"Could not open Content Manager ({exception.Message}). Use Copy CM link or Copy address in Network → Joining.";
+            return false;
+        }
     }
 
     private void RefreshSavedPresets()

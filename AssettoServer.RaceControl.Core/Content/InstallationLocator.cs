@@ -6,6 +6,46 @@ namespace AssettoServer.RaceControl.Core.Content;
 public static class InstallationLocator
 {
     [SupportedOSPlatform("windows")]
+    public static string? FindContentManagerExecutable(string? assettoCorsaRoot)
+    {
+        using var registration = Registry.ClassesRoot.OpenSubKey(@"acmanager\shell\open\command");
+        return FindContentManagerExecutable(registration?.GetValue(null) as string,
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), assettoCorsaRoot);
+    }
+
+    internal static string? FindContentManagerExecutable(string? registeredCommand, string localAppData,
+        string? assettoCorsaRoot)
+    {
+        string? command = registeredCommand?.Trim();
+        if (!string.IsNullOrEmpty(command))
+        {
+            bool quoted = command[0] == '"';
+            int end = quoted ? command.IndexOf('"', 1) : command.IndexOfAny([' ', '\t']);
+            string path = quoted ? (end > 0 ? command[1..end] : string.Empty)
+                : (end >= 0 ? command[..end] : command);
+            if (Path.IsPathFullyQualified(path)
+                && string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(path))
+                return path;
+        }
+
+        const string executableName = "Content Manager.exe";
+        string localDirectory = Path.Combine(localAppData, "AcTools Content Manager");
+        var candidates = new List<string>
+        {
+            Path.Combine(localDirectory, executableName),
+            Path.Combine(localDirectory, "Content Manager", executableName),
+        };
+        if (!string.IsNullOrWhiteSpace(assettoCorsaRoot))
+        {
+            candidates.Add(Path.Combine(assettoCorsaRoot, executableName));
+            candidates.Add(Path.Combine(assettoCorsaRoot, "Content Manager", executableName));
+        }
+
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    [SupportedOSPlatform("windows")]
     public static string? FindAssettoCorsaRoot()
     {
         var candidates = new List<string>
