@@ -8,7 +8,8 @@ namespace AssettoServer.RaceControl.Core.Validation;
 
 public sealed class RaceControlValidator
 {
-    public ValidationResult Validate(RaceControlPreset preset, AcContentCatalog? catalog)
+    public ValidationResult Validate(RaceControlPreset preset, AcContentCatalog? catalog,
+        RaceStartRequirement? startRequirement = null)
     {
         ArgumentNullException.ThrowIfNull(preset);
         var messages = new List<ValidationMessage>();
@@ -119,7 +120,7 @@ public sealed class RaceControlValidator
 
             if (car is not null)
             {
-                ErrorIf(messages, car.DataAcdPath is null, $"Grid[{index}]", $"{car.DisplayName} has no data.acd checksum source.");
+                ErrorIf(messages, !car.HasDataAcd, $"Grid[{index}]", $"{car.DisplayName} has no data.acd checksum source.");
                 ErrorIf(messages, preset.Bots.Enabled
                                   && (slot.Mode is SlotMode.Auto or SlotMode.Fixed)
                                   && slot.DriverSteamIds.Count == 0
@@ -145,6 +146,11 @@ public sealed class RaceControlValidator
         {
             ValidateDriverReservations(messages, preset);
             ValidateTeamCars(messages, preset);
+            var requirement = startRequirement ?? RaceStartRequirement.Resolve(preset);
+            var effectiveSlots = ServerConfigurationRenderer.EffectiveSlotOrder(preset.Grid, preset.Mode, track?.PitBoxes ?? 254)
+                .Select(index => preset.Grid[index]);
+            if (requirement.Validate(preset, effectiveSlots) is { } waitError)
+                messages.Add(new(ValidationSeverity.Error, "Grid", waitError));
         }
 
         ErrorIf(messages, !isFps && preset.Sessions.PracticeEnabled && preset.Sessions.PracticeMinutes is < 1 or > 1440, "Sessions", "Practice duration must be 1..1440 minutes.");
@@ -270,7 +276,7 @@ public sealed class RaceControlValidator
 
         var carrier = catalog?.Cars.FirstOrDefault(car => car.Id.Equals(fps.CarrierCarId, StringComparison.OrdinalIgnoreCase));
         ErrorIf(messages, catalog is not null && carrier is null, "Fps.CarrierCarId", $"FPS carrier car '{fps.CarrierCarId}' is not installed.");
-        ErrorIf(messages, catalog is not null && carrier?.DataAcdPath is null, "Fps.CarrierCarId", "The FPS carrier car has no data.acd checksum source.");
+        ErrorIf(messages, catalog is not null && carrier?.HasDataAcd != true, "Fps.CarrierCarId", "The FPS carrier car has no data.acd checksum source.");
 
         var arena = fps.Arena;
         ErrorIf(messages, arena is null, "Fps.Arena", "Prepare this layout as an FPS arena before launching it.");

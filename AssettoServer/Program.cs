@@ -442,7 +442,7 @@ public static class Program
         try
         {
             var config = new ACServerConfiguration(preset, ConfigurationLocations,
-                _loadPluginsFromWorkdir, _generatePluginConfigs, null);
+                _loadPluginsFromWorkdir, _generatePluginConfigs, null, isRaceSimulation: true);
             if (!config.Extra.EnableAi || config.Extra.AiParams.Behavior != AiBehaviorMode.Race)
                 throw new ConfigurationException("--simulate-race requires EnableAi: true and AiParams Behavior: Race");
             if (!config.Sessions.Any(session => session.Type == Shared.Model.SessionType.Race))

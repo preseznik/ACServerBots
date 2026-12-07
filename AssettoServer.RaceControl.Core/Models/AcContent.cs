@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AssettoServer.RaceControl.Core.Models;
 
 public sealed record AcContentCatalog(
@@ -26,7 +28,13 @@ public sealed record AcCar(
     double? TopSpeedKmh,
     int? Year = null)
 {
+    public string? Version { get; init; }
     public string DisplayName => string.IsNullOrWhiteSpace(Brand) ? Name : $"{Brand} {Name}";
+    public string PickerLabel => string.IsNullOrWhiteSpace(Version)
+        ? $"{DisplayName} · {Id}"
+        : $"{DisplayName} · {Version} · {Id}";
+    [JsonIgnore]
+    public bool HasDataAcd => File.Exists(DataAcdPath);
     public double? PowerToWeightHpPerTonne =>
         PowerHp is > 0 && MassKg is > 0 ? PowerHp / (MassKg / 1000d) : null;
 }

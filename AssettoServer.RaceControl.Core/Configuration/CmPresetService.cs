@@ -100,7 +100,7 @@ public sealed class CmPresetService
         }
 
         Directory.CreateDirectory(destination);
-        var rendered = renderer.Render(preset, catalog);
+        var rendered = renderer.Render(preset, catalog, startRequirement: RaceStartRequirement.Off);
         rendered.ServerConfiguration.Save(Path.Combine(destination, "server_cfg.ini"));
         rendered.EntryList.Save(Path.Combine(destination, "entry_list.ini"));
         return destination;

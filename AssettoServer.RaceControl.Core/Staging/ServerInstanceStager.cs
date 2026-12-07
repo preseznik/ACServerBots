@@ -41,9 +41,10 @@ public sealed class ServerInstanceStager
         RaceControlPreset preset,
         AcContentCatalog catalog,
         IProgress<StagingProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RaceStartRequirement? startRequirement = null)
     {
-        var validation = _validator.Validate(preset, catalog);
+        var validation = _validator.Validate(preset, catalog, startRequirement);
         if (!validation.IsValid)
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine,
@@ -78,7 +79,7 @@ public sealed class ServerInstanceStager
         }
         Directory.CreateDirectory(Path.Combine(root, "plugins"));
 
-        var rendered = _renderer.Render(preset, catalog);
+        var rendered = _renderer.Render(preset, catalog, startRequirement: startRequirement);
         var presetRoot = Path.Combine(root, "presets", PresetName);
         Directory.CreateDirectory(presetRoot);
         await WriteRenderedConfigurationAsync(presetRoot, rendered, cancellationToken);
@@ -118,7 +119,7 @@ public sealed class ServerInstanceStager
                 if (physicalGridSlots < 2)
                     throw new InvalidOperationException("The selected layout exposes fewer than two physical AC_START grid positions.");
                 int requestedSlots = racingSlots;
-                rendered = _renderer.Render(preset, catalog, physicalGridSlots);
+                rendered = _renderer.Render(preset, catalog, physicalGridSlots, startRequirement);
                 await WriteRenderedConfigurationAsync(presetRoot, rendered, cancellationToken);
                 progress?.Report(new("Physics",
                     $"Layout contains {physicalGridSlots} physical grid positions; reduced the racing grid from {requestedSlots} to {rendered.EffectiveGrid.Count(slot => slot.Mode != SlotMode.Spectator)} slots.",

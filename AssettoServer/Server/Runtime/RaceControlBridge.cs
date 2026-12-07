@@ -277,6 +277,8 @@ public sealed class RaceControlBridge : IHostedService
         {
             return command.Command.ToLowerInvariant() switch
             {
+                "start" or "restart" when _sessionManager.IsWaitingForRacePlayers =>
+                    $"Race {command.Command} queued. Waiting for ready players ({_sessionManager.CountReadyRacePlayers()}/{_sessionManager.RequiredRacePlayers}).",
                 "simulation_time_scale" => $"Simulation time acceleration set to {_runtimeOptions.TargetRealTimeFactor:F0}x.",
                 "bot_stop" => $"Bot {command.SessionId} stopped.",
                 "bot_go" => $"Bot {command.SessionId} returned to AI control.",
@@ -474,6 +476,9 @@ public sealed class RaceControlBridge : IHostedService
                 countdownMilliseconds = Math.Max(0, session.StartTimeMilliseconds - now),
                 timeLeftMilliseconds = session.TimeLeftMilliseconds,
                 laps = session.Configuration.Laps,
+                waitingForRacePlayers = _sessionManager.IsWaitingForRacePlayers,
+                readyRacePlayers = _sessionManager.CountReadyRacePlayers(),
+                requiredRacePlayers = _sessionManager.RequiredRacePlayers,
             },
             lastCommand = _lastCommandId == null ? null : new
             {

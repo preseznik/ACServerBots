@@ -91,11 +91,20 @@ public sealed class SessionOptions
     public int RaceOverTimeSeconds { get; set; } = 60;
     public int ResultScreenSeconds { get; set; } = 30;
     public bool ReverseGrid { get; set; }
+    public ExpectedPlayersMode ExpectedPlayers { get; set; }
+    public int ManualPlayerCount { get; set; } = 2;
     /// <summary>
     /// How long a reserved car keeps its race result after its driver leaves, so a listed teammate can
     /// take over. 0 disables driver changes.
     /// </summary>
     public int DriverSwapGraceMinutes { get; set; } = 5;
+}
+
+public enum ExpectedPlayersMode
+{
+    Off,
+    Manual,
+    Registered,
 }
 
 public sealed class RuleOptions

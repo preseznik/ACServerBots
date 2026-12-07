@@ -10,6 +10,9 @@ public sealed class AcContentCatalogCacheTests
     {
         using var factory = new TestContentFactory();
         factory.CreateInstallation(8, true, "car_one", "car_two");
+        string cars = Path.Combine(factory.AcRoot, "content", "cars");
+        File.WriteAllText(Path.Combine(cars, "car_one", "ui", "ui_car.json"), """{"name":"Test GT","VERSION":"v1.2"}""");
+        File.WriteAllText(Path.Combine(cars, "car_two", "ui", "ui_car.json"), """{"name":"Test GT","version":2.0}""");
         var expected = factory.Scan();
         var cache = new AcContentCatalogCache(Path.Combine(factory.DataRoot, "Cache", "Content"));
 
@@ -20,6 +23,8 @@ public sealed class AcContentCatalogCacheTests
         Assert.Multiple(() =>
         {
             Assert.That(actual!.Cars.Select(car => car.Id), Is.EqualTo(expected.Cars.Select(car => car.Id)));
+            Assert.That(actual.Cars.Select(car => car.PickerLabel),
+                Is.EqualTo(new[] { "Test GT · v1.2 · car_one", "Test GT · 2.0 · car_two" }));
             Assert.That(actual.Tracks.Select(track => track.Key), Is.EqualTo(expected.Tracks.Select(track => track.Key)));
             Assert.That(actual.Tracks.Single().PitBoxes, Is.EqualTo(8));
             Assert.That(actual.Weather.Select(weather => weather.Id), Is.EqualTo(expected.Weather.Select(weather => weather.Id)));

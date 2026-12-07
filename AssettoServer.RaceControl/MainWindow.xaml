@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:controls="clr-namespace:AssettoServer.RaceControl.Controls"
+        xmlns:models="clr-namespace:AssettoServer.RaceControl.Core.Models;assembly=AssettoServer.RaceControl.Core"
         mc:Ignorable="d"
         Title="AssettoServer Race Control"
         Width="1480" Height="900" MinWidth="1120" MinHeight="720"
@@ -332,15 +333,16 @@
             </TabItem>
 
             <TabItem Header="{Binding GridTabTitle}">
-                <Grid Margin="24">
+                <Grid Margin="24,16">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="{Binding GridSectionTitle}" FontSize="22" FontWeight="SemiBold" />
@@ -357,7 +359,7 @@
                                     ToolTip="Append a grid entry based on the selected row, or the last row if none is selected." />
                         </StackPanel>
                     </Grid>
-                    <Grid Grid.Row="1" Margin="0,0,0,14">
+                    <Grid Grid.Row="1" Margin="0,0,0,10">
                         <Grid.Style>
                             <Style TargetType="Grid">
                                 <Setter Property="Visibility" Value="Visible" />
@@ -373,7 +375,7 @@
                             <ColumnDefinition Width="12" />
                             <ColumnDefinition Width="2*" />
                         </Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource Card}" Margin="0">
+                        <Border Style="{StaticResource Card}" Margin="0" Padding="18,10">
                             <StackPanel>
                                 <TextBlock Text="Populate by characteristics" Style="{StaticResource SectionTitle}" />
                                 <WrapPanel>
@@ -408,7 +410,7 @@
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0">
+                        <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0" Padding="18,10">
                             <StackPanel>
                                 <TextBlock Text="Favorite grids" Style="{StaticResource SectionTitle}" />
                                 <Grid Margin="0,0,0,8">
@@ -455,7 +457,51 @@
                             </StackPanel>
                         </Border>
                     </Grid>
-                    <DataGrid Grid.Row="2" ItemsSource="{Binding Grid}" SelectedItem="{Binding SelectedGridSlot}"
+                    <Grid Grid.Row="2" Margin="0,0,0,8">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFpsMode}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Search cars" Style="{StaticResource FieldLabel}" Margin="0,0,8,0" />
+                        <TextBox x:Name="GridCarSearchBox" Grid.Column="1" Margin="0,0,8,0"
+                                 Text="{Binding GridCarSearch, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search cars"
+                                 ToolTip="Search by name, brand, version or car folder ID." />
+                        <Grid Grid.Column="2">
+                            <ComboBox x:Name="GridCarPicker" ItemsSource="{Binding GridCarMatches}" SelectedItem="{Binding SelectedGridCar}"
+                                      DisplayMemberPath="PickerLabel" AutomationProperties.Name="Matching cars"
+                                      ToolTip="Select an installed car with data.acd. The version and folder ID distinguish cars with the same name." />
+                            <TextBlock Text="{Binding GridCarMatchHint}" Foreground="{DynamicResource MutedTextBrush}" Margin="8,0,24,0"
+                                       IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedGridCar}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <Button Grid.Column="3" Content="Apply to selected" Command="{Binding ApplyGridCarToSelectedCommand}"
+                                Margin="8,0,0,0" ToolTip="Set this car on the selected grid row." />
+                        <Button Grid.Column="4" Content="Apply to all slots" Command="{Binding ApplyGridCarToAllCommand}"
+                                Margin="8,0,0,0" ToolTip="Set this car on every grid row, including spectator slots." />
+                    </Grid>
+                    <DataGrid Grid.Row="3" ItemsSource="{Binding Grid}" SelectedItem="{Binding SelectedGridSlot}"
                               AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single" AlternationCount="2"
                               HorizontalScrollBarVisibility="Auto">
                         <DataGrid.Columns>
@@ -505,10 +551,13 @@
                             <DataGridTemplateColumn Header="Car" Width="2*" MinWidth="200">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <ComboBox ItemsSource="{Binding Cars}" SelectedValuePath="Id"
-                                                  SelectedValue="{Binding SelectedCarId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="DisplayName"
-                                                  IsTextSearchEnabled="True" MinWidth="210"
-                                                  ToolTip="Installed car model assigned to this human-or-bot slot. Changing it reloads the available skins." />
+                                        <Grid>
+                                            <ComboBox ItemsSource="{Binding Cars}" SelectedItem="{Binding SelectedCar}" DisplayMemberPath="PickerLabel"
+                                                      IsTextSearchEnabled="True" MinWidth="210"
+                                                      ToolTip="Installed car with data.acd. Changing it reloads the available skins." />
+                                            <TextBlock Text="{Binding UnavailableCarLabel}" Margin="8,0,24,0" TextTrimming="CharacterEllipsis"
+                                                       IsHitTestVisible="False" Foreground="{DynamicResource MutedTextBrush}" />
+                                        </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -688,10 +737,63 @@
                             </DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <Grid Grid.Row="3" Margin="0,12,0,0">
+                    <Grid Grid.Row="4" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding SlotModeHelp}"
-                                   Foreground="{DynamicResource MutedTextBrush}" />
+                        <TextBlock Text="{Binding SlotModeHelp}" Foreground="{DynamicResource MutedTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFpsMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFpsMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="Wait for players" Margin="0,0,8,0" Foreground="{DynamicResource MutedTextBrush}" />
+                            <ComboBox x:Name="ExpectedPlayersPicker" Width="175" ItemsSource="{Binding ExpectedPlayersOptions}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ExpectedPlayers}"
+                                      AutomationProperties.Name="Wait for players"
+                                      ToolTip="Wait before starting or restarting a race. Event registrations uses the roster at staging." />
+                            <TextBox x:Name="ManualPlayerCountBox" Width="58" Margin="8,0,0,0"
+                                     Text="{Binding Preset.Sessions.ManualPlayerCount, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Required player count" ToolTip="Number of ready human drivers required before a race starts or restarts.">
+                                <TextBox.Style>
+                                    <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ExpectedPlayers}" Value="{x:Static models:ExpectedPlayersMode.Manual}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBox.Style>
+                            </TextBox>
+                            <TextBlock Text="{Binding Registrations.Count, StringFormat={}{0} registered}" Margin="8,0,0,0"
+                                       Foreground="{DynamicResource MutedTextBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ExpectedPlayers}" Value="{x:Static models:ExpectedPlayersMode.Registered}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <Button Content="↑" Command="{Binding MoveSlotUpCommand}" Width="42"
                                     ToolTip="Move the selected entry one grid position forward." />
@@ -701,7 +803,7 @@
                                     ToolTip="Remove the selected entry. Race Control always retains at least two slots." />
                         </StackPanel>
                     </Grid>
-                    <Expander Grid.Row="4" Header="{Binding RegistrationsTitle}" IsExpanded="{Binding RegistrationsExpanded, Mode=TwoWay}" Margin="0,12,0,0">
+                    <Expander Grid.Row="5" Header="{Binding RegistrationsTitle}" IsExpanded="{Binding RegistrationsExpanded, Mode=TwoWay}" Margin="0,12,0,0">
                         <Expander.Style>
                             <Style TargetType="Expander">
                                 <Style.Triggers>

@@ -67,7 +67,7 @@ public sealed class GridPopulationService
     }
 
     private static bool IsBotCapable(AcCar car) =>
-        car.HasData && car.HasCollider && car.Skins.Count > 0;
+        car.HasCollider && car.Skins.Count > 0 && car.HasDataAcd;
 
     private static bool Matches(AcCar car, GridPopulationRequest request) => request.Category switch
     {

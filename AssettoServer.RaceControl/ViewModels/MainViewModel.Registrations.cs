@@ -226,7 +226,8 @@ public sealed partial class MainViewModel
             EnforceOneCarPerTeam(slot);
             return;
         }
-        if (e.PropertyName is nameof(GridSlotViewModel.DriverSteamIdsText) or nameof(GridSlotViewModel.SelectedCarId))
+        if (e.PropertyName == nameof(GridSlotViewModel.DriverSteamIdsText)
+            || (e.PropertyName == nameof(GridSlotViewModel.SelectedCarId) && !_applyingCarToAllSlots))
             RefreshRegistrations();
     }
 

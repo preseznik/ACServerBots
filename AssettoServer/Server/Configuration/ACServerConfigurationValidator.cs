@@ -30,6 +30,11 @@ public class ACServerConfigurationValidator : AbstractValidator<ACServerConfigur
             extra.RuleFor(x => x.AdminUserGroup).NotEmpty();
             extra.RuleFor(x => x.VoteKickMinimumConnectedPlayers).GreaterThanOrEqualTo((ushort)3);
             extra.RuleFor(x => x.DriverSwapGraceSeconds).InclusiveBetween(0, 3600);
+            extra.RuleFor(x => x.RequiredRacePlayers).InclusiveBetween(0, 254);
+            extra.RuleFor(x => x.RegisteredRaceDrivers).NotNull()
+                .Must((config, drivers) => drivers == null || drivers.Count == 0
+                    || (drivers.Count == config.RequiredRacePlayers && drivers.Distinct().Count() == drivers.Count))
+                .WithMessage("RegisteredRaceDrivers must list one distinct driver per required race player");
             extra.RuleFor(x => x.Fps).NotNull();
             extra.RuleFor(x => x.NetworkBindAddress)
                 .Must(PrivateNetworkAddress.IsLanOrVpnIpv4)

@@ -26,6 +26,9 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
     private readonly EntryCarManager _entryCarManager;
     private readonly Lazy<WeatherManager> _weatherManager;
     private readonly IHostApplicationLifetime _applicationLifetime;
+    private readonly object _sessionTransitionLock = new();
+    private readonly HashSet<ulong> _registeredRaceDrivers;
+    private volatile SessionTransition? _pendingRaceTransition;
     private readonly object _firstHumanRestartLock = new();
     private readonly FirstHumanSessionRestartGate _firstHumanRestartGate = new();
     private bool _firstHumanRestartPending;
@@ -39,17 +42,26 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     public long ServerTimeMilliseconds => _timeSource.ElapsedMilliseconds;
 
-    public bool IsOpen => CurrentSession.Configuration.IsOpen switch
+    public int RequiredRacePlayers => _runtimeOptions.IsRaceSimulation || _configuration.Extra.Fps.Enabled
+        ? 0 : _configuration.Extra.RequiredRacePlayers;
+    public bool IsWaitingForRacePlayers => _pendingRaceTransition is not null;
+
+    private bool IsGatedRaceCountdown => RequiredRacePlayers > 0
+        && CurrentSession.Configuration.Type == SessionType.Race
+        && ServerTimeMilliseconds < CurrentSession.StartTimeMilliseconds;
+
+    public bool IsOpen => IsWaitingForRacePlayers || IsGatedRaceCountdown || (CurrentSession.Configuration.IsOpen switch
     {
         IsOpenMode.Open => true,
         IsOpenMode.CloseAtStart => !CurrentSession.IsCutoffReached,
         _ => false,
-    };
+    });
 
     public bool IsMidRaceBotTakeoverSession =>
         _configuration.Extra.AiParams is
             { Behavior: Configuration.Extra.AiBehaviorMode.Race, Race.AllowMidRaceBotTakeover: true }
-        && CurrentSession.Configuration.Type == SessionType.Race;
+        && CurrentSession.Configuration.Type == SessionType.Race
+        && !IsWaitingForRacePlayers && !IsGatedRaceCountdown;
 
     public bool CanTakeOverBotSlot(EntryCar entryCar)
     {
@@ -84,6 +96,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
         _applicationLifetime = applicationLifetime;
         _timeSource = timeSource;
         _runtimeOptions = runtimeOptions;
+        _registeredRaceDrivers = new(configuration.Extra.RegisteredRaceDrivers);
 
         _entryCarManager.ClientConnected += OnClientConnected;
         _entryCarManager.ClientDisconnected += OnClientDisconnected;
@@ -111,12 +124,14 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
     {
         try
         {
+            TryApplyPendingRaceTransition();
             if (CurrentSession.IsStoppedByRaceControl)
                 return;
 
             ExpireDriverChangeHolds();
 
-            if (IsSessionOver())
+            if (!IsWaitingForRacePlayers && (ReferenceEquals(CurrentSession.Configuration, _configuration.RaceReadinessLobby)
+                || IsSessionOver()))
                 NextSession();
 
             switch (CurrentSession.Configuration.Type)
@@ -132,7 +147,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
                             SendSessionOver();
                     }
 
-                    if (CurrentSession.HasSentRaceOverPacket
+                    if (!IsWaitingForRacePlayers && CurrentSession.HasSentRaceOverPacket
                         && ServerTimeMilliseconds > _configuration.Server.ResultScreenTime * 1000L
                         + CurrentSession.OverTimeMilliseconds)
                         NextSession();
@@ -146,7 +161,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
                             SendSessionOver();
                     }
 
-                    if (CurrentSession.HasSentRaceOverPacket
+                    if (!IsWaitingForRacePlayers && CurrentSession.HasSentRaceOverPacket
                         && ServerTimeMilliseconds > _configuration.Server.ResultScreenTime * 1000L
                         + CurrentSession.OverTimeMilliseconds)
                         NextSession();
@@ -383,14 +398,15 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
                                                       && (car.AiControlled || car.Client is { HasSentFirstUpdate: true }))
             : _entryCarManager.ConnectedCars.Values.Count(car => !car.IsSpectator);
         
+        int minimumDrivers = RequiredRacePlayers == 1 ? 1 : 2;
         switch (CurrentSession.Configuration.IsOpen)
         {
-            case IsOpenMode.Closed when connectedCount < 2:
-                Log.Information("Skipping race session: didn't reach minimum player count before cutoff ({PlayerCount}/2). Use 'IS_OPEN=1' to allow joining during the race", connectedCount);
+            case IsOpenMode.Closed when connectedCount < minimumDrivers:
+                Log.Information("Skipping race session: didn't reach minimum player count before cutoff ({PlayerCount}/{MinimumDrivers}). Use 'IS_OPEN=1' to allow joining during the race", connectedCount, minimumDrivers);
                 return true;
             case IsOpenMode.Closed:
                 return false;
-            case IsOpenMode.CloseAtStart when connectedCount >= 2 ||
+            case IsOpenMode.CloseAtStart when connectedCount >= minimumDrivers ||
                                               ServerTimeMilliseconds <= CurrentSession.StartTimeMilliseconds:
                 return false;
             case IsOpenMode.Open when connectedCount > 0 ||
@@ -520,7 +536,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
     }
 
     private bool IsFirstHumanSessionRestartEnabled =>
-        _configuration.Extra.AiParams is
+        RequiredRacePlayers == 0 && _configuration.Extra.AiParams is
             { Behavior: AiBehaviorMode.Race, Race.RestartSessionOnFirstHumanConnect: true };
 
     private void OnClientFirstUpdateSent(ACTcpClient client, EventArgs eventArgs)
@@ -720,6 +736,12 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     public void SetSession(int sessionId)
     {
+        lock (_sessionTransitionLock)
+            RequestSessionTransition(new(sessionId, MustInvertGrid, IsLastRaceInverted));
+    }
+
+    private void ApplySession(int sessionId)
+    {
         // TODO reset sun angle
 
         var previousSession = CurrentSession;
@@ -819,14 +841,13 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     public bool RestartSession()
     {
-        // StallSessionSwitch
-        if (_entryCarManager.EntryCars.Any(c => !c.IsSpectator
-                                                && c.Client is { HasSentFirstUpdate: false }))
-            return false;
-
-        SetSession(CurrentSessionIndex);
-        RefreshRestartedRaceBotClients();
-        return true;
+        lock (_sessionTransitionLock)
+        {
+            if (!RaceGateApplies(CurrentSessionIndex) && HasLoadingDrivers())
+                return false;
+            RequestSessionTransition(new(CurrentSessionIndex, MustInvertGrid, IsLastRaceInverted, RefreshBots: true));
+            return true;
+        }
     }
 
     public bool StartRaceFromControl()
@@ -835,25 +856,23 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
         if (raceSessionId < 0)
             return false;
 
-        CurrentSessionIndex = raceSessionId;
-        SetSession(raceSessionId);
-        Log.Information("Race Control started race session {SessionId}", raceSessionId);
+        lock (_sessionTransitionLock)
+            RequestSessionTransition(new(raceSessionId, MustInvertGrid, IsLastRaceInverted));
         return true;
     }
 
     public bool RestartRaceFromControl()
     {
-        int raceSessionId = CurrentSession.Configuration.Type == SessionType.Race
-            ? CurrentSessionIndex
-            : _configuration.Sessions.FindIndex(session => session.Type == SessionType.Race);
-        if (raceSessionId < 0)
-            return false;
-
-        CurrentSessionIndex = raceSessionId;
-        SetSession(raceSessionId);
-        RefreshRestartedRaceBotClients();
-        Log.Information("Race Control restarted race session {SessionId}", raceSessionId);
-        return true;
+        lock (_sessionTransitionLock)
+        {
+            int raceSessionId = CurrentSession.Configuration.Type == SessionType.Race
+                ? CurrentSessionIndex
+                : _configuration.Sessions.FindIndex(session => session.Type == SessionType.Race);
+            if (raceSessionId < 0)
+                return false;
+            RequestSessionTransition(new(raceSessionId, MustInvertGrid, IsLastRaceInverted, RefreshBots: true));
+            return true;
+        }
     }
 
     private void RefreshRestartedRaceBotClients()
@@ -874,20 +893,24 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     public bool StopRaceFromControl()
     {
-        if (CurrentSession.Configuration.Type != SessionType.Race)
-            return false;
-
-        CurrentSession.IsStoppedByRaceControl = true;
-        CurrentSession.EndTimeMilliseconds = ServerTimeMilliseconds;
-        ClearDriverChangeHolds();
-        if (CurrentSession.Results != null)
+        lock (_sessionTransitionLock)
         {
-            MarkUnfinishedParticipantsDnf(CurrentSession.Results);
-            RaceParticipantPolicy.RefreshClassification(CurrentSession.Results);
+            if (CurrentSession.Configuration.Type != SessionType.Race)
+                return false;
+
+            _pendingRaceTransition = null;
+            CurrentSession.IsStoppedByRaceControl = true;
+            CurrentSession.EndTimeMilliseconds = ServerTimeMilliseconds;
+            ClearDriverChangeHolds();
+            if (CurrentSession.Results != null)
+            {
+                MarkUnfinishedParticipantsDnf(CurrentSession.Results);
+                RaceParticipantPolicy.RefreshClassification(CurrentSession.Results);
+            }
+            SendSessionOver();
+            Log.Information("Race Control stopped race session {SessionId}", CurrentSessionIndex);
+            return true;
         }
-        SendSessionOver();
-        Log.Information("Race Control stopped race session {SessionId}", CurrentSessionIndex);
-        return true;
     }
 
     internal static void MarkUnfinishedParticipantsDnf(IDictionary<byte, EntryCarResult> results)
@@ -899,47 +922,108 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     public bool NextSession()
     {
-        // StallSessionSwitch
-        if (_entryCarManager.EntryCars.Any(c => !c.IsSpectator
-                                                && c.Client is { HasSentFirstUpdate: false }))
-            return false;
-
-        MustInvertGrid = false;
-        if (_configuration.Sessions.Count - 1 == CurrentSessionIndex)
+        lock (_sessionTransitionLock)
         {
-            if (_configuration.Server.Loop)
+            if (_pendingRaceTransition is not null)
+                return true;
+
+            int nextIndex = CurrentSessionIndex + 1;
+            bool wraps = nextIndex == _configuration.Sessions.Count;
+            bool invertGrid = false;
+            bool lastRaceInverted = IsLastRaceInverted;
+            if (wraps)
             {
-                Log.Information("Looping sessions");
+                bool invertRace = CurrentSession.Configuration.Type == SessionType.Race
+                                  && _configuration.Server.InvertedGridPositions != 0;
+                if (!_configuration.Server.Loop && (!invertRace || lastRaceInverted))
+                {
+                    if (HasLoadingDrivers())
+                        return false;
+                    Log.Information("Set LOOP_MODE=1 in the server_cfg.ini to loop sessions");
+                    _applicationLifetime.StopApplication();
+                    return false;
+                }
+
+                nextIndex = 0;
+                if (invertRace && _configuration.Sessions.Count <= 1)
+                {
+                    invertGrid = true;
+                }
+                else if (invertRace && !lastRaceInverted)
+                {
+                    invertGrid = true;
+                    lastRaceInverted = true;
+                    nextIndex = CurrentSessionIndex;
+                }
             }
-            else if (CurrentSession.Configuration.Type != SessionType.Race || _configuration.Server.InvertedGridPositions == 0 || IsLastRaceInverted)
-            {
-                Log.Information("Set LOOP_MODE=1 in the server_cfg.ini to loop sessions");
-                _applicationLifetime.StopApplication();
+
+            if (!RaceGateApplies(nextIndex) && HasLoadingDrivers())
                 return false;
-            }
-
-            if (CurrentSession.Configuration.Type == SessionType.Race && _configuration.Server.InvertedGridPositions != 0)
-            {
-                if (_configuration.Sessions.Count <= 1)
-                {
-                    MustInvertGrid = true;
-                }
-                else if (!IsLastRaceInverted)
-                {
-                    MustInvertGrid = true;
-                    IsLastRaceInverted = true;
-                    --CurrentSessionIndex;
-                }
-            }
+            if (wraps && _configuration.Server.Loop)
+                Log.Information("Looping sessions");
+            RequestSessionTransition(new(nextIndex, invertGrid, lastRaceInverted));
+            return true;
         }
-
-        if (++CurrentSessionIndex >= _configuration.Sessions.Count)
-        {
-            CurrentSessionIndex = 0;
-        }
-        SetSession(CurrentSessionIndex);
-        return true;
     }
+
+    public int CountReadyRacePlayers() => RequiredRacePlayers == 0 ? 0 : CountReadyRacePlayers(
+        _entryCarManager.ConnectedCars.Values.Select(car =>
+        {
+            var client = car.Client;
+            return (client?.Guid ?? 0, car.IsSpectator, client is
+            {
+                IsConnected: true, HasSentFirstUpdate: true, ChecksumStatus: ChecksumStatus.Succeeded
+            });
+        }), _registeredRaceDrivers);
+
+    internal static int CountReadyRacePlayers(IEnumerable<(ulong Guid, bool Spectator, bool Ready)> players,
+        IReadOnlySet<ulong> registeredDrivers) => players
+        .Where(player => player is { Ready: true, Spectator: false, Guid: not 0 }
+                         && (registeredDrivers.Count == 0 || registeredDrivers.Contains(player.Guid)))
+        .Select(player => player.Guid).Distinct().Count();
+
+    private bool RaceGateApplies(int sessionId) => RequiredRacePlayers > 0
+        && _configuration.Sessions[sessionId].Type == SessionType.Race;
+
+    private bool HasLoadingDrivers() => _entryCarManager.EntryCars.Any(car => !car.IsSpectator
+        && car.Client is { HasSentFirstUpdate: false });
+
+    private void RequestSessionTransition(SessionTransition transition)
+    {
+        if (RaceGateApplies(transition.Index) && (CountReadyRacePlayers() < RequiredRacePlayers || HasLoadingDrivers()))
+        {
+            if (_pendingRaceTransition is null)
+                Log.Information("Waiting for {RequiredRacePlayers} ready human drivers before switching to race session {SessionId}",
+                    RequiredRacePlayers, transition.Index);
+            _pendingRaceTransition = transition;
+            return;
+        }
+        ApplySessionTransition(transition);
+    }
+
+    private void TryApplyPendingRaceTransition()
+    {
+        if (_pendingRaceTransition is null)
+            return;
+        lock (_sessionTransitionLock)
+        {
+            if (_pendingRaceTransition is { } transition && CountReadyRacePlayers() >= RequiredRacePlayers && !HasLoadingDrivers())
+                ApplySessionTransition(transition);
+        }
+    }
+
+    private void ApplySessionTransition(SessionTransition transition)
+    {
+        _pendingRaceTransition = null;
+        CurrentSessionIndex = transition.Index;
+        MustInvertGrid = transition.InvertGrid;
+        IsLastRaceInverted = transition.LastRaceInverted;
+        ApplySession(transition.Index);
+        if (transition.RefreshBots)
+            RefreshRestartedRaceBotClients();
+    }
+
+    private sealed record SessionTransition(int Index, bool InvertGrid, bool LastRaceInverted, bool RefreshBots = false);
 
     public void SendCurrentSession(ACTcpClient? target = null)
     {

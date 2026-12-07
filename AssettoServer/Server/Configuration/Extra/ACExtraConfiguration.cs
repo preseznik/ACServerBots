@@ -76,6 +76,10 @@ public class ACExtraConfiguration
     public bool EnableCustomUpdate { get; set; } = true;
     [YamlMember(Description = "Race driver changes: seconds a car with entry_list GUIDs keeps its running result after its driver disconnects, so a listed teammate (or the same driver) can rejoin and continue with the car's laps and time. 0 = no driver changes; a driver who leaves is classified as before", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
     public int DriverSwapGraceSeconds { get; init; } = 0;
+    [YamlMember(Description = "Wait for this many synchronized human drivers before starting or restarting a race. Zero disables the gate.", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public int RequiredRacePlayers { get; init; }
+    [YamlMember(Description = "Optional Steam IDs of the drivers required to start a race. When present, only these drivers count.", DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections)]
+    public List<ulong> RegisteredRaceDrivers { get; init; } = [];
     [YamlMember(Description = "Maximum time a player can spend on the loading screen before being disconnected")]
     public int PlayerLoadingTimeoutMinutes { get; set; } = 10;
     [YamlMember(Description = "Maximum time the server will wait for a checksum response before disconnecting the player")]

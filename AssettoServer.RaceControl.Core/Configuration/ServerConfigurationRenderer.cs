@@ -18,7 +18,7 @@ public sealed record RenderedServerConfiguration(
 public sealed class ServerConfigurationRenderer
 {
     public RenderedServerConfiguration Render(RaceControlPreset preset, AcContentCatalog catalog,
-        int? physicalGridSlotLimit = null)
+        int? physicalGridSlotLimit = null, RaceStartRequirement? startRequirement = null)
     {
         ArgumentNullException.ThrowIfNull(preset);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -30,6 +30,9 @@ public sealed class ServerConfigurationRenderer
             slotLimit = Math.Min(slotLimit, physicalGridSlotLimit.Value);
         var order = EffectiveSlotOrder(preset.Grid, preset.Mode, slotLimit);
         var grid = order.Select(index => Clone(preset.Grid[index])).ToArray();
+        var requirement = startRequirement ?? RaceStartRequirement.Resolve(preset);
+        if (requirement.Validate(preset, grid) is { } waitError)
+            throw new InvalidOperationException(waitError);
         var racingGrid = grid.Where(slot => slot.Mode != SlotMode.Spectator).ToArray();
         if (racingGrid.Length < 2)
             throw new InvalidOperationException("The selected layout exposes fewer than two physical race-grid positions.");
@@ -69,7 +72,7 @@ public sealed class ServerConfigurationRenderer
         return new(
             RenderServerConfiguration(preset, track, grid, cars, weatherGraphics),
             RenderEntryList(preset, grid),
-            RenderExtraConfiguration(preset, track, racingCars),
+            RenderExtraConfiguration(preset, track, racingCars, requirement),
             grid,
             track,
             cars,
@@ -212,7 +215,8 @@ public sealed class ServerConfigurationRenderer
         return ini;
     }
 
-    private static string RenderExtraConfiguration(RaceControlPreset preset, AcTrackLayout track, IReadOnlyList<AcCar> cars)
+    private static string RenderExtraConfiguration(RaceControlPreset preset, AcTrackLayout track, IReadOnlyList<AcCar> cars,
+        RaceStartRequirement startRequirement)
     {
         var invariant = CultureInfo.InvariantCulture;
         var builder = new StringBuilder();
@@ -225,6 +229,12 @@ public sealed class ServerConfigurationRenderer
         Line($"EnableAi: {Lower(preset.Mode != EventMode.Fps && preset.Bots.Enabled)}");
         if (preset.Mode != EventMode.Fps)
             Line($"DriverSwapGraceSeconds: {Math.Clamp(preset.Sessions.DriverSwapGraceMinutes, 0, 60) * 60}");
+        if (startRequirement.Count > 0)
+        {
+            Line($"RequiredRacePlayers: {startRequirement.Count}");
+            if (startRequirement.RegisteredDrivers.Count > 0)
+                Line($"RegisteredRaceDrivers: [{string.Join(", ", startRequirement.RegisteredDrivers)}]");
+        }
         Line("AiParams:");
         Line($"  Behavior: {(preset.Mode != EventMode.Fps && preset.Bots.Enabled ? "Race" : "Traffic")}");
         Line("  AutoAssignTrafficCars: false");
@@ -246,7 +256,7 @@ public sealed class ServerConfigurationRenderer
         Line($"      Friction: {preset.Bots.SurfaceFriction.ToString("0.###", invariant)}");
         Line($"    AllowMidRaceBotTakeover: {Lower(preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.AllowMidRaceTakeover)}");
         Line($"    JoinSlotSelection: {preset.Bots.JoinSlotSelection}");
-        Line($"    RestartSessionOnFirstHumanConnect: {Lower(preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.RestartWhenFirstHumanConnects)}");
+        Line($"    RestartSessionOnFirstHumanConnect: {Lower(startRequirement.Count == 0 && preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.RestartWhenFirstHumanConnects)}");
         if (preset.Mode != EventMode.Fps && preset.Bots.Enabled)
         {
             Line("    VehicleProfiles:");

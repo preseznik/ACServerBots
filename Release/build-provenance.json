@@ -1,6 +1,6 @@
 {
-  "version": "0.1.9",
-  "baselineCommit": "b7ef39a509e0523f960c1c280a7a8b9866e1f8d9",
+  "version": "0.1.10",
+  "baselineCommit": "739031b14d0d7b9d2a2f57318b8d2a19405d02f2",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.8 with opt-in diagnostics for join controls and Content Manager launches."
+  "sourceSelection": "Race Control 0.1.9 with the searchable grid car picker and the expected-player gate for race starts and restarts."
 }

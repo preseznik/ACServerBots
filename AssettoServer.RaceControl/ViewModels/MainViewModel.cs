@@ -21,6 +21,7 @@ namespace AssettoServer.RaceControl.ViewModels;
 public sealed record TimeOfDayOption(int Hour, string Label);
 public sealed record LiveWeatherOption(int Type, string Label);
 public sealed record GridPopulationCategoryOption(GridPopulationCategory Value, string Label);
+public sealed record ExpectedPlayersOption(ExpectedPlayersMode Value, string Label);
 public sealed record SlotModeOption(SlotMode Value, string Label);
 public sealed record FpsMatchTypeOption(FpsMatchType Value, string Label);
 public sealed record FpsTeamOption(FpsTeamAssignment Value, string Label);
@@ -55,6 +56,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _showPreparedFpsArenasOnly;
     private AcWeather? _selectedWeather;
     private GridSlotViewModel? _selectedGridSlot;
+    private string _gridCarSearch = string.Empty;
+    private AcCar? _selectedGridCar;
+    private bool _applyingCarToAllSlots;
     private PresetSummary? _selectedSavedPreset;
     private SavedGridSummary? _selectedSavedGrid;
     private string _savedGridName = string.Empty;
@@ -117,12 +121,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         MoveSlotDownCommand = new RelayCommand(() => MoveSelectedSlot(1), () => CanMoveSelectedSlot(1));
         FillGridCommand = new RelayCommand(FillGridToPitCapacity, () => SelectedTrack is { PitBoxes: > 1 } && Cars.Count > 0 && !IsBusy);
         RandomizeSkinsCommand = new RelayCommand(RandomizeSkins, () => Grid.Count > 0 && !IsBusy);
+        ApplyGridCarToSelectedCommand = new RelayCommand(() => ApplyGridCar(allSlots: false),
+            () => !IsFpsMode && !IsBusy && SelectedGridCar is not null && SelectedGridSlot is not null);
+        ApplyGridCarToAllCommand = new RelayCommand(() => ApplyGridCar(allSlots: true),
+            () => !IsFpsMode && !IsBusy && SelectedGridCar is not null && Grid.Count > 0);
         MakeAllReplaceableCommand = new RelayCommand(MakeAllReplaceable, () => Grid.Count > 0 && !IsBusy);
         PopulateGridCommand = new RelayCommand(PopulateGrid, CanPopulateGrid);
         SaveGridCommand = new RelayCommand(SaveGrid, () => !IsBusy && Grid.Count > 0
             && !string.IsNullOrWhiteSpace(SavedGridName));
         LoadGridCommand = new RelayCommand(LoadSavedGrid,
-            () => !IsBusy && SelectedSavedGrid is not null && Cars.Count > 0);
+            () => !IsBusy && SelectedSavedGrid is not null && _catalog is not null);
         DeleteGridCommand = new RelayCommand(DeleteSavedGrid,
             () => !IsBusy && SelectedSavedGrid is not null);
         ValidateCommand = new RelayCommand(Validate, () => _catalog is not null && !IsBusy);
@@ -203,6 +211,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<string> CarClassOptions { get; } = [];
     public ObservableCollection<InstanceSummary> RecentInstances { get; } = [];
     public ObservableCollection<string> NetworkAddresses { get; } = [];
+    public IReadOnlyList<ExpectedPlayersOption> ExpectedPlayersOptions { get; } =
+    [
+        new(ExpectedPlayersMode.Off, "Off"),
+        new(ExpectedPlayersMode.Manual, "Manual count"),
+        new(ExpectedPlayersMode.Registered, "Event registrations"),
+    ];
     public ObservableCollection<LiveRaceCar> LiveCars { get; } = [];
     public IReadOnlyList<EventMode> EventModes { get; } = Enum.GetValues<EventMode>();
     public IReadOnlyList<SlotModeOption> SlotModeOptions => IsFpsMode
@@ -408,6 +422,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 RaiseCommandStates();
             }
+        }
+    }
+
+    public string GridCarSearch
+    {
+        get => _gridCarSearch;
+        set
+        {
+            if (SetProperty(ref _gridCarSearch, value))
+                RefreshGridCarMatches();
+        }
+    }
+
+    public IReadOnlyList<AcCar> GridCarMatches { get; private set; } = [];
+
+    public string GridCarMatchHint => GridCarMatches.Count > 0 ? "Choose a car"
+        : Cars.Count == 0 ? "No installed cars with data.acd" : "No matching cars";
+
+    public AcCar? SelectedGridCar
+    {
+        get => _selectedGridCar;
+        set
+        {
+            if (!SetProperty(ref _selectedGridCar, value))
+                return;
+            ApplyGridCarToSelectedCommand.RaiseCanExecuteChanged();
+            ApplyGridCarToAllCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -795,6 +836,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _ => "OFFLINE",
     };
     public bool IsServerRunning => _processController.State == ServerProcessState.Running;
+    public ExpectedPlayersMode ExpectedPlayers
+    {
+        get => Preset.Sessions.ExpectedPlayers;
+        set
+        {
+            if (Preset.Sessions.ExpectedPlayers == value)
+                return;
+            Preset.Sessions.ExpectedPlayers = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Preset));
+        }
+    }
     public string LiveSessionSummary => LiveSnapshot is null
         ? "No live server telemetry"
         : $"{LiveSnapshot.Session.Name}  •  {LiveSnapshot.Session.Phase.ToUpperInvariant()}  •  "
@@ -808,6 +861,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                   ? $"  •  T1 {LiveSnapshot.Session.Team1Kills} - {LiveSnapshot.Session.Team2Kills} T2"
                     + $"  •  Target {LiveSnapshot.Session.KillLimit} kills"
                   : $"  •  Target {LiveSnapshot.Session.KillLimit} kills")
+        : LiveSnapshot.Session.WaitingForRacePlayers
+            ? $"Waiting for players  •  {LiveSnapshot.Session.ReadyRacePlayers}/{LiveSnapshot.Session.RequiredRacePlayers} ready"
         : LiveSnapshot.Session.Phase == "countdown"
             ? $"Race starts in {TimeSpan.FromMilliseconds(LiveSnapshot.Session.CountdownMilliseconds):mm\\:ss}"
             : LiveSnapshot.IsSimulation
@@ -869,6 +924,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public RelayCommand MoveSlotDownCommand { get; }
     public RelayCommand FillGridCommand { get; }
     public RelayCommand RandomizeSkinsCommand { get; }
+    public RelayCommand ApplyGridCarToSelectedCommand { get; }
+    public RelayCommand ApplyGridCarToAllCommand { get; }
     public RelayCommand MakeAllReplaceableCommand { get; }
     public RelayCommand PopulateGridCommand { get; }
     public RelayCommand SaveGridCommand { get; }
@@ -1246,7 +1303,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _catalog = catalog;
         _catalogRoot = NormalizePath(assettoCorsaRoot);
-        Replace(Cars, catalog.Cars);
+        Replace(Cars, catalog.Cars.Where(car => car.HasDataAcd));
+        RefreshGridCarMatches();
         RefreshCarClassOptions();
         _allTracks.Clear();
         _allTracks.AddRange(catalog.Tracks);
@@ -1586,6 +1644,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ContentSectionTitle));
         OnPropertyChanged(nameof(TrackSelectionLabel));
         OnPropertyChanged(nameof(GridTabTitle));
+        OnPropertyChanged(nameof(ExpectedPlayers));
         OnPropertyChanged(nameof(GridSectionTitle));
         OnPropertyChanged(nameof(FillGridLabel));
         OnPropertyChanged(nameof(FillGridToolTip));
@@ -1818,12 +1877,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void AddSlot()
     {
         var source = SelectedGridSlot?.ToPreset() ?? Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset();
-        source.CarId = IsFpsMode ? Preset.Fps.CarrierCarId : source.CarId;
+        SelectedGridSlot = AppendGridSlot(source);
+        OnGridChanged();
+    }
+
+    private GridSlotViewModel AppendGridSlot(GridSlotPreset source)
+    {
+        if (IsFpsMode)
+        {
+            source.CarId = Preset.Fps.CarrierCarId;
+            source.TeamName = "FPS";
+            source.FpsTeam = FpsTeamAssignment.Auto;
+        }
+        else if (!Cars.Any(car => car.Id.Equals(source.CarId, StringComparison.OrdinalIgnoreCase)))
+        {
+            source.CarId = Cars.FirstOrDefault()?.Id ?? string.Empty;
+            source.SkinId = string.Empty;
+        }
         source.DriverName = IsFpsMode
             ? $"Operative {Grid.Count + 1:00}"
             : $"{Preset.Bots.NamePrefix} {Grid.Count + 1:00}";
-        source.TeamName = IsFpsMode ? "FPS" : source.TeamName;
-        if (IsFpsMode) source.FpsTeam = FpsTeamAssignment.Auto;
         source.Mode = SlotMode.Auto;
         var row = CreateGridSlotViewModel(source, Grid.Count + 1);
         var firstSpectatorIndex = Grid.ToList().FindIndex(slot => slot.Mode == SlotMode.Spectator);
@@ -1831,8 +1904,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Grid.Insert(firstSpectatorIndex, row);
         else
             Grid.Add(row);
-        SelectedGridSlot = row;
-        OnGridChanged();
+        return row;
     }
 
     private void RemoveSelectedSlot()
@@ -1920,6 +1992,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 slot.SelectedSkin = slot.Skins[Random.Shared.Next(slot.Skins.Count)];
             }
+        }
+    }
+
+    private void ApplyGridCar(bool allSlots)
+    {
+        if (SelectedGridCar is not { } car)
+            return;
+        if (allSlots)
+        {
+            _applyingCarToAllSlots = true;
+            try
+            {
+                foreach (var slot in Grid)
+                    slot.SelectedCar = car;
+            }
+            finally
+            {
+                _applyingCarToAllSlots = false;
+            }
+            RefreshRegistrations();
+            StatusText = $"Set {car.DisplayName} on all {Grid.Count} slots.";
+        }
+        else if (SelectedGridSlot is { } slot)
+        {
+            slot.SelectedCar = car;
+            StatusText = $"Set {car.DisplayName} on slot {slot.Index}.";
         }
     }
 
@@ -2022,12 +2120,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadSavedGrid()
     {
-        if (SelectedSavedGrid is null || _savedGridStore is null)
+        if (SelectedSavedGrid is null || _savedGridStore is null || _catalog is null)
             return;
         try
         {
             var saved = _savedGridStore.Load(SelectedSavedGrid.Path);
-            var installedIds = Cars.Select(car => car.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var installedIds = _catalog.Cars.Select(car => car.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var missing = saved.Slots.Select(slot => slot.CarId)
                 .Where(id => !installedIds.Contains(id))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -2096,20 +2194,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         while (Grid.Count(slot => slot.Mode != SlotMode.Spectator) < 2 && Cars.Count > 0)
         {
-            var source = Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset { CarId = Cars[0].Id };
-            source.CarId = IsFpsMode ? Preset.Fps.CarrierCarId : source.CarId;
-            source.DriverName = IsFpsMode
-                ? $"Operative {Grid.Count + 1:00}"
-                : $"{Preset.Bots.NamePrefix} {Grid.Count + 1:00}";
-            source.TeamName = IsFpsMode ? "FPS" : source.TeamName;
-            if (IsFpsMode) source.FpsTeam = FpsTeamAssignment.Auto;
-            source.Mode = SlotMode.Auto;
-            var row = CreateGridSlotViewModel(source, Grid.Count + 1);
-            var firstSpectatorIndex = Grid.ToList().FindIndex(slot => slot.Mode == SlotMode.Spectator);
-            if (firstSpectatorIndex >= 0)
-                Grid.Insert(firstSpectatorIndex, row);
-            else
-                Grid.Add(row);
+            AppendGridSlot(Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset { CarId = Cars[0].Id });
         }
     }
 
@@ -2151,7 +2236,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         SyncGridToPreset();
-        var result = _validator.Validate(Preset, _catalog);
+        var result = _validator.Validate(Preset, _catalog, ResolveRaceStartRequirement());
         Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
         StatusText = result.IsValid
             ? result.WarningCount == 0 ? "Configuration is ready." : $"Ready with {result.WarningCount} warning(s)."
@@ -2217,7 +2302,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task<StagedInstance> StageAsync()
+    private RaceStartRequirement ResolveRaceStartRequirement() => RaceStartRequirement.Resolve(Preset,
+        !IsFpsMode && ExpectedPlayers == ExpectedPlayersMode.Registered
+            ? _registrationStore?.List(Preset.Id).Select(registration => registration.SteamId)
+            : null);
+
+    private async Task<StagedInstance> StageAsync(bool isSimulation = false)
     {
         if (_catalog is null)
         {
@@ -2225,7 +2315,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         SyncGridToPreset();
-        var result = _validator.Validate(Preset, _catalog);
+        var requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
+        var result = _validator.Validate(Preset, _catalog, requirement);
         Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
         if (!result.IsValid)
         {
@@ -2246,7 +2337,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AppendLog($"[{update.Stage}] {update.Message}");
         });
         var stager = new ServerInstanceStager(_paths, _validator, _renderer);
-        var instance = await stager.StageAsync(Preset, _catalog, progress);
+        var instance = await stager.StageAsync(Preset, _catalog, progress, startRequirement: requirement);
         CaptureLiveSlotRows(instance);
         RefreshRecentInstances();
         SelectedRecentInstance = RecentInstances.FirstOrDefault(summary =>
@@ -2321,7 +2412,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _paths.InstancesDirectory);
             if (recoveredServers > 0)
                 StatusText = $"Stopped {recoveredServers} previous server process(es); staging the simulation…";
-            _lastInstance = await StageAsync();
+            _lastInstance = await StageAsync(isSimulation: true);
             OnPropertyChanged(nameof(LastInstanceSummary));
             OnPropertyChanged(nameof(ActiveFpsVisualTheme));
             InvalidateLiveTrackCache();
@@ -2895,6 +2986,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                               ?? string.Empty;
     }
 
+    private void RefreshGridCarMatches()
+    {
+        var terms = GridCarSearch.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string? selectedId = SelectedGridCar?.Id;
+        GridCarMatches = Cars.Where(car => terms.All(term =>
+            car.PickerLabel.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+        OnPropertyChanged(nameof(GridCarMatches));
+        OnPropertyChanged(nameof(GridCarMatchHint));
+        SelectedGridCar = GridCarMatches.FirstOrDefault(car => car.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase))
+            ?? (GridCarMatches.Count == 1 ? GridCarMatches[0] : null);
+    }
+
     private void RefreshRecentInstances()
     {
         Replace(RecentInstances, new InstanceCatalog(_paths).List());
@@ -2937,6 +3040,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         MoveSlotDownCommand.RaiseCanExecuteChanged();
         FillGridCommand.RaiseCanExecuteChanged();
         RandomizeSkinsCommand.RaiseCanExecuteChanged();
+        ApplyGridCarToSelectedCommand.RaiseCanExecuteChanged();
+        ApplyGridCarToAllCommand.RaiseCanExecuteChanged();
         MakeAllReplaceableCommand.RaiseCanExecuteChanged();
         PopulateGridCommand.RaiseCanExecuteChanged();
         SaveGridCommand.RaiseCanExecuteChanged();

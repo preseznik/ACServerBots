@@ -235,8 +235,11 @@ function renderStatus() {
       }
     }
   } else {
-    ui.metricTimeLabel.textContent = live?.session?.phase === "countdown" ? "COUNTDOWN" : "SERVER TIME";
-    ui.metricTime.textContent = formatDuration(live?.session?.phase === "countdown" ? live.session.countdownMilliseconds : live?.simulatedMilliseconds, true);
+    const waitingForPlayers = live?.session?.waitingForRacePlayers;
+    ui.metricTimeLabel.textContent = waitingForPlayers ? "DRIVERS READY" : live?.session?.phase === "countdown" ? "COUNTDOWN" : "SERVER TIME";
+    ui.metricTime.textContent = waitingForPlayers
+        ? `${live.session.readyRacePlayers}/${live.session.requiredRacePlayers}`
+        : formatDuration(live?.session?.phase === "countdown" ? live.session.countdownMilliseconds : live?.simulatedMilliseconds, true);
     ui.metricTargetLabel.textContent = "LAPS";
     ui.metricTarget.textContent = live?.session?.laps || "—";
     ui.mapTitle.textContent = "TRACK MAP";

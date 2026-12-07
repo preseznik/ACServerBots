@@ -64,6 +64,7 @@ public sealed partial class AcContentScanner(string? packageRoot = null)
             var country = LooseJson.String(root, "country") ?? string.Empty;
             var tags = LooseJson.StringArray(root, "tags");
             var skins = ScanSkins(Path.Combine(directory, "skins"));
+            var dataAcd = ExistingPath(Path.Combine(directory, "data.acd"));
 
             cars.Add(new AcCar(
                 id,
@@ -75,15 +76,18 @@ public sealed partial class AcContentScanner(string? packageRoot = null)
                 directory,
                 ExistingPath(Path.Combine(directory, "ui", "badge.png")),
                 skins,
-                File.Exists(Path.Combine(directory, "data.acd")) || Directory.Exists(Path.Combine(directory, "data")),
+                dataAcd is not null || Directory.Exists(Path.Combine(directory, "data")),
                 File.Exists(Path.Combine(directory, "collider.kn5")),
-                ExistingPath(Path.Combine(directory, "data.acd")),
+                dataAcd,
                 ExistingPath(Path.Combine(directory, "collider.kn5")),
                 LooseJson.SpecNumber(root, "weight"),
                 LooseJson.SpecNumber(root, "bhp") ?? LooseJson.SpecNumber(root, "power"),
                 LooseJson.SpecNumber(root, "torque"),
                 LooseJson.SpecNumber(root, "topspeed"),
-                LooseJson.Int32(root, "year")));
+                LooseJson.Int32(root, "year"))
+            {
+                Version = LooseJson.String(root, "version")?.Trim(),
+            });
         }
 
         return cars.OrderBy(car => car.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();

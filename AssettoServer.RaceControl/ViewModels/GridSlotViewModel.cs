@@ -8,6 +8,8 @@ namespace AssettoServer.RaceControl.ViewModels;
 public sealed class GridSlotViewModel : ObservableObject
 {
     private readonly IReadOnlyList<AcCar> _cars;
+    private readonly string _savedCarId;
+    private readonly string _savedSkinId;
     private int _index;
     private AcCar? _selectedCar;
     private AcSkin? _selectedSkin;
@@ -26,6 +28,8 @@ public sealed class GridSlotViewModel : ObservableObject
     public GridSlotViewModel(GridSlotPreset slot, IReadOnlyList<AcCar> cars, int index)
     {
         _cars = cars;
+        _savedCarId = slot.CarId;
+        _savedSkinId = slot.SkinId;
         _index = index;
         _driverName = slot.DriverName;
         _teamName = slot.TeamName;
@@ -37,7 +41,8 @@ public sealed class GridSlotViewModel : ObservableObject
         _mode = slot.Mode;
         _fpsTeam = slot.FpsTeam;
         _driverSteamIdsText = SteamIds.Format(slot.DriverSteamIds);
-        _selectedCar = cars.FirstOrDefault(car => car.Id.Equals(slot.CarId, StringComparison.OrdinalIgnoreCase)) ?? cars.FirstOrDefault();
+        _selectedCar = string.IsNullOrWhiteSpace(slot.CarId) ? cars.FirstOrDefault()
+            : cars.FirstOrDefault(car => car.Id.Equals(slot.CarId, StringComparison.OrdinalIgnoreCase));
         RefreshSkins(slot.SkinId);
     }
 
@@ -59,20 +64,26 @@ public sealed class GridSlotViewModel : ObservableObject
         get => _selectedCar;
         set
         {
+            // A picker can clear its selection when the catalog is refreshed.
+            if (value is null)
+                return;
+
+            string? skinId = _selectedCar is null ? _savedSkinId : SelectedSkinId;
             if (SetProperty(ref _selectedCar, value))
             {
-                RefreshSkins(null);
+                RefreshSkins(skinId);
                 OnPropertyChanged(nameof(SelectedCarId));
+                OnPropertyChanged(nameof(UnavailableCarLabel));
                 OnPropertyChanged(nameof(CarDetails));
             }
         }
     }
 
-    public string? SelectedCarId
-    {
-        get => SelectedCar?.Id;
-        set => SelectedCar = _cars.FirstOrDefault(car => car.Id.Equals(value, StringComparison.OrdinalIgnoreCase));
-    }
+    public string? SelectedCarId => SelectedCar?.Id;
+
+    public string? UnavailableCarLabel => SelectedCar is null && !string.IsNullOrWhiteSpace(_savedCarId)
+        ? $"Unavailable: {_savedCarId}"
+        : null;
 
     public AcSkin? SelectedSkin
     {
@@ -191,8 +202,8 @@ public sealed class GridSlotViewModel : ObservableObject
 
     public GridSlotPreset ToPreset() => new()
     {
-        CarId = SelectedCar?.Id ?? string.Empty,
-        SkinId = SelectedSkin?.Id ?? string.Empty,
+        CarId = SelectedCar?.Id ?? _savedCarId,
+        SkinId = SelectedCar is null ? _savedSkinId : SelectedSkin?.Id ?? string.Empty,
         DriverName = DriverName,
         TeamName = TeamName,
         NationCode = NationCode,

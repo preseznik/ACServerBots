@@ -24,6 +24,7 @@ public partial class ACServerConfiguration
     public ServerConfiguration Server { get; }
     public EntryList EntryList { get; }
     public List<SessionConfiguration> Sessions { get; }
+    [YamlIgnore] public SessionConfiguration? RaceReadinessLobby { get; }
     [YamlIgnore] public string FullTrackName { get; }
     [YamlIgnore] public CSPTrackOptions CSPTrackOptions { get; }
     [YamlIgnore] public string WelcomeMessage { get; }
@@ -54,7 +55,8 @@ public partial class ACServerConfiguration
      *
      * When "entryListPath" is set, it takes precedence and entry_list.ini will be loaded from the specified path.
      */
-    public ACServerConfiguration(string? preset, ConfigurationLocations locations, bool loadPluginsFromWorkdir, bool generatePluginConfigs, PortOverrides? portOverrides)
+    public ACServerConfiguration(string? preset, ConfigurationLocations locations, bool loadPluginsFromWorkdir,
+        bool generatePluginConfigs, PortOverrides? portOverrides, bool isRaceSimulation = false)
     {
         Preset = preset;
         BaseFolder = locations.BaseFolder;
@@ -68,10 +70,17 @@ public partial class ACServerConfiguration
         ContentConfiguration = LoadContentConfiguration(locations.CMContentJsonPath);
         WrapperParams = LoadCMWrapperParams(locations.CMWrapperParamsPath);
         ServerVersion = ThisAssembly.AssemblyInformationalVersion;
-        Sessions = PrepareSessions();
-
         var extraCfgSchemaPath = ConfigurationSchemaGenerator.WriteExtraCfgSchema();
         LoadExtraConfig(locations.ExtraCfgPath, extraCfgSchemaPath);
+        if (!isRaceSimulation && !Extra.Fps.Enabled && Extra.RequiredRacePlayers > 0
+            && Server.Practice is null && Server.Qualify is null && Server.Race is not null)
+        {
+            RaceReadinessLobby = new SessionConfiguration
+            {
+                Name = "Waiting for drivers", Type = SessionType.Practice, Infinite = true, Time = 1440,
+            };
+        }
+        Sessions = PrepareSessions();
         ReferenceConfigurationHelper.WriteReferenceConfiguration("extra_cfg.reference.yml",
             extraCfgSchemaPath, 
             ACExtraConfiguration.ReferenceConfiguration, 
@@ -244,11 +253,11 @@ public partial class ACServerConfiguration
     {
         var sessions = new List<SessionConfiguration>();
 
-        if (Server.Practice != null)
+        if ((Server.Practice ?? RaceReadinessLobby) is { } practice)
         {
-            Server.Practice.Id = sessions.Count;
-            Server.Practice.Type = SessionType.Practice;
-            sessions.Add(Server.Practice);
+            practice.Id = sessions.Count;
+            practice.Type = SessionType.Practice;
+            sessions.Add(practice);
         }
 
         if (Server.Qualify != null)

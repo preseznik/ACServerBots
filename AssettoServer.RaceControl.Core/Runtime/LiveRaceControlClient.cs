@@ -304,6 +304,9 @@ public sealed class LiveRaceSession
     public long CountdownMilliseconds { get; set; }
     public int TimeLeftMilliseconds { get; set; }
     public int Laps { get; set; }
+    public bool WaitingForRacePlayers { get; set; }
+    public int ReadyRacePlayers { get; set; }
+    public int RequiredRacePlayers { get; set; }
     public int KillLimit { get; set; }
     public byte WinnerId { get; set; } = byte.MaxValue;
     public byte WinnerTeam { get; set; }

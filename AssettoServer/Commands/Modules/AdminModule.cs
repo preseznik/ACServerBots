@@ -85,7 +85,7 @@ public class AdminModule : ACModuleBase
     public void NextSessionAsync()
     {
         Reply(_sessionManager.NextSession()
-            ? "OK. Moving to next session"
+            ? _sessionManager.IsWaitingForRacePlayers ? "OK. Waiting for the required race drivers" : "OK. Moving to next session"
             : "Error. Couldn't move to next session. Player is connecting or server is shutting down");
     }
 
@@ -93,7 +93,7 @@ public class AdminModule : ACModuleBase
     public void RestartSessionAsync()
     {
         Reply(_sessionManager.RestartSession()
-            ? "OK. Restarting session"
+            ? _sessionManager.IsWaitingForRacePlayers ? "OK. Restart queued until the required race drivers are ready" : "OK. Restarting session"
             : "Error. Couldn't restart session. Player is connecting");
     }
     
