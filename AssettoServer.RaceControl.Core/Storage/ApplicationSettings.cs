@@ -22,6 +22,7 @@ public sealed class ApplicationSettings
     public bool CompactGridRows { get; set; }
     public bool CheckForUpdatesOnStartup { get; set; } = true;
     public bool IncludePreviewUpdates { get; set; }
+    public bool AdvancedDiagnosticLogging { get; set; }
     public string AssettoCorsaRoot { get; set; } = string.Empty;
     public string ServerPayloadPath { get; set; } = string.Empty;
     public string LastFpsTrackId { get; set; } = string.Empty;
@@ -43,6 +44,7 @@ public sealed class ApplicationSettings
         CompactGridRows = CompactGridRows,
         CheckForUpdatesOnStartup = CheckForUpdatesOnStartup,
         IncludePreviewUpdates = IncludePreviewUpdates,
+        AdvancedDiagnosticLogging = AdvancedDiagnosticLogging,
         AssettoCorsaRoot = AssettoCorsaRoot,
         ServerPayloadPath = ServerPayloadPath,
         LastFpsTrackId = LastFpsTrackId,

@@ -21,6 +21,7 @@ public sealed class ApplicationSettingsStoreTests
             CompactGridRows = true,
             CheckForUpdatesOnStartup = false,
             IncludePreviewUpdates = true,
+            AdvancedDiagnosticLogging = true,
             AssettoCorsaRoot = @"C:\Games\Assetto Corsa",
             ServerPayloadPath = @"C:\Servers\AssettoServer",
             LastFpsTrackId = "bo2_nuketown_2020",
@@ -42,6 +43,7 @@ public sealed class ApplicationSettingsStoreTests
             Assert.That(loaded.CompactGridRows, Is.True);
             Assert.That(loaded.CheckForUpdatesOnStartup, Is.False);
             Assert.That(loaded.IncludePreviewUpdates, Is.True);
+            Assert.That(loaded.AdvancedDiagnosticLogging, Is.True);
             Assert.That(loaded.AssettoCorsaRoot, Is.EqualTo(@"C:\Games\Assetto Corsa"));
             Assert.That(loaded.ServerPayloadPath, Is.EqualTo(@"C:\Servers\AssettoServer"));
             Assert.That(loaded.LastFpsTrackId, Is.EqualTo("bo2_nuketown_2020"));
@@ -65,6 +67,7 @@ public sealed class ApplicationSettingsStoreTests
             Assert.That(loaded.WebUiEnabled, Is.True);
             Assert.That(loaded.WebUiBindAddress, Is.EqualTo("127.0.0.1"));
             Assert.That(loaded.WebUiPort, Is.EqualTo(8772));
+            Assert.That(loaded.AdvancedDiagnosticLogging, Is.False);
         });
     }
 }

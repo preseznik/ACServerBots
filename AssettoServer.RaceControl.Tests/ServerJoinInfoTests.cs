@@ -35,13 +35,20 @@ public sealed class ServerJoinInfoTests
         });
     }
 
-    [TestCase("0.0.0.0", 8081)]
-    [TestCase("", 8081)]
-    [TestCase(null, 8081)]
-    [TestCase("not-an-ip", 8081)]
-    [TestCase("::1", 8081)]
-    [TestCase("192.168.1.10", 0)]
-    [TestCase("192.168.1.10", 70000)]
-    public void UnusableAddressOrPort_HasNoJoinInfo(string? address, int port)
-        => Assert.That(ServerJoinInfo.Create(address, port), Is.Null);
+    [TestCase("0.0.0.0", 8081, JoinEndpointStatus.WildcardAddress)]
+    [TestCase("", 8081, JoinEndpointStatus.MissingAddress)]
+    [TestCase(null, 8081, JoinEndpointStatus.MissingAddress)]
+    [TestCase("not-an-ip", 8081, JoinEndpointStatus.InvalidIpv4Address)]
+    [TestCase("::1", 8081, JoinEndpointStatus.InvalidIpv4Address)]
+    [TestCase("192.168.1.10", 0, JoinEndpointStatus.InvalidHttpPort)]
+    [TestCase("192.168.1.10", 70000, JoinEndpointStatus.InvalidHttpPort)]
+    public void UnusableAddressOrPort_ExplainsMissingJoinInfo(string? address, int port, JoinEndpointStatus expected)
+    {
+        var join = ServerJoinInfo.Create(address, port, out var status);
+        Assert.Multiple(() =>
+        {
+            Assert.That(join, Is.Null);
+            Assert.That(status, Is.EqualTo(expected));
+        });
+    }
 }

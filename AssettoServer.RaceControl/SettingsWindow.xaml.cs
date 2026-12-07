@@ -265,9 +265,13 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
         finally { _installing = false; ComponentButtons.IsEnabled = true; }
     }
 
-    private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
+    private void OpenDataFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(DataRoot);
+
+    private void OpenLogFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(Path.Combine(DataRoot, "Logs"));
+
+    private static void OpenFolder(string path)
     {
-        Directory.CreateDirectory(DataRoot);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DataRoot}\"") { UseShellExecute = true });
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 }

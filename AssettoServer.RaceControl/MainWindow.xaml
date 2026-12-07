@@ -96,7 +96,7 @@
             </Grid>
         </Border>
 
-        <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedPageIndex}" TabStripPlacement="Left"
+        <TabControl x:Name="MainPages" Grid.Row="2" SelectedIndex="{Binding SelectedPageIndex}" TabStripPlacement="Left"
                     Background="{DynamicResource WindowBrush}" BorderThickness="0">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
@@ -1106,7 +1106,7 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="NETWORK">
+            <TabItem x:Name="NetworkPage" Header="NETWORK">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <Grid Margin="24">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -1119,7 +1119,7 @@
                                 <TextBlock Text="Lobby registration, Steam authentication, UPnP, and automatic port forwarding are always disabled in this release."
                                            Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,0,14" />
                                 <TextBlock Text="Bind address" Style="{StaticResource FieldLabel}" />
-                                <ComboBox ItemsSource="{Binding NetworkAddresses}" SelectedItem="{Binding Preset.Network.BindAddress}"
+                                <ComboBox x:Name="NetworkBindAddress" ItemsSource="{Binding NetworkAddresses}" SelectedItem="{Binding Preset.Network.BindAddress}"
                                           IsEditable="True" Margin="0,0,0,12"
                                           ToolTip="Local IPv4 interface on which the server accepts connections. Use a LAN address, or a VPN address such as Tailscale (100.x.y.z) for friends outside your network." />
                                 <TextBlock Text="TCP port" Style="{StaticResource FieldLabel}" />
@@ -1129,7 +1129,7 @@
                                 <TextBox Text="{Binding Preset.Network.UdpPort}" Margin="0,0,0,12"
                                          ToolTip="UDP port used for real-time vehicle state and race updates." />
                                 <TextBlock Text="HTTP / LAN discovery port" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding Preset.Network.HttpPort}"
+                                <TextBox x:Name="NetworkHttpPort" Text="{Binding Preset.Network.HttpPort}"
                                          ToolTip="HTTP port used by server status and Content Manager's LAN discovery flow." />
                             </StackPanel>
                         </Border>
@@ -1157,7 +1157,7 @@
                                     <WrapPanel>
                                         <Button Content="Open Content Manager" Command="{Binding OpenContentManagerCommand}" Margin="0,0,7,7"
                                                 ToolTip="Launch Content Manager, or browse to its executable if Race Control cannot find it." />
-                                        <Button Content="Copy CM link" Command="{Binding CopyJoinLinkCommand}" Margin="0,0,7,7"
+                                        <Button x:Name="NetworkCopyCmLink" Content="Copy CM link" Command="{Binding CopyJoinLinkCommand}" Margin="0,0,7,7"
                                                 ToolTip="Copy an acmanager:// link for the server. No password is included." />
                                         <Button Content="Copy address" Command="{Binding CopyJoinAddressCommand}" Margin="0,0,0,7"
                                                 ToolTip="Copy the IP and HTTP port for joining manually in Content Manager." />
@@ -1169,7 +1169,7 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="LAUNCH &amp; LIVE">
+            <TabItem x:Name="LaunchLivePage" Header="LAUNCH &amp; LIVE">
                 <Grid Margin="24">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <Grid Grid.Row="0">
@@ -1238,7 +1238,7 @@
                                     <Button Content="Open selected folder" Command="{Binding OpenInstanceCommand}" Margin="7,0,0,0"
                                             ToolTip="Open the selected working-server or compact-history folder." />
                                 </StackPanel>
-                                <Grid Grid.Row="4" Margin="0,14,0,0">
+                                <Grid x:Name="LiveJoinPanel" Grid.Row="4" Margin="0,14,0,0">
                                     <Grid.Style>
                                         <Style TargetType="Grid">
                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -1254,9 +1254,9 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                                         <Button Content="Copy address" Command="{Binding CopyJoinAddressCommand}"
                                                 ToolTip="Copy the IP and HTTP port. In Content Manager, players can join with them directly instead of looking under Online → LAN." />
-                                        <Button Content="Copy CM link" Command="{Binding CopyJoinLinkCommand}" Margin="7,0,0,0"
+                                        <Button x:Name="LiveCopyCmLink" Content="Copy CM link" Command="{Binding CopyJoinLinkCommand}" Margin="7,0,0,0"
                                                 ToolTip="Copy an acmanager:// link. Opening it on a player's PC opens Content Manager's join dialog for this server. No password is included." />
-                                        <Button Content="Join from this PC" Command="{Binding JoinFromThisPcCommand}" Margin="7,0,0,0"
+                                        <Button x:Name="LiveJoinFromThisPc" Content="Join from this PC" Command="{Binding JoinFromThisPcCommand}" Margin="7,0,0,0"
                                                 ToolTip="Open Content Manager's join dialog for this server on this PC." />
                                     </StackPanel>
                                 </Grid>

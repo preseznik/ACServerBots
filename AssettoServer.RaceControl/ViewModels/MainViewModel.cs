@@ -28,6 +28,7 @@ public sealed record FpsTeamOption(FpsTeamAssignment Value, string Label);
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly RaceControlPaths _paths = new();
+    private readonly AdvancedDiagnosticLog _diagnosticLog;
     private readonly AcContentScanner _scanner = new();
     private readonly GridPopulationService _gridPopulationService = new();
     private readonly AcContentCatalogCache _catalogCache;
@@ -101,6 +102,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
+        _diagnosticLog = new AdvancedDiagnosticLog(_paths);
         _selectedGridPopulationCategory = GridPopulationCategories[0];
         _catalogCache = new AcContentCatalogCache(_paths.CacheDirectory);
         _fpsArenaStore = new FpsArenaStore(_paths);
@@ -908,10 +910,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasJoinInfo => JoinInfo is not null;
     public string JoinSummary => JoinInfo?.Summary ?? string.Empty;
 
-    private ServerJoinInfo? ShareableJoinInfo => _processController.State == ServerProcessState.Stopped
-        || _processController.IsSimulation
-            ? ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort)
-            : _lastInstance?.Join;
+    private bool UseConfiguredJoinInfo => _processController.State == ServerProcessState.Stopped
+        || _processController.IsSimulation;
+
+    private ServerJoinInfo? ShareableJoinInfo => UseConfiguredJoinInfo
+        ? ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort)
+        : _lastInstance?.Join;
+
+    internal bool AdvancedDiagnosticsEnabled => _diagnosticLog.Enabled;
+
+    internal void SetAdvancedDiagnostics(bool enabled)
+    {
+        if (enabled == _diagnosticLog.Enabled)
+            return;
+
+        _diagnosticLog.Enabled = enabled;
+        if (enabled)
+        {
+            LogJoinDiagnostic($"session-start raceControlVersion={AssettoServer.Release.ReleaseIdentity.Version} "
+                + $"releaseBuild={AssettoServer.Release.ReleaseIdentity.IsReleaseBuild} portable={_paths.IsPortable}");
+        }
+    }
+
+    internal string DescribeJoinState()
+    {
+        var configured = ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort, out var status);
+        var staged = _lastInstance?.Join;
+        string liveJoin = _processController.IsSimulation ? "simulation"
+            : !IsServerRunning ? "server-not-running"
+            : staged is null ? "staged-endpoint-missing" : "ready";
+        return $"serverState={_processController.State} simulation={_processController.IsSimulation} "
+            + $"configuredEndpoint={status} shareableSource={(UseConfiguredJoinInfo ? "configured" : "staged")} "
+            + $"shareableAvailable={(UseConfiguredJoinInfo ? configured : staged) is not null} liveJoin={liveJoin}";
+    }
+
+    internal void LogJoinDiagnostic(string entry)
+    {
+        if (!_diagnosticLog.TryWrite(entry))
+        {
+            _diagnosticLog.Enabled = false;
+            StatusText = $"Could not write Logs\\{AdvancedDiagnosticLog.FileName}. Advanced diagnostic logging stopped for this session.";
+        }
+    }
 
     public async Task InitializeAsync(ApplicationSettings? settings = null)
     {
@@ -2726,14 +2766,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void JoinFromThisPc()
     {
         if (JoinInfo is not { } join)
+        {
+            if (AdvancedDiagnosticsEnabled)
+                LogJoinDiagnostic($"join-from-this-pc result=unavailable {DescribeJoinState()}");
             return;
+        }
+        LogJoinDiagnostic("join-from-this-pc method=protocol-handler result=attempt");
         try
         {
             Process.Start(new ProcessStartInfo(join.ContentManagerLink) { UseShellExecute = true });
+            LogJoinDiagnostic("join-from-this-pc method=protocol-handler result=shell-accepted");
             StatusText = $"Opening Content Manager to join {join.Endpoint}…";
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Win32Exception exception)
         {
+            LogJoinDiagnostic($"join-from-this-pc method=protocol-handler result=failed nativeError={exception.NativeErrorCode}");
             // A portable copy can accept the join link as an argument without Windows registration.
             if (OpenContentManager(join.ContentManagerLink))
                 StatusText = $"Opening Content Manager to join {join.Endpoint}…";
@@ -2742,8 +2789,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void CopyJoinText(bool asLink)
     {
+        string action = asLink ? "copy-cm-link" : "copy-address";
         if (ShareableJoinInfo is not { } join)
         {
+            if (AdvancedDiagnosticsEnabled)
+                LogJoinDiagnostic($"{action} result=unavailable {DescribeJoinState()}");
             StatusText = "Choose a specific bind address and a valid HTTP port on the Network tab to copy join details.";
             return;
         }
@@ -2753,12 +2803,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             Clipboard.SetText(text);
+            LogJoinDiagnostic($"{action} result=copied source={(UseConfiguredJoinInfo ? "configured" : "staged")}");
             StatusText = JoinInfo is not null
                 ? $"{label} copied: {text}"
                 : $"{label} copied for the configured server: {text}. Start the server to accept connections.";
         }
         catch (System.Runtime.InteropServices.ExternalException exception)
         {
+            LogJoinDiagnostic($"{action} result=clipboard-failed hresult=0x{exception.HResult:X8}");
             // Another app can hold the clipboard open briefly.
             StatusText = $"Could not copy to the clipboard ({exception.Message}). {label}: {text}";
         }
@@ -2766,11 +2818,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool OpenContentManager(string? joinLink = null)
     {
-        string? executable = File.Exists(_selectedContentManagerExecutable)
-            ? _selectedContentManagerExecutable
-            : InstallationLocator.FindContentManagerExecutable(Preset.AssettoCorsaRoot);
+        LogJoinDiagnostic($"open-content-manager result=attempt mode={(joinLink is null ? "open" : "join-fallback")}");
+        string? executable = _selectedContentManagerExecutable;
+        if (File.Exists(executable))
+            LogJoinDiagnostic("content-manager lookup=previously-selected-executable");
+        else
+            executable = InstallationLocator.FindContentManagerExecutable(Preset.AssettoCorsaRoot,
+                AdvancedDiagnosticsEnabled ? result => LogJoinDiagnostic($"content-manager {result}") : null);
         if (executable is null)
         {
+            LogJoinDiagnostic("content-manager picker=opened");
             var dialog = new OpenFileDialog
             {
                 Title = "Locate Content Manager",
@@ -2779,11 +2836,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             };
             if (dialog.ShowDialog() != true)
             {
+                LogJoinDiagnostic("content-manager picker=cancelled");
                 StatusText = "Content Manager location is unknown. Use Copy CM link or Copy address in Network → Joining.";
                 return false;
             }
 
             executable = _selectedContentManagerExecutable = dialog.FileName;
+            LogJoinDiagnostic("content-manager picker=selected");
         }
 
         try
@@ -2796,10 +2855,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (joinLink is not null)
                 startInfo.ArgumentList.Add(joinLink);
             Process.Start(startInfo);
+            LogJoinDiagnostic("open-content-manager result=shell-accepted");
             return true;
         }
         catch (Win32Exception exception)
         {
+            LogJoinDiagnostic($"open-content-manager result=failed nativeError={exception.NativeErrorCode}");
             StatusText = $"Could not open Content Manager ({exception.Message}). Use Copy CM link or Copy address in Network → Joining.";
             return false;
         }

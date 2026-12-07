@@ -28,9 +28,14 @@ public sealed class InstallationLocatorTests
         Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
         File.WriteAllText(executable, "");
 
+        var diagnostics = new List<string>();
         string? found = InstallationLocator.FindContentManagerExecutable($"\"{missingPath}\" \"%1\"",
-            factory.DataRoot, factory.AcRoot);
+            factory.DataRoot, factory.AcRoot, diagnostics.Add);
 
-        Assert.That(found, Is.EqualTo(executable));
+        Assert.Multiple(() =>
+        {
+            Assert.That(found, Is.EqualTo(executable));
+            Assert.That(diagnostics, Is.EqualTo(new[] { "registration=executable-missing lookup=standard-location" }));
+        });
     }
 }

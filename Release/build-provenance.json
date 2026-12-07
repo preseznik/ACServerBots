@@ -1,6 +1,6 @@
 {
-  "version": "0.1.8",
-  "baselineCommit": "4121e460ebad31981b5d0b2a91746334c3c0d01b",
+  "version": "0.1.9",
+  "baselineCommit": "b7ef39a509e0523f960c1c280a7a8b9866e1f8d9",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.7 with registered and portable Content Manager discovery and accessible server join links."
+  "sourceSelection": "Race Control 0.1.8 with opt-in diagnostics for join controls and Content Manager launches."
 }

@@ -7,26 +7,38 @@ public static class InstallationLocator
 {
     [SupportedOSPlatform("windows")]
     public static string? FindContentManagerExecutable(string? assettoCorsaRoot)
+        => FindContentManagerExecutable(assettoCorsaRoot, null);
+
+    [SupportedOSPlatform("windows")]
+    public static string? FindContentManagerExecutable(string? assettoCorsaRoot, Action<string>? diagnostic)
     {
         using var registration = Registry.ClassesRoot.OpenSubKey(@"acmanager\shell\open\command");
         return FindContentManagerExecutable(registration?.GetValue(null) as string,
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), assettoCorsaRoot);
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), assettoCorsaRoot, diagnostic);
     }
 
     internal static string? FindContentManagerExecutable(string? registeredCommand, string localAppData,
-        string? assettoCorsaRoot)
+        string? assettoCorsaRoot, Action<string>? diagnostic = null)
     {
         string? command = registeredCommand?.Trim();
+        string registrationStatus = "missing";
         if (!string.IsNullOrEmpty(command))
         {
             bool quoted = command[0] == '"';
             int end = quoted ? command.IndexOf('"', 1) : command.IndexOfAny([' ', '\t']);
             string path = quoted ? (end > 0 ? command[1..end] : string.Empty)
                 : (end >= 0 ? command[..end] : command);
+            registrationStatus = "invalid-command";
             if (Path.IsPathFullyQualified(path)
-                && string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)
-                && File.Exists(path))
-                return path;
+                && string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(path))
+                {
+                    diagnostic?.Invoke("registration=ready lookup=registered-executable");
+                    return path;
+                }
+                registrationStatus = "executable-missing";
+            }
         }
 
         const string executableName = "Content Manager.exe";
@@ -42,7 +54,9 @@ public static class InstallationLocator
             candidates.Add(Path.Combine(assettoCorsaRoot, "Content Manager", executableName));
         }
 
-        return candidates.FirstOrDefault(File.Exists);
+        string? found = candidates.FirstOrDefault(File.Exists);
+        diagnostic?.Invoke($"registration={registrationStatus} lookup={(found is null ? "not-found" : "standard-location")}");
+        return found;
     }
 
     [SupportedOSPlatform("windows")]

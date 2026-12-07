@@ -26,11 +26,27 @@ public partial class MainWindow : Window
     private bool _rightPressed;
     private bool _throttlePressed;
     private bool _brakePressed;
+    private bool _joinDiagnosticPending;
+    private string? _lastJoinDiagnosticSnapshot;
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = _viewModel;
+        _viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(MainViewModel.Preset) or nameof(MainViewModel.HasJoinInfo)
+                or nameof(MainViewModel.SelectedPageIndex))
+                QueueJoinDiagnosticSnapshot();
+        };
+        NetworkBindAddress.SelectionChanged += (_, _) => QueueJoinDiagnosticSnapshot();
+        NetworkBindAddress.LostFocus += (_, _) => QueueJoinDiagnosticSnapshot();
+        NetworkHttpPort.LostFocus += (_, _) => QueueJoinDiagnosticSnapshot();
+        foreach (var button in new[] { NetworkCopyCmLink, LiveCopyCmLink, LiveJoinFromThisPc })
+        {
+            button.IsVisibleChanged += (_, _) => QueueJoinDiagnosticSnapshot();
+            button.IsEnabledChanged += (_, _) => QueueJoinDiagnosticSnapshot();
+        }
         RaceControlApp.AttachWebControl(new DispatcherRaceControlWebControl(_viewModel, Dispatcher));
         RaceControlApp.AttachErrorLog(_viewModel.ReportUnexpectedError);
         _viewModel.AttachRegistrations(RaceControlApp.Registrations);
@@ -49,7 +65,9 @@ public partial class MainWindow : Window
 
         _initialized = true;
         UpdateThemeMenuChecks();
+        ApplyDiagnosticSetting(RaceControlApp.Settings.AdvancedDiagnosticLogging);
         await _viewModel.InitializeAsync(RaceControlApp.Settings);
+        QueueJoinDiagnosticSnapshot();
         await RaceControlApp.RestartWebDashboardAsync();
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild && RaceControlApp.Settings.CheckForUpdatesOnStartup)
             _ = CheckForUpdatesAtStartupAsync();
@@ -172,6 +190,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true)
         {
             RaceControlApp.ApplySettings(dialog.Settings);
+            ApplyDiagnosticSetting(dialog.Settings.AdvancedDiagnosticLogging);
             await RaceControlApp.RestartWebDashboardAsync();
             UpdateThemeMenuChecks();
             if (!string.Equals(previousServerPayload, dialog.ServerPayloadPath,
@@ -184,6 +203,46 @@ public partial class MainWindow : Window
                 await _viewModel.SetAssettoCorsaRootAsync(dialog.AssettoCorsaRoot);
         }
     }
+
+    private void ApplyDiagnosticSetting(bool enabled)
+    {
+        if (enabled != _viewModel.AdvancedDiagnosticsEnabled)
+            _lastJoinDiagnosticSnapshot = null;
+        _viewModel.SetAdvancedDiagnostics(enabled);
+        QueueJoinDiagnosticSnapshot();
+    }
+
+    private void QueueJoinDiagnosticSnapshot()
+    {
+        if (!_viewModel.AdvancedDiagnosticsEnabled || _joinDiagnosticPending)
+            return;
+
+        _joinDiagnosticPending = true;
+        // Let WPF finish applying the selected page, command bindings and visibility trigger.
+        Dispatcher.InvokeAsync(() =>
+        {
+            _joinDiagnosticPending = false;
+            if (!_viewModel.AdvancedDiagnosticsEnabled)
+                return;
+
+            string page = MainPages.SelectedItem == NetworkPage ? "Network"
+                : MainPages.SelectedItem == LaunchLivePage ? "LaunchAndLive" : "Other";
+            string snapshot = $"page={page} {_viewModel.DescribeJoinState()} "
+                + $"httpPortInputError={Validation.GetHasError(NetworkHttpPort)} "
+                + $"livePanel={LiveJoinPanel.Visibility} networkCopy=[{DescribeButton(NetworkCopyCmLink)}] "
+                + $"liveCopy=[{DescribeButton(LiveCopyCmLink)}] joinFromThisPc=[{DescribeButton(LiveJoinFromThisPc)}]";
+            if (snapshot == _lastJoinDiagnosticSnapshot)
+                return;
+
+            _lastJoinDiagnosticSnapshot = snapshot;
+            _viewModel.LogJoinDiagnostic($"join-controls {snapshot}");
+        }, DispatcherPriority.ContextIdle);
+    }
+
+    private static string DescribeButton(Button button)
+        => $"visible={button.IsVisible} enabled={button.IsEnabled} "
+            + $"commandBound={button.Command is not null} "
+            + $"binding={button.GetBindingExpression(Button.CommandProperty)?.Status.ToString() ?? "missing"}";
 
     private void ThemeMenu_Click(object sender, RoutedEventArgs e)
     {

@@ -102,6 +102,16 @@
                         </Border>
 
                         <Border Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Diagnostics" Style="{DynamicResource SectionTitle}" />
+                                <CheckBox Content="Enable advanced diagnostic log" IsChecked="{Binding Settings.AdvancedDiagnosticLogging}" />
+                                <TextBlock Text="Records join button availability and Content Manager launch results locally. Share race-control-diagnostics.log when reporting an issue."
+                                           TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,6,0,8" />
+                                <Button Content="Open log folder" Click="OpenLogFolder_Click" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{DynamicResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <StackPanel>

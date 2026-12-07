@@ -4,6 +4,15 @@ using AssettoServer.RaceControl.Core.Validation;
 
 namespace AssettoServer.RaceControl.Core.Network;
 
+public enum JoinEndpointStatus
+{
+    Ready,
+    InvalidHttpPort,
+    MissingAddress,
+    InvalidIpv4Address,
+    WildcardAddress,
+}
+
 /// <summary>
 /// How players reach a running server: its bind address and HTTP port, which Content Manager uses to
 /// join directly when LAN discovery can't find the server (another subnet, a VPN).
@@ -27,15 +36,31 @@ public sealed record ServerJoinInfo(string Address, int HttpPort)
             : $"Players join at {Endpoint}.";
 
     public static ServerJoinInfo? Create(string? bindAddress, int httpPort)
+        => Create(bindAddress, httpPort, out _);
+
+    public static ServerJoinInfo? Create(string? bindAddress, int httpPort, out JoinEndpointStatus status)
     {
-        if (httpPort is < 1 or > 65535
-            || !IPAddress.TryParse(bindAddress?.Trim(), out var address)
-            || address.AddressFamily != AddressFamily.InterNetwork
-            || address.Equals(IPAddress.Any))
+        if (httpPort is < 1 or > 65535)
         {
+            status = JoinEndpointStatus.InvalidHttpPort;
             return null;
         }
-
+        if (string.IsNullOrWhiteSpace(bindAddress))
+        {
+            status = JoinEndpointStatus.MissingAddress;
+            return null;
+        }
+        if (!IPAddress.TryParse(bindAddress.Trim(), out var address) || address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            status = JoinEndpointStatus.InvalidIpv4Address;
+            return null;
+        }
+        if (address.Equals(IPAddress.Any))
+        {
+            status = JoinEndpointStatus.WildcardAddress;
+            return null;
+        }
+        status = JoinEndpointStatus.Ready;
         return new ServerJoinInfo(address.ToString(), httpPort);
     }
 }
