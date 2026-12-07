@@ -110,6 +110,35 @@ local luaReadyEvent = ac.OnlineEvent({
     dummy = ac.StructItem.byte()
 }, function () end)
 
+local raceWaitText
+local raceWaitUntil = 0
+ac.OnlineEvent({
+    ac.StructItem.key("ASRC_RaceWaitNotice"),
+    ready = ac.StructItem.byte(),
+    required = ac.StructItem.byte()
+}, function (sender, message)
+    if sender ~= nil then return end
+    if message.required == 0 then
+        raceWaitText = nil
+        return
+    end
+
+    raceWaitText = string.format("Waiting for drivers (%d/%d)", message.ready, message.required)
+    raceWaitUntil = ui.time() + 6
+end)
+
+function script.drawUI()
+    if not raceWaitText or ui.time() > raceWaitUntil then return end
+
+    local size = ui.windowSize()
+    local scale = math.min(size.x / 1280, size.y / 720)
+    local center = vec2(size.x / 2, size.y * 0.12)
+    local halfSize = vec2(152, 19) * scale
+    ui.drawRectFilled(center - halfSize, center + halfSize, rgbm(0.06, 0.07, 0.09, 0.9), 6 * scale)
+    ui.dwriteDrawTextClipped(raceWaitText, 18 * scale, center - halfSize, center + halfSize,
+        ui.Alignment.Center, ui.Alignment.Center, false, rgbm.colors.white)
+end
+
 local logoSize = vec2(68, 42)
 local srpLogoSize = vec2(244, 64)
 local isSRP = ac.getTrackID():find("^shuto_revival_project_beta") ~= nil

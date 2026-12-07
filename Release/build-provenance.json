@@ -1,6 +1,6 @@
 {
-  "version": "0.1.10",
-  "baselineCommit": "739031b14d0d7b9d2a2f57318b8d2a19405d02f2",
+  "version": "0.1.11",
+  "baselineCommit": "c88eeaee560466efdcb2d10887e3b7efc048cdde",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.9 with the searchable grid car picker and the expected-player gate for race starts and restarts."
+  "sourceSelection": "Race Control 0.1.10 with an in-game driver wait message and the Live tab shutdown fix."
 }

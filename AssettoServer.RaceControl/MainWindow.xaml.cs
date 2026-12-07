@@ -141,6 +141,8 @@ public partial class MainWindow : Window
         }
         finally
         {
+            // A synchronous stop can finish inside the first WPF Closing event.
+            await System.Windows.Threading.Dispatcher.Yield();
             _allowClose = true;
             Close();
         }

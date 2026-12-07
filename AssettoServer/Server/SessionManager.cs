@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using AssettoServer.Network.ClientMessages;
 using AssettoServer.Network.Tcp;
 using AssettoServer.Server.Configuration;
 using AssettoServer.Server.Configuration.Kunos;
@@ -29,6 +30,8 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
     private readonly object _sessionTransitionLock = new();
     private readonly HashSet<ulong> _registeredRaceDrivers;
     private volatile SessionTransition? _pendingRaceTransition;
+    private (int Ready, int Required) _lastRaceWaitNotice;
+    private long _nextRaceWaitNoticeAt;
     private readonly object _firstHumanRestartLock = new();
     private readonly FirstHumanSessionRestartGate _firstHumanRestartGate = new();
     private bool _firstHumanRestartPending;
@@ -1003,13 +1006,40 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
     private void TryApplyPendingRaceTransition()
     {
-        if (_pendingRaceTransition is null)
+        if (_pendingRaceTransition is null && _lastRaceWaitNotice.Required == 0)
             return;
         lock (_sessionTransitionLock)
         {
-            if (_pendingRaceTransition is { } transition && CountReadyRacePlayers() >= RequiredRacePlayers && !HasLoadingDrivers())
+            if (_pendingRaceTransition is { } transition)
+            {
+                int ready = CountReadyRacePlayers();
+                if (ready < RequiredRacePlayers || HasLoadingDrivers())
+                {
+                    SendRaceWaitNotice(ready, RequiredRacePlayers);
+                    return;
+                }
+
                 ApplySessionTransition(transition);
+            }
+
+            SendRaceWaitNotice(0, 0);
         }
+    }
+
+    private void SendRaceWaitNotice(int ready, int required)
+    {
+        if (!_configuration.Extra.EnableClientMessages)
+            return;
+
+        long now = ServerTimeMilliseconds;
+        var counts = (Ready: ready, Required: required);
+        if (counts == _lastRaceWaitNotice && (required == 0 || now < _nextRaceWaitNoticeAt))
+            return;
+
+        _lastRaceWaitNotice = counts;
+        // Refresh while waiting so a driver whose HUD just loaded receives the current count.
+        _nextRaceWaitNoticeAt = now + 2000;
+        _entryCarManager.BroadcastPacket(new RaceWaitNoticePacket { Ready = (byte)ready, Required = (byte)required });
     }
 
     private void ApplySessionTransition(SessionTransition transition)

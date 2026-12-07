@@ -28,6 +28,19 @@ public class OnlineEventGeneratorTests
     }
 
     [Test]
+    public void RaceWaitNoticeUsesReliableReadyAndRequiredCounts()
+    {
+        var definition = OnlineEventGenerator.ParseClientMessage(typeof(RaceWaitNoticePacket));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(definition.Key, Is.EqualTo("ASRC_RaceWaitNotice"));
+            Assert.That(definition.Udp, Is.False);
+            Assert.That(definition.Structure, Does.Contain("uint8_t ready;uint8_t required;"));
+        });
+    }
+
+    [Test]
     public void OperatorSelectionAndRosterUseReliableMatchingModelFields()
     {
         foreach (var type in new[] { typeof(FpsLoadoutSelectPacket),

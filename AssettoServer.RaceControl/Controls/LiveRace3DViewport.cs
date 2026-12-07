@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Input;
 using AssettoServer.RaceControl.Core.Runtime;
@@ -17,6 +18,9 @@ namespace AssettoServer.RaceControl.Controls;
 /// </summary>
 public sealed class LiveRace3DViewport : DrawingSurface
 {
+    private static readonly MethodInfo? VorticeWindowClosedHandler = FindVorticeHandler("Window_Closed");
+    private static readonly MethodInfo? VorticeUnloadedHandler = FindVorticeHandler("OnUnloaded");
+
     // Physics can carry a fast car well beyond the road edge before its authoritative
     // off-course recovery completes. Keep the simplified viewer ground comfortably beyond
     // that recovery envelope so the car never appears to fall into an unrelated black void.
@@ -86,6 +90,7 @@ public sealed class LiveRace3DViewport : DrawingSurface
     private ID3D11PixelShader? _pixelShader;
     private ID3D11InputLayout? _inputLayout;
     private ID3D11RasterizerState? _rasterizerState;
+    private Window? _renderWindow;
     private Vertex[] _trackVertices = [];
     private Vertex[] _carVertices = [];
     private LiveTrackMap? _renderedTrack;
@@ -129,6 +134,41 @@ public sealed class LiveRace3DViewport : DrawingSurface
         Invalidate();
         eventArgs.Handled = true;
     }
+
+    protected override void RaiseLoadContent(DrawingSurfaceEventArgs args)
+    {
+        if (VorticeUnloadedHandler is { } unloaded && VorticeWindowClosedHandler is not null)
+        {
+            _renderWindow = Window.GetWindow(this);
+            // Restore the Unloaded hook if this viewport is loaded again after a tab switch.
+            var handler = unloaded.CreateDelegate<RoutedEventHandler>(this);
+            Unloaded -= handler;
+            Unloaded += handler;
+        }
+
+        base.RaiseLoadContent(args);
+    }
+
+    protected override void RaiseUnloadContent(DrawingSurfaceEventArgs args)
+    {
+        // Vortice calls this before releasing the device. Whichever WPF event reached teardown
+        // first owns it, including app shutdowns where WPF never dispatches Unloaded.
+        if (_renderWindow is { } window && VorticeWindowClosedHandler is { } closed
+            && VorticeUnloadedHandler is { } unloaded)
+        {
+            _renderWindow = null;
+            window.Closed -= closed.CreateDelegate<EventHandler>(this);
+            Unloaded -= unloaded.CreateDelegate<RoutedEventHandler>(this);
+        }
+
+        base.RaiseUnloadContent(args);
+    }
+
+    // The pinned release runs EndD3D from both Window.Closed and Unloaded without a guard.
+    private static MethodInfo? FindVorticeHandler(string name) =>
+        typeof(DrawingSurface).Assembly.GetName().Version == new Version(3, 8, 3, 0)
+            ? typeof(DrawingSurface).GetMethod(name, BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.NonPublic)
+            : null;
 
     private static void ScenePropertyChanged(DependencyObject dependencyObject,
         DependencyPropertyChangedEventArgs eventArgs)

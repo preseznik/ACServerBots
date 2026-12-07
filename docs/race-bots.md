@@ -56,6 +56,8 @@ Race lookahead uses the spline radius and the car's braking profile to build a c
 
 ## Configuration
 
+When `RequiredRacePlayers` holds a race start or restart, the server sends the ready and required driver counts through CSP client messages. The in-game driving HUD shows **Waiting for drivers (1/2)** for one ready driver out of two and clears the notice when the gate releases. This display needs `EnableClientMessages`, which Race Control enables for its racing presets.
+
 Race Control also supports `Spectator` grid entries. They render as `SPECTATOR_MODE=1` with `AI=none`, remain available as CSP camera-only network slots, and are excluded from bot simulation, physical grid capacity, timing, classification, DNF handling, and race-over checks. Spectator rows are always staged after racing rows so they cannot displace a valid `AC_START_n` position.
 
 ```yaml

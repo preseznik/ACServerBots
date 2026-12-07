@@ -28,6 +28,7 @@ public class CSPClientMessageHandler
         cspClientMessageTypeManager.RegisterOnlineEvent<TeleportCarPacket>((_, _) => { });
         cspClientMessageTypeManager.RegisterOnlineEvent<RequestResetPacket>(OnResetCar);
         cspClientMessageTypeManager.RegisterOnlineEvent<LuaReadyPacket>(OnLuaReady);
+        cspClientMessageTypeManager.RegisterClientMessageType(RaceWaitNoticePacket.PacketType, (_, _) => { });
     }
     
     public void OnCSPClientMessageUdp(ACTcpClient sender, PacketReader reader)
