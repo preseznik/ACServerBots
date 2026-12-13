@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AssettoServer.RaceControl.Core.Infrastructure;
+using AssettoServer.RaceControl.Core.Updates;
 
 namespace AssettoServer.RaceControl.Core.Storage;
 
@@ -11,10 +12,19 @@ public enum AppThemeMode
     Dark,
 }
 
+public enum LauncherTheme { Legacy, PitWall, Works, NightStint }
+public enum CircuitView { ThemeDefault, List, Table, Tiles }
+
 public sealed class ApplicationSettings
 {
     public int SchemaVersion { get; set; } = 1;
     public AppThemeMode Theme { get; set; } = AppThemeMode.Dark;
+    // Existing settings predate InterfaceTheme. Only fresh installs use the release default.
+    public LauncherTheme InterfaceTheme { get; set; } = LauncherTheme.Legacy;
+    public CircuitView CircuitLayout { get; set; }
+    public string LastInterfaceVersion { get; set; } = string.Empty;
+    public List<string> FavoriteCircuits { get; set; } = [];
+    public List<string> RecentCircuits { get; set; } = [];
     public bool LoadMostRecentPresetOnStartup { get; set; }
     public bool RememberLastPage { get; set; } = true;
     public int LastPageIndex { get; set; }
@@ -33,10 +43,33 @@ public sealed class ApplicationSettings
     /// <summary>SteamID64s that get Web GUI admin controls when signed in from another device.</summary>
     public List<string> WebAdminSteamIds { get; set; } = [];
 
+    public bool RecordInterfaceLaunch(string version)
+    {
+        var current = ReleaseVersion.Parse(version);
+        var previous = ReleaseVersion.Parse(LastInterfaceVersion ?? string.Empty);
+        if (current is null || (previous is not null && current.CompareTo(previous) <= 0))
+            return false;
+
+        LastInterfaceVersion = version;
+        return InterfaceTheme == LauncherTheme.Legacy;
+    }
+
+    public void RememberCircuit(string key)
+    {
+        RecentCircuits.RemoveAll(item => string.Equals(item, key, StringComparison.OrdinalIgnoreCase));
+        RecentCircuits.Insert(0, key);
+        if (RecentCircuits.Count > 10) RecentCircuits.RemoveRange(10, RecentCircuits.Count - 10);
+    }
+
     public ApplicationSettings Copy() => new()
     {
         SchemaVersion = SchemaVersion,
         Theme = Theme,
+        InterfaceTheme = InterfaceTheme,
+        CircuitLayout = CircuitLayout,
+        LastInterfaceVersion = LastInterfaceVersion,
+        FavoriteCircuits = [.. FavoriteCircuits],
+        RecentCircuits = [.. RecentCircuits],
         LoadMostRecentPresetOnStartup = LoadMostRecentPresetOnStartup,
         RememberLastPage = RememberLastPage,
         LastPageIndex = LastPageIndex,
@@ -84,6 +117,8 @@ public sealed class ApplicationSettingsStore
             var settings = JsonSerializer.Deserialize<ApplicationSettings>(File.ReadAllText(SettingsPath), JsonOptions)
                 ?? new ApplicationSettings();
             settings.ServerPayloadPath = _paths.ResolveComponentPath(settings.ServerPayloadPath);
+            settings.FavoriteCircuits ??= [];
+            settings.RecentCircuits ??= [];
             return settings;
         }
         catch (Exception exception) when (exception is IOException or JsonException)

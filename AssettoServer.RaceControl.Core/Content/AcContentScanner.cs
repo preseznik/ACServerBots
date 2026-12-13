@@ -174,7 +174,7 @@ public sealed partial class AcContentScanner(string? packageRoot = null)
                     ExistingPath(Path.Combine(uiDirectory, "preview.png")),
                     ExistingPath(Path.Combine(uiDirectory, "outline.png")),
                     models,
-                    fastLane);
+                    fastLane) { LengthMeters = CircuitSearch.ParseLength(LooseJson.String(root, "length")) };
                 tracks.Add(layout with { RaceBotPreflight = RaceBotTrackPreflightInspector.Inspect(layout) });
             }
         }

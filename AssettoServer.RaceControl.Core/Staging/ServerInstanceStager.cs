@@ -51,6 +51,14 @@ public sealed class ServerInstanceStager
                 validation.Messages.Where(message => message.Severity == ValidationSeverity.Error).Select(message => message.Message)));
         }
 
+        var rendered = _renderer.Render(preset, catalog, startRequirement: startRequirement);
+        int racingSlots = rendered.EffectiveGrid.Count(slot => slot.Mode != SlotMode.Spectator);
+        var inspector = preset.Mode == EventMode.Racing && preset.Bots.Enabled
+            ? new RaceGridInspector(_paths, preset.AssettoCorsaRoot, preset.ServerPayloadPath) : null;
+        var report = inspector?.ReadCached(rendered.Track);
+        // A known bad position must not replace the previous working instance.
+        report?.RequireUsablePositions(racingSlots);
+
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild)
             await ComponentInstaller.ValidateServerBinaryAsync(preset.ServerPayloadPath, cancellationToken);
         _paths.EnsureCreated();
@@ -79,7 +87,6 @@ public sealed class ServerInstanceStager
         }
         Directory.CreateDirectory(Path.Combine(root, "plugins"));
 
-        var rendered = _renderer.Render(preset, catalog, startRequirement: startRequirement);
         var presetRoot = Path.Combine(root, "presets", PresetName);
         Directory.CreateDirectory(presetRoot);
         await WriteRenderedConfigurationAsync(presetRoot, rendered, cancellationToken);
@@ -94,11 +101,14 @@ public sealed class ServerInstanceStager
         CopyServerContent(root, rendered);
 
         var cacheHit = false;
-        if (preset.Mode == EventMode.Racing && preset.Bots.Enabled)
+        if (inspector is not null)
         {
             var physicsOutput = Path.Combine(presetRoot, "race-physics.bin");
             var cachePath = PreparedPhysicsAssetCache.GetRacePath(_paths, preset, rendered);
-            if (File.Exists(cachePath))
+            // If a smaller cached asset has lost its diagnostic, recheck whether the
+            // track simply has fewer starts or an unsafe slot interrupts this roster.
+            int cachedSlots = File.Exists(cachePath) ? RacePhysicsAssetMetadataReader.ReadGridSlotCount(cachePath) : 0;
+            if (cachedSlots > 0 && (report is null ? cachedSlots >= racingSlots : report.Slots == cachedSlots))
             {
                 File.Copy(cachePath, physicsOutput, true);
                 cacheHit = true;
@@ -107,13 +117,16 @@ public sealed class ServerInstanceStager
             else
             {
                 progress?.Report(new("Physics", "Preparing exact track, grid, and car collision geometry…", 0.8));
-                await PreparePhysicsAsync(root, preset, rendered, physicsOutput, progress, cancellationToken);
+                report = await PreparePhysicsAsync(root, preset, rendered, physicsOutput, progress, cancellationToken);
+                if (report is not null) inspector.Store(rendered.Track, report);
                 Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
                 File.Copy(physicsOutput, cachePath, true);
+                report?.RequireUsablePositions(racingSlots);
             }
 
             int physicalGridSlots = RacePhysicsAssetMetadataReader.ReadGridSlotCount(physicsOutput);
-            int racingSlots = rendered.EffectiveGrid.Count(slot => slot.Mode != SlotMode.Spectator);
+            if (report?.Limit is not null)
+                progress?.Report(new("Physics", $"Using {racingSlots} of {physicalGridSlots} safe positions. {report.Limit}", 0.9));
             if (physicalGridSlots < racingSlots)
             {
                 if (physicalGridSlots < 2)
@@ -253,7 +266,7 @@ public sealed class ServerInstanceStager
         File.Copy(rendered.Track.FastLanePath, Path.Combine(aiDestination, "fast_lane.ai"), true);
     }
 
-    private static async Task PreparePhysicsAsync(
+    private static async Task<RaceGridReport?> PreparePhysicsAsync(
         string root,
         RaceControlPreset preset,
         RenderedServerConfiguration rendered,
@@ -261,25 +274,8 @@ public sealed class ServerInstanceStager
         IProgress<StagingProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = Path.Combine(root, "AssettoServer.exe"),
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        startInfo.ArgumentList.Add("--prepare-race-physics");
-        startInfo.ArgumentList.Add("--ac-root");
-        startInfo.ArgumentList.Add(preset.AssettoCorsaRoot);
-        startInfo.ArgumentList.Add("--track");
-        startInfo.ArgumentList.Add(rendered.Track.TrackId);
-        if (!string.IsNullOrEmpty(rendered.Track.LayoutId))
-        {
-            startInfo.ArgumentList.Add("--track-config");
-            startInfo.ArgumentList.Add(rendered.Track.LayoutId);
-        }
+        var startInfo = RaceGridInspector.CreateProcess(root, "--prepare-race-physics",
+            preset.AssettoCorsaRoot, rendered.Track);
         startInfo.ArgumentList.Add("--cars");
         startInfo.ArgumentList.Add(string.Join(';', rendered.RacingCars.Select(car => car.Id)));
         startInfo.ArgumentList.Add("--physics-output");
@@ -287,9 +283,12 @@ public sealed class ServerInstanceStager
 
         using var process = new Process { StartInfo = startInfo };
         var errorOutput = new System.Text.StringBuilder();
+        RaceGridReport? report = null;
         process.OutputDataReceived += (_, args) =>
         {
-            if (!string.IsNullOrWhiteSpace(args.Data))
+            if (args.Data?.StartsWith(RaceGridReport.Prefix, StringComparison.Ordinal) == true)
+                report = RaceGridReport.Parse(args.Data[RaceGridReport.Prefix.Length..]);
+            else if (!string.IsNullOrWhiteSpace(args.Data))
             {
                 progress?.Report(new("Physics", args.Data, 0.85));
             }
@@ -317,6 +316,7 @@ public sealed class ServerInstanceStager
                                                 + (errorOutput.Length == 0 ? string.Empty
                                                     : Environment.NewLine + errorOutput));
         }
+        return report;
     }
 
     private static async Task PrepareFpsGeometryAsync(

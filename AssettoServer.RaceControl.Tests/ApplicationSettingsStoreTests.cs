@@ -7,6 +7,69 @@ namespace AssettoServer.RaceControl.Tests;
 public sealed class ApplicationSettingsStoreTests
 {
     [Test]
+    public void Upgrade_KeepsLegacyAndOffersNewThemesOncePerNewVersion()
+    {
+        using var factory = new TestContentFactory();
+        var store = new ApplicationSettingsStore(new RaceControlPaths(factory.DataRoot));
+        Directory.CreateDirectory(factory.DataRoot);
+        File.WriteAllText(store.SettingsPath, """{"Theme":"System","LastPageIndex":4}""");
+        var settings = store.Load();
+        Assert.That(settings.InterfaceTheme, Is.EqualTo(LauncherTheme.Legacy));
+        Assert.That(settings.Theme, Is.EqualTo(AppThemeMode.System));
+        Assert.That(settings.LastPageIndex, Is.EqualTo(4));
+        Assert.That(settings.RecordInterfaceLaunch("0.1.13"), Is.True);
+        store.Save(settings);
+        settings = store.Load();
+        Assert.That(settings.RecordInterfaceLaunch("0.1.13"), Is.False);
+        Assert.That(settings.RecordInterfaceLaunch("0.1.12"), Is.False);
+        Assert.That(settings.RecordInterfaceLaunch("0.1.14"), Is.True);
+        settings.InterfaceTheme = LauncherTheme.PitWall;
+        Assert.That(settings.RecordInterfaceLaunch("0.1.15"), Is.False);
+        settings.InterfaceTheme = LauncherTheme.Legacy;
+        Assert.That(settings.RecordInterfaceLaunch("0.1.15"), Is.False);
+        Assert.That(settings.RecordInterfaceLaunch("0.1.16"), Is.True);
+    }
+
+    [Test]
+    public void FreshInstallAndCapturedDefaults_DoNotCarryInterfaceHistory()
+    {
+        using var factory = new TestContentFactory();
+        var paths = new RaceControlPaths(factory.DataRoot, factory.Root);
+        var settings = new ApplicationSettingsStore(paths).Load();
+        Assert.That(settings.InterfaceTheme, Is.EqualTo(LauncherTheme.NightStint));
+        Assert.That(settings.RecordInterfaceLaunch("0.1.13"), Is.False);
+        settings.FavoriteCircuits.Add("imola");
+        settings.RememberCircuit("spa");
+        var defaults = ReleaseDefaults.SanitizeSettings(settings);
+        Assert.That(defaults.LastInterfaceVersion, Is.Empty);
+        Assert.That(defaults.RecentCircuits, Is.Empty);
+        Assert.That(defaults.FavoriteCircuits, Is.Empty);
+        Assert.That(defaults.InterfaceTheme, Is.EqualTo(LauncherTheme.NightStint));
+    }
+
+    [Test]
+    public void BrowserPreferences_RoundTripWithoutAliasingOrDuplicateLayouts()
+    {
+        using var factory = new TestContentFactory();
+        var store = new ApplicationSettingsStore(new RaceControlPaths(factory.DataRoot));
+        var settings = new ApplicationSettings { InterfaceTheme = LauncherTheme.Works, CircuitLayout = CircuitView.Tiles };
+        settings.FavoriteCircuits.Add("ring/gp");
+        for (int i = 0; i < 12; i++) settings.RememberCircuit($"track/{i}");
+        settings.RememberCircuit("TRACK/2");
+        var copy = settings.Copy();
+        copy.RecentCircuits.Clear();
+        copy.FavoriteCircuits.Clear();
+        store.Save(settings);
+        var loaded = store.Load();
+        Assert.That(loaded.InterfaceTheme, Is.EqualTo(LauncherTheme.Works));
+        Assert.That(loaded.CircuitLayout, Is.EqualTo(CircuitView.Tiles));
+        Assert.That(loaded.FavoriteCircuits, Is.EqualTo(new[] { "ring/gp" }));
+        Assert.That(loaded.RecentCircuits, Has.Count.EqualTo(10));
+        Assert.That(loaded.RecentCircuits[0], Is.EqualTo("TRACK/2"));
+        Assert.That(loaded.RecentCircuits, Does.Not.Contain("track/2"));
+    }
+
+    [Test]
     public void SaveAndLoad_RoundTripsThemeAndStartupPreferences()
     {
         using var factory = new TestContentFactory();

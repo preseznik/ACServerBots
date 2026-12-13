@@ -698,15 +698,18 @@ public class RaceBotsTests
                 out _, out _), Throws.TypeOf<InvalidDataException>());
     }
 
-    [Test]
-    public void ExtendedGridDropRequiresSelectedRoadDirectlyBelowTheSlot()
+    [TestCase(5.18f)]
+    [TestCase(5.307f)]
+    [TestCase(5.887f)]
+    [TestCase(-0.198f)]
+    public void GridHeightCorrectionRequiresPhysicalRoadAndProjectedLine(float drop)
     {
-        const float extendedDrop = 5.25f;
-        var pose = new RaceGridPose(new Vector3(0, 5.18f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f));
+        var pose = new RaceGridPose(new Vector3(0, drop, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f));
         Kn5Triangle[] route = [new(new(-2, 0, -2), new(-2, 0, 3), new(3, 0, -2))];
+        RaceRoutePoint[] line = [new(Vector3.Zero, 5, 5, Vector3.UnitY)];
 
         var grounded = RacePhysicsAssetBuilder.GroundGridPose(pose, route, [],
-            out bool usedLayoutFallback, out float snapDistance, extendedDrop);
+            out bool usedLayoutFallback, out float snapDistance, line);
 
         Assert.Multiple(() =>
         {
@@ -715,13 +718,127 @@ public class RaceBotsTests
             Assert.That(snapDistance, Is.Zero);
             Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, route, [], out _, out _),
                 Throws.TypeOf<InvalidDataException>());
-            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, [], route, out _, out _, extendedDrop),
+            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, [], route, out _, out _, line),
                 Throws.TypeOf<InvalidDataException>());
-            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose with { Position = new Vector3(4, 5.18f, 0) },
-                route, [], out _, out _, extendedDrop), Throws.TypeOf<InvalidDataException>());
-            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose with { Position = new Vector3(0, 5.3f, 0) },
-                route, [], out _, out _, extendedDrop), Throws.TypeOf<InvalidDataException>());
+            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose with { Position = new Vector3(4, drop, 0) },
+                route, [], out _, out _, line), Throws.TypeOf<InvalidDataException>());
         });
+    }
+
+    [TestCase(6.1f)]
+    [TestCase(-0.31f)]
+    public void GridHeightCorrectionHasHardLimits(float height)
+    {
+        var pose = new RaceGridPose(new Vector3(0, height, 0), Quaternion.Identity);
+        Kn5Triangle[] road = [new(new(-2, 0, -2), new(-2, 0, 3), new(3, 0, -2))];
+        Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, road, [], out _, out _,
+            [new(Vector3.Zero, 5, 5, Vector3.UnitY)]), Throws.TypeOf<InvalidDataException>());
+    }
+
+    [Test]
+    public void GridHeightCorrectionRejectsAnotherDeckOrAnUnrelatedRoute()
+    {
+        var pose = new RaceGridPose(new Vector3(0, 5.3f, 0), Quaternion.Identity);
+        Kn5Triangle[] road = [new(new(-2, 0, -2), new(-2, 0, 3), new(3, 0, -2))];
+        Kn5Triangle[] deck = [new(new(-2, 3, -2), new(-2, 3, 3), new(3, 3, -2))];
+        var lower = new RaceRoutePoint(Vector3.Zero, 5, 5, Vector3.UnitY);
+        var upper = new RaceRoutePoint(new(0, 3, 0), 5, 5, Vector3.UnitY);
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, road, [], out _, out _, [upper]),
+                Throws.TypeOf<InvalidDataException>());
+            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, road, [], out _, out _, [lower, upper]),
+                Throws.TypeOf<InvalidDataException>());
+            Assert.That(() => RacePhysicsAssetBuilder.GroundGridPose(pose, road, deck, out _, out _, [lower]),
+                Throws.TypeOf<InvalidDataException>());
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CircuitGridStopsAtMissingOrUngroundableStart(bool missing)
+    {
+        List<Kn5Triangle> road = [new(new(-4, 0, -4), new(-4, 0, 15), new(15, 0, -4))];
+        var surface = new RaceRouteSurfaceResult(road, road, 1, 1, false,
+            [new(Vector3.Zero, 5, 5, Vector3.UnitY)]);
+        var markers = new SortedDictionary<int, Matrix4x4>
+        {
+            [0] = Matrix4x4.CreateTranslation(0, 1, 5),
+            [1] = Matrix4x4.CreateTranslation(0, 5.3f, 0),
+            [3] = Matrix4x4.CreateTranslation(0, 1, -3)
+        };
+        if (!missing) markers[2] = Matrix4x4.CreateTranslation(0, 8, 0);
+
+        var grid = RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, [], out var limit);
+        Assert.That(grid.Select(p => p.Pose.Position.Z), Is.EqualTo(new[] { 5f, 0f }));
+        Assert.That(grid[1].Corrected, Is.True);
+        Assert.That(limit, Does.Contain("AC_START_2"));
+    }
+
+    [TestCase(90)]
+    [TestCase(180)]
+    public void RolledStartsKeepOnlyAnAlignedHeadingAndRejectOverlap(int rollDegrees)
+    {
+        List<Kn5Triangle> road = [new(new(-4, 0, -4), new(-4, 0, 15), new(15, 0, -4))];
+        var surface = new RaceRouteSurfaceResult(road, road, 1, 1, false,
+            [new(Vector3.Zero, 5, 5, Vector3.UnitY), new(new(0, 0, 5), 5, 5, Vector3.UnitY)]);
+        var rolled = Matrix4x4.CreateRotationZ(rollDegrees * MathF.PI / 180);
+        var markers = new SortedDictionary<int, Matrix4x4>
+        {
+            [0] = rolled * Matrix4x4.CreateTranslation(0, 1, 5),
+            [1] = rolled * Matrix4x4.CreateTranslation(0, 1, 0),
+            [2] = rolled * Matrix4x4.CreateRotationY(MathF.PI) * Matrix4x4.CreateTranslation(0, 1, -3)
+        };
+        var grid = RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, [], out var limit);
+        Assert.That(grid, Has.Count.EqualTo(2));
+        Assert.That(grid.All(p => p.Corrected && p.Pose.Orientation == Quaternion.Identity), Is.True);
+        Assert.That(limit, Does.Contain("AC_START_2").And.Contain("tilted"));
+
+        markers[2] = Matrix4x4.CreateTranslation(0.1f, 1, 0);
+        grid = RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, [], out limit);
+        Assert.That(grid, Has.Count.EqualTo(2));
+        Assert.That(limit, Does.Contain("AC_START_2").And.Contain("AC_START_1"));
+
+        var remote = surface with { ProjectedRoute = [new(new(60, 0, 0), 5, 5, Vector3.UnitY),
+                                                      new(new(60, 0, 5), 5, 5, Vector3.UnitY)] };
+        Assert.That(RacePhysicsAssetBuilder.GroundCircuitGrid(markers, remote, [], out limit), Is.Empty);
+        Assert.That(limit, Does.Contain("AC_START_0"));
+    }
+
+    [TestCase(6, false)]
+    [TestCase(0, true)]
+    public void MultilevelLaunchRejectsWrongDeckOrOpposingLane(float height, bool reverse)
+    {
+        List<Kn5Triangle> road = [new(new(-4, 0, -4), new(-4, 0, 15), new(15, 0, -4))];
+        var route = new RaceRoutePoint[]
+        {
+            new(new(0, height, 0), 4, 4, Vector3.UnitY),
+            new(new(0, height, reverse ? -5 : 5), 4, 4, Vector3.UnitY)
+        };
+        var surface = new RaceRouteSurfaceResult(road, road, 1, 1, true, route);
+        var markers = new SortedDictionary<int, Matrix4x4> { [0] = Matrix4x4.CreateTranslation(0, 1, 0) };
+        Assert.That(RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, road, out var limit), Is.Empty);
+        Assert.That(limit, Does.Contain("AC_START_0").And.Contain("selected road"));
+    }
+
+    [Test]
+    public void UnsupportedLaunchCutsGridAtFirstBadSlotWithoutRenumbering()
+    {
+        List<Kn5Triangle> road =
+        [
+            new(new(-5, 0, -5), new(-5, 0, 50), new(5, 0, -5)),
+            new(new(5, 0, -5), new(-5, 0, 50), new(5, 0, 50))
+        ];
+        var first = new RaceGridPose(new(0, 0, 20), Quaternion.Identity);
+        var second = new RaceGridPose(new(0, 0, 10), Quaternion.Identity);
+        var invalid = new RaceGridPose(new(15, 0, 5), Quaternion.Identity);
+        List<RaceGridPose> grid = [first, second, invalid, new(Vector3.Zero, Quaternion.Identity)];
+        string? limit = null;
+        RacePhysicsAssetBuilder.CheckLaunchFootprints(grid, road, [], [], ref limit);
+        Assert.That(grid, Is.EqualTo(new[] { first, second }));
+        Assert.That(limit, Does.Contain("AC_START_2"));
+        Assert.That(() => RacePhysicsAssetBuilder.CheckLaunchFootprints([first, invalid, second], road,
+            [], [], ref limit), Throws.TypeOf<InvalidDataException>().With.Message.Contains("AC_START_1"));
     }
 
     [Test]

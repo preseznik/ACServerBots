@@ -63,6 +63,9 @@ public static class Program
         [Option("prepare-race-physics", Required = false, HelpText = "Build race-physics.bin from an Assetto Corsa installation and exit")]
         public bool PrepareRacePhysics { get; set; }
 
+        [Option("check-race-grid", Required = false, HelpText = "Check a track's physical starting grid without staging a race")]
+        public bool CheckRaceGrid { get; set; }
+
         [Option("prepare-fps-arena", Required = false, HelpText = "Prepare an FPS arena sidecar from an Assetto Corsa layout and exit")]
         public bool PrepareFpsArena { get; set; }
 
@@ -173,11 +176,16 @@ public static class Program
             File.Delete(options.ShutdownFile);
         }
 
-        if (options.PrepareRacePhysics)
+        if (options.PrepareRacePhysics || options.CheckRaceGrid)
         {
             try
             {
                 PrepareRacePhysics(options);
+            }
+            catch (InvalidDataException exception) when (options.CheckRaceGrid)
+            {
+                WriteGridReport(0, exception.Message, 0);
+                Environment.ExitCode = 2;
             }
             catch (Exception exception)
             {
@@ -304,6 +312,16 @@ public static class Program
 
     private static void PrepareRacePhysics(Options options)
     {
+        if (options.CheckRaceGrid)
+        {
+            if (string.IsNullOrWhiteSpace(options.AssettoCorsaRoot) || string.IsNullOrWhiteSpace(options.PhysicsTrack))
+                throw new ArgumentException("--check-race-grid requires --ac-root and --track");
+            var check = RacePhysicsAssetBuilder.Build(options.AssettoCorsaRoot, options.PhysicsTrack,
+                options.PhysicsTrackConfig, [], null);
+            WriteGridReport(check.GridSlots, check.GridLimit, check.CorrectedGridPositions);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(options.AssettoCorsaRoot)
             || string.IsNullOrWhiteSpace(options.PhysicsTrack)
             || string.IsNullOrWhiteSpace(options.PhysicsCars)
@@ -325,6 +343,7 @@ public static class Program
                           + $"bounded grid snaps {result.SnappedGridPositions} "
                           + $"(max {result.MaximumGridSnapDistance:F2} m), "
                           + $"grid launch support {result.GridLaunchSupportTriangles} triangles");
+        WriteGridReport(result.GridSlots, result.GridLimit, result.CorrectedGridPositions);
         if (result.UsesPitExitGrid)
             Console.WriteLine("Touristenfahrten bot grid is on the fast lane after the pit exit.");
         foreach (var car in result.CarCalibrations)
@@ -334,6 +353,12 @@ public static class Program
                               + $"graphics offset {car.GraphicsOffset}, source {car.Source}");
         }
     }
+
+    private static void WriteGridReport(int slots, string? limit, int corrected) =>
+        Console.WriteLine("ASRC_GRID " + System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Slots = slots, Limit = limit, Corrected = corrected
+        }));
 
     private static void PrepareFpsArena(Options options)
     {

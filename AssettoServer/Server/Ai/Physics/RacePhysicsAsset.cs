@@ -14,7 +14,8 @@ public readonly record struct RaceGridPose(Vector3 Position, Quaternion Orientat
 {
     internal static RaceGridPose FromMatrix(Matrix4x4 matrix)
     {
-        if (!Matrix4x4.Decompose(matrix, out _, out var orientation, out var position))
+        if (!Matrix4x4.Decompose(matrix, out _, out var orientation, out var position)
+            || !float.IsFinite(position.LengthSquared()) || !float.IsFinite(orientation.LengthSquared()))
             throw new InvalidDataException("AC grid transform could not be decomposed");
         return new RaceGridPose(position, Quaternion.Normalize(orientation));
     }
@@ -201,10 +202,13 @@ internal static partial class RacePhysicsAssetBuilder
     private const float MaximumGridLaunchSupportHalfWidthMeters = 12f;
     private const float GridLaunchSupportLateralMarginMeters = 3f;
     private const float GridLaunchSupportVerticalMarginMeters = 1.5f;
+    private const float GridLaunchSampleHalfWidthMeters = 1.15f;
     private const float MaximumRouteGridDropMeters = 5f;
-    private const float BlackCatLongDirectGridDropMeters = 5.25f;
+    private const float MaximumVerifiedGridDropMeters = 6f;
+    private const float MaximumBuriedGridDepthMeters = 0.30f;
     private const float MaximumRouteGridSnapMeters = 6f;
     private const float MaximumLayoutGridSnapMeters = 3f;
+    private const float MinimumGridSeparationMeters = 2f;
 
     [GeneratedRegex(@"^AC_START_(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GridNodeRegex();
@@ -213,7 +217,7 @@ internal static partial class RacePhysicsAssetBuilder
     private static partial Regex PitNodeRegex();
 
     public static RacePhysicsBuildResult Build(string assettoCorsaRoot, string track, string? trackConfig,
-        IEnumerable<string> carModels, string outputPath)
+        IEnumerable<string> carModels, string? outputPath)
     {
         string gameRoot = Path.GetFullPath(assettoCorsaRoot);
         string trackRoot = Path.Combine(gameRoot, "content", "tracks", track);
@@ -232,7 +236,7 @@ internal static partial class RacePhysicsAssetBuilder
         var modelFiles = ReadModelFiles(modelsIni, trackRoot, track);
         var trackTriangles = new List<Kn5Triangle>();
         var trackBarrierTriangles = new List<Kn5Triangle>();
-        var gridTransforms = new SortedDictionary<int, RaceGridPose>();
+        var gridTransforms = new SortedDictionary<int, Matrix4x4>();
         var pitSlots = new SortedSet<int>();
         var timingMarkers = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
         var includedMeshes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -260,8 +264,7 @@ internal static partial class RacePhysicsAssetBuilder
             {
                 var match = GridNodeRegex().Match(node.Name);
                 if (match.Success)
-                    gridTransforms.TryAdd(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
-                        RaceGridPose.FromMatrix(node.Transform));
+                    gridTransforms.TryAdd(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), node.Transform);
                 else if (touristLayout && PitNodeRegex().Match(node.Name) is { Success: true } pitMatch)
                     pitSlots.Add(int.Parse(pitMatch.Groups[1].Value, CultureInfo.InvariantCulture));
                 else if (pointToPoint && node.Name.StartsWith("AC_AB_", StringComparison.OrdinalIgnoreCase))
@@ -287,94 +290,53 @@ internal static partial class RacePhysicsAssetBuilder
         if (trackTriangles.Count == 0)
             throw new InvalidDataException($"No physical road surface matched {fastLanePath}");
         bool usesPitExitGrid = touristLayout && gridTransforms.Count == 0;
-        IReadOnlyCollection<RaceGridPose> grid;
+        var groundedGrid = new List<RaceGridPose>();
+        List<GridPlacement> placements = [];
+        string? gridLimit = null;
         if (usesPitExitGrid)
         {
             if (pitSlots.Count is < 2 or > 254 || !pitSlots.SequenceEqual(Enumerable.Range(0, pitSlots.Count)))
                 throw new InvalidDataException("Touristenfahrten requires contiguous AC_PIT positions for its bot grid capacity");
             string pitLanePath = Path.Combine(Path.GetDirectoryName(fastLanePath)!, "pit_lane.ai");
             var pitLane = RaceRouteSurfaceBuilder.ReadSpline(pitLanePath, requireClosed: false);
-            grid = BuildPitExitGrid(route, pitLane[^1].Position,
+            var pitGrid = BuildPitExitGrid(route, pitLane[^1].Position,
                 pitLane[^1].Position - pitLane[^2].Position, pitSlots.Count);
+            var road = routeSurface.GridGroundingTriangles;
+            foreach (var pose in pitGrid)
+            {
+                if (!TryFindSurfaceHeight(pose.Position, pose.Position.Y, road, 1.5f, out float height))
+                    throw new InvalidDataException($"No physical road under Touristenfahrten bot grid slot {groundedGrid.Count}");
+                var pitExitPose = pose with { Position = pose.Position with { Y = height } };
+                if (!HasGridLaunchSupport(pitExitPose, road))
+                    throw new InvalidDataException($"No continuous physical launch surface for Touristenfahrten bot grid slot {groundedGrid.Count}");
+                groundedGrid.Add(pitExitPose);
+            }
+        }
+        else if (pointToPoint)
+        {
+            // The rear hillclimb slots are behind the beginning of fast_lane.ai.
+            foreach (var (index, matrix) in gridTransforms)
+            {
+                if (index != groundedGrid.Count)
+                    throw new InvalidDataException($"Missing hillclimb AC_START_{groundedGrid.Count}");
+                var pose = RaceGridPose.FromMatrix(matrix);
+                if (!(Vector3.Distance(pose.Position, route[0].Position) <= 50)
+                    || !TryGroundGridPose(pose, layoutGridGroundingTriangles, 1.5f, out var hillclimbPose))
+                    throw new InvalidDataException($"No physical road under hillclimb start position {index}");
+                groundedGrid.Add(hillclimbPose);
+            }
         }
         else
         {
-            if (gridTransforms.Count == 0 || !gridTransforms.Keys.SequenceEqual(Enumerable.Range(0, gridTransforms.Count)))
-                throw new InvalidDataException($"Track must expose a contiguous AC_START_0..n race grid: {track}");
-            grid = gridTransforms.Values;
+            placements = GroundCircuitGrid(gridTransforms, routeSurface, layoutGridGroundingTriangles, out gridLimit);
+            groundedGrid.AddRange(placements.Select(p => p.Pose));
         }
 
-        var groundedGrid = new RaceGridPose[grid.Count];
-        int layoutGridGroundingFallbacks = 0;
-        int snappedGridPositions = 0;
-        float maximumGridSnapDistance = 0;
-        // The last rows on Kunos' long layout are up to 5.18 m above its selected road.
-        // Let those slots project straight down without widening sideways or layout fallback snaps.
-        float maximumDirectRouteDropMeters = track.Equals("ks_black_cat_county", StringComparison.OrdinalIgnoreCase)
-                                             && string.Equals(trackConfig, "layout_long", StringComparison.OrdinalIgnoreCase)
-            ? BlackCatLongDirectGridDropMeters
-            : MaximumRouteGridDropMeters;
-        int gridIndex = 0;
-        foreach (var pose in grid)
-        {
-            if (pointToPoint)
-            {
-                // The rear hillclimb slots are behind the beginning of fast_lane.ai.
-                // Use the road under each authored slot before considering its launch corridor.
-                if (!(Vector3.Distance(pose.Position, route[0].Position) <= 50)
-                    || !TryGroundGridPose(pose, layoutGridGroundingTriangles, 1.5f, out var hillclimbPose))
-                    throw new InvalidDataException($"No physical road under hillclimb start position {gridIndex}");
-                groundedGrid[gridIndex++] = hillclimbPose;
-                continue;
-            }
-
-            if (usesPitExitGrid)
-            {
-                var road = routeSurface.GridGroundingTriangles;
-                if (!TryFindSurfaceHeight(pose.Position, pose.Position.Y, road, 1.5f, out float height))
-                    throw new InvalidDataException($"No physical road under Touristenfahrten bot grid slot {gridIndex}");
-                var pitExitPose = pose with { Position = pose.Position with { Y = height } };
-                if (!HasGridLaunchSupport(pitExitPose, road))
-                    throw new InvalidDataException($"No continuous physical launch surface for Touristenfahrten bot grid slot {gridIndex}");
-                groundedGrid[gridIndex++] = pitExitPose;
-                continue;
-            }
-
-            var grounded = GroundGridPose(pose,
-                routeSurface.GridGroundingTriangles, layoutGridGroundingTriangles,
-                out bool usedLayoutFallback, out float snapDistance, maximumDirectRouteDropMeters);
-            groundedGrid[gridIndex++] = grounded;
-            if (usedLayoutFallback)
-            {
-                layoutGridGroundingFallbacks++;
-            }
-            if (snapDistance > 0.001f)
-            {
-                snappedGridPositions++;
-                maximumGridSnapDistance = Math.Max(maximumGridSnapDistance, snapDistance);
-            }
-        }
-
-        var unsupportedGrid = groundedGrid
-            .Where(pose => !HasGridLaunchSupport(pose, trackTriangles))
-            .ToArray();
-        int gridLaunchSupportTriangles = 0;
-        if (unsupportedGrid.Length > 0)
-        {
-            int routeTriangleCount = trackTriangles.Count;
-            trackTriangles = DeduplicateTriangles(trackTriangles.Concat(
-                unsupportedGrid.SelectMany(pose => BuildGridLaunchSupportTriangles(
-                    pose, route, layoutGridGroundingTriangles))));
-            gridLaunchSupportTriangles = trackTriangles.Count - routeTriangleCount;
-        }
-        foreach (var pose in groundedGrid)
-        {
-            if (!HasGridLaunchSupport(pose, trackTriangles))
-            {
-                throw new InvalidDataException($"AC grid position {pose.Position} has no continuous "
-                                               + "launch footprint in the final race physics collider");
-            }
-        }
+        int routeTriangleCount = trackTriangles.Count;
+        trackTriangles = CheckLaunchFootprints(groundedGrid, trackTriangles, route,
+            layoutGridGroundingTriangles, ref gridLimit);
+        int gridLaunchSupportTriangles = trackTriangles.Count - routeTriangleCount;
+        var used = placements.Take(groundedGrid.Count).ToArray();
 
         var colliders = new Dictionary<string, Vector3[]>(StringComparer.OrdinalIgnoreCase);
         var wheelColliders = new Dictionary<string, RaceWheelCollider[]>(StringComparer.OrdinalIgnoreCase);
@@ -427,15 +389,15 @@ internal static partial class RacePhysicsAssetBuilder
             CarProtocolReferenceHeights = protocolReferenceHeights,
             Hillclimb = hillclimb
         };
-        asset.Save(outputPath);
+        if (outputPath is not null) asset.Save(outputPath);
         return new RacePhysicsBuildResult(asset.Grid.Count,
             asset.TrackTriangles.Count + asset.TrackBarrierTriangles.Count, colliders.Count,
             includedMeshes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray(),
             routeSurface.SourceTriangles, asset.TrackTriangles.Count, routeSurface.CenterlineCoverage,
             routeSurface.UsesSplineRibbon, routeBarriers.SourceTriangles,
-            asset.TrackBarrierTriangles.Count, layoutGridGroundingFallbacks,
-            snappedGridPositions, maximumGridSnapDistance,
-            gridLaunchSupportTriangles, usesPitExitGrid, carCalibrations);
+            asset.TrackBarrierTriangles.Count, used.Count(p => p.LayoutFallback),
+            used.Count(p => p.Snap > 0.001f), used.Select(p => p.Snap).DefaultIfEmpty().Max(),
+            gridLaunchSupportTriangles, usesPitExitGrid, carCalibrations, gridLimit, used.Count(p => p.Corrected));
     }
 
     internal static RaceGridPose[] BuildPitExitGrid(IReadOnlyList<RaceRoutePoint> route,
@@ -637,6 +599,81 @@ internal static partial class RacePhysicsAssetBuilder
                ?? throw new FileNotFoundException($"Car has no visual KN5 model: {model}", conventional);
     }
 
+    internal readonly record struct GridPlacement(RaceGridPose Pose, bool LayoutFallback, float Snap, bool Corrected);
+
+    internal static List<GridPlacement> GroundCircuitGrid(SortedDictionary<int, Matrix4x4> transforms,
+        RaceRouteSurfaceResult surface, IReadOnlyList<Kn5Triangle> layout, out string? limit)
+    {
+        var grid = new List<GridPlacement>();
+        limit = null;
+        foreach (var (index, matrix) in transforms)
+        {
+            if (grid.Count == 254) break; // Maximum grid size in race-physics.bin.
+            if (index != grid.Count)
+            {
+                limit = $"Missing AC_START_{grid.Count}.";
+                break;
+            }
+            try
+            {
+                var start = RaceGridPose.FromMatrix(matrix);
+                var pose = GroundGridPose(start, surface.GridGroundingTriangles, layout,
+                    out bool fallback, out float snap, surface.ProjectedRoute);
+                // A launch apron can have real asphalt on a different level from the
+                // route the bot will select. Validate before importing that geometry.
+                if (surface.UsesSplineRibbon && !MatchesLaunchDeck(pose, surface.ProjectedRoute))
+                {
+                    limit = $"AC_START_{index} does not match the height or direction of the selected road.";
+                    break;
+                }
+                // Two distinct markers can collapse onto the same road edge during grounding.
+                int conflict = grid.FindIndex(other => Vector3.DistanceSquared(other.Pose.Position, pose.Position)
+                    < MinimumGridSeparationMeters * MinimumGridSeparationMeters);
+                if (conflict >= 0)
+                {
+                    limit = $"AC_START_{index} is too close to AC_START_{conflict}.";
+                    break;
+                }
+                bool tilted = Vector3.Transform(Vector3.UnitY, pose.Orientation).Y < 0.5f;
+                if (tilted && !TryStraightenGridPose(pose, surface.ProjectedRoute, out pose))
+                {
+                    limit = $"AC_START_{index} is tilted and cannot be aligned with the nearby AI line.";
+                    break;
+                }
+                float drop = start.Position.Y - pose.Position.Y;
+                grid.Add(new GridPlacement(pose, fallback, snap, tilted || drop > MaximumRouteGridDropMeters || drop < -0.1f));
+            }
+            catch (InvalidDataException ex)
+            {
+                limit = $"AC_START_{index} • {ex.Message}.";
+                break;
+            }
+        }
+        return grid;
+    }
+
+    internal static List<Kn5Triangle> CheckLaunchFootprints(List<RaceGridPose> grid,
+        List<Kn5Triangle> road, IReadOnlyList<RaceRoutePoint> route,
+        IReadOnlyList<Kn5Triangle> layout, ref string? limit)
+    {
+        // Keep only an unbroken prefix. Rebuild after a cut so an excluded slot cannot
+        // contribute unrelated geometry to the final collider.
+        while (grid.Count >= 2)
+        {
+            var unsupported = grid.Where(pose => !HasGridLaunchSupport(pose, road)).ToArray();
+            if (unsupported.Length == 0) return road;
+            var augmented = DeduplicateTriangles(road.Concat(unsupported.SelectMany(
+                pose => BuildGridLaunchSupportTriangles(pose, route, layout))));
+            int failed = grid.FindIndex(pose => !HasGridLaunchSupport(pose, augmented));
+            if (failed < 0) return augmented;
+            limit = $"AC_START_{failed} has no continuous launch surface.";
+            grid.RemoveRange(failed, grid.Count - failed);
+        }
+
+        throw new InvalidDataException($"{limit ?? "Fewer than two AC_START positions."} "
+                                       + "A bot race requires at least two consecutive usable grid positions.");
+    }
+
     internal static RaceGridPose GroundGridPose(RaceGridPose pose, IReadOnlyList<Kn5Triangle> triangles)
     {
         if (TryGroundGridPose(pose, triangles, MaximumRouteGridDropMeters, out var grounded))
@@ -652,13 +689,30 @@ internal static partial class RacePhysicsAssetBuilder
     internal static RaceGridPose GroundGridPose(RaceGridPose pose,
         IReadOnlyList<Kn5Triangle> routeTriangles,
         IReadOnlyList<Kn5Triangle> layoutTriangles, out bool usedLayoutFallback,
-        out float snapDistance, float maximumDirectRouteDropMeters = MaximumRouteGridDropMeters)
+        out float snapDistance, IReadOnlyList<RaceRoutePoint>? projectedRoute = null)
     {
-        if (TryGroundGridPose(pose, routeTriangles, maximumDirectRouteDropMeters, out var grounded))
+        if (TryGroundGridPose(pose, routeTriangles, MaximumRouteGridDropMeters, out var grounded))
         {
             usedLayoutFallback = false;
             snapDistance = 0;
             return grounded;
+        }
+
+        // Some tracks place the whole grid at one elevation above a sloping straight,
+        // or bury markers slightly under the asphalt. Prefer a verified vertical hit
+        // to moving the car sideways. Never extend the raw layout or lateral limits.
+        if (projectedRoute is not null
+            && TryFindSurfaceHeight(pose.Position, pose.Position.Y, routeTriangles,
+                MaximumVerifiedGridDropMeters, out float roadY)
+            && roadY <= pose.Position.Y + MaximumBuriedGridDepthMeters
+            && FindGridRoad(pose.Position with { Y = roadY }, projectedRoute) >= 0
+            && (!TryFindSurfaceHeight(pose.Position, pose.Position.Y, layoutTriangles,
+                    MaximumVerifiedGridDropMeters, out float nearestY)
+                || Math.Abs(nearestY - roadY) <= 0.1f))
+        {
+            usedLayoutFallback = false;
+            snapDistance = 0;
+            return pose with { Position = pose.Position with { Y = roadY } };
         }
 
         if (TrySnapAndGroundGridPose(pose, routeTriangles, MaximumRouteGridDropMeters,
@@ -678,7 +732,6 @@ internal static partial class RacePhysicsAssetBuilder
             return grounded;
         }
 
-
         if (TrySnapAndGroundGridPose(pose, layoutTriangles, maximumDropMeters: 1.5f,
                 MaximumLayoutGridSnapMeters, out grounded, out snapDistance))
         {
@@ -689,6 +742,65 @@ internal static partial class RacePhysicsAssetBuilder
         snapDistance = 0;
         throw new InvalidDataException($"AC grid position {pose.Position} has no physical track "
                                        + "surface below it in the selected route or layout");
+    }
+
+    private static bool MatchesLaunchDeck(RaceGridPose pose, IReadOnlyList<RaceRoutePoint> route)
+    {
+        int index = Enumerable.Range(0, route.Count).MinBy(i => Vector3.DistanceSquared(pose.Position, route[i].Position));
+        var point = route[index];
+        float error = Math.Abs(Vector3.Dot(pose.Position - point.Position, point.SurfaceNormal));
+        var forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation) with { Y = 0 };
+        return error <= GridLaunchSupportVerticalMarginMeters * point.SurfaceNormal.Y
+               && Vector3.Dot(forward, GridRoadDirection(route, index)) > 0.5f;
+    }
+
+    private static Vector3 GridRoadDirection(IReadOnlyList<RaceRoutePoint> route, int index)
+    {
+        var tangent = route[Math.Min(index + 1, route.Count - 1)].Position - route[Math.Max(index - 1, 0)].Position;
+        return Vector3.Normalize(tangent with { Y = 0 });
+    }
+
+    // Some exporters roll the start axes by 90 or 180 degrees. Keep the authored
+    // heading only when it agrees with the nearby road's direction within 20 degrees.
+    private static bool TryStraightenGridPose(RaceGridPose pose, IReadOnlyList<RaceRoutePoint> route,
+        out RaceGridPose upright)
+    {
+        upright = pose;
+        // At least the inner edge of the grounded car must reach the route corridor.
+        int index = FindGridRoad(pose.Position, route, GridLaunchSampleHalfWidthMeters);
+        if (index < 0) return false;
+        var forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation) with { Y = 0 };
+        if (!(Vector3.Dot(forward, GridRoadDirection(route, index)) >= MathF.Cos(MathF.PI / 9))) return false;
+        upright = pose with { Orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(forward.X, forward.Z)) };
+        return true;
+    }
+
+    // Test the plane of the projected AI line at the exact hit. A staggered grid can
+    // straddle the outermost cell of the rasterized route filter. Never infer a deck
+    // from X/Z alone when another branch crosses the same corridor.
+    private static int FindGridRoad(Vector3 hit, IReadOnlyList<RaceRoutePoint> route, float halfWidth = 0)
+    {
+        int match = -1;
+        float nearestMatch = float.PositiveInfinity;
+        float nearestOtherDeck = float.PositiveInfinity;
+        for (int i = 0; i < route.Count; i++)
+        {
+            var point = route[i];
+            float distance = HorizontalDistanceSquared(point.Position, hit);
+            float width = Math.Min(MaximumGridLaunchSupportHalfWidthMeters,
+                Math.Max(point.SideLeft, point.SideRight) + GridLaunchSupportLateralMarginMeters + halfWidth);
+            if (distance > width * width || point.SurfaceNormal.Y < 0.5f) continue;
+            float heightError = Math.Abs(Vector3.Dot(hit - point.Position, point.SurfaceNormal)
+                                         / point.SurfaceNormal.Y);
+            if (heightError <= 0.5f && distance < nearestMatch)
+            {
+                match = i;
+                nearestMatch = distance;
+            }
+            else if (heightError > GridLaunchSupportVerticalMarginMeters)
+                nearestOtherDeck = Math.Min(nearestOtherDeck, distance);
+        }
+        return MathF.Sqrt(nearestOtherDeck) > MathF.Sqrt(nearestMatch) + 1.5f ? match : -1;
     }
 
     private static bool TryGroundGridPose(RaceGridPose pose, IReadOnlyList<Kn5Triangle> triangles,
@@ -838,7 +950,7 @@ internal static partial class RacePhysicsAssetBuilder
             forward = Vector3.Normalize(forward);
         var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, forward));
         float[] longitudinalSamples = [-1.5f, 0, 1.5f, 5, 10, 15, 20, 25];
-        float[] lateralSamples = [-1.15f, 0, 1.15f];
+        float[] lateralSamples = [-GridLaunchSampleHalfWidthMeters, 0, GridLaunchSampleHalfWidthMeters];
         foreach (float lateral in lateralSamples)
         {
             float referenceY = pose.Position.Y;
@@ -1008,7 +1120,7 @@ internal readonly record struct RacePhysicsBuildResult(int GridSlots, int TrackT
     double RouteCoverage, bool UsesSplineRibbon, int SourceBarrierTriangles, int RouteBarrierTriangles,
     int LayoutGridGroundingFallbacks, int SnappedGridPositions, float MaximumGridSnapDistance,
     int GridLaunchSupportTriangles, bool UsesPitExitGrid,
-    IReadOnlyList<RaceCarCalibrationBuildResult> CarCalibrations);
+    IReadOnlyList<RaceCarCalibrationBuildResult> CarCalibrations, string? GridLimit, int CorrectedGridPositions);
 
 internal readonly record struct RaceCarCalibrationBuildResult(string Model, float FrontTyreRadius,
     float RearTyreRadius, float ProtocolReferenceHeight, Vector3 GraphicsOffset, string Source);

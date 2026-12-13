@@ -3,7 +3,7 @@ using AssettoServer.RaceControl.Core.Models;
 
 namespace AssettoServer.RaceControl.Core.Content;
 
-internal static class RaceBotTrackPreflightInspector
+public static class RaceBotTrackPreflightInspector
 {
     private const int MinimumSplinePoints = 20;
     private const int MaximumSplinePoints = 2_000_000;
@@ -81,6 +81,36 @@ internal static class RaceBotTrackPreflightInspector
 
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
+        var (count, firstPositionOffset, pointStride) = ReadHeader(reader, path);
+        stream.Position = firstPositionOffset;
+        Vector3 first = ReadVector3(reader);
+        stream.Position = firstPositionOffset + (count - 1L) * pointStride;
+        Vector3 last = ReadVector3(reader);
+        if (!IsFinite(first) || !IsFinite(last))
+            throw new InvalidDataException($"fast_lane.ai contains invalid coordinates: {path}");
+        return (count, Vector3.Distance(first, last));
+    }
+
+    public static IReadOnlyList<Vector2> ReadOutline(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var reader = new BinaryReader(stream);
+        var (count, offset, stride) = ReadHeader(reader, path);
+        int samples = Math.Min(768, count);
+        var points = new Vector2[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            long index = (long)i * (count - 1) / (samples - 1);
+            stream.Position = offset + index * stride;
+            Vector3 point = ReadVector3(reader);
+            if (!IsFinite(point)) throw new InvalidDataException("Invalid circuit outline coordinates.");
+            points[i] = new Vector2(point.X, point.Z);
+        }
+        return points;
+    }
+
+    private static (int Count, long Offset, long Stride) ReadHeader(BinaryReader reader, string path)
+    {
         int version = reader.ReadInt32();
         int count = reader.ReadInt32();
         if (count is < MinimumSplinePoints or > MaximumSplinePoints)
@@ -105,16 +135,9 @@ internal static class RaceBotTrackPreflightInspector
             default:
                 throw new InvalidDataException($"Unsupported fast_lane.ai version {version}: {path}");
         }
-        if (stream.Length < minimumLength)
+        if (reader.BaseStream.Length < minimumLength)
             throw new InvalidDataException($"fast_lane.ai is truncated: {path}");
-
-        stream.Position = firstPositionOffset;
-        Vector3 first = ReadVector3(reader);
-        stream.Position = firstPositionOffset + (count - 1L) * pointStride;
-        Vector3 last = ReadVector3(reader);
-        if (!IsFinite(first) || !IsFinite(last))
-            throw new InvalidDataException($"fast_lane.ai contains invalid coordinates: {path}");
-        return (count, Vector3.Distance(first, last));
+        return (count, firstPositionOffset, pointStride);
     }
 
     private static Vector3 ReadVector3(BinaryReader reader) =>

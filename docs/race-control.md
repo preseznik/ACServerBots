@@ -186,7 +186,17 @@ Firearm damage uses a server-authoritative effective-range profile evaluated at 
 
 The native menu bar groups event actions under **File**, appearance under **View**, process actions under **Server**, and documentation under **Help**. The cog button in the header and `Ctrl+,` both open application settings. `Ctrl+N` creates a new race and `Ctrl+S` saves the current preset.
 
-**View -> Theme** switches between System, Light, and Dark immediately. System resolves the current Windows application theme when Race Control starts. The selected palette covers the window chrome, navigation, page backgrounds, cards, inputs, menus, grids, popups, console, and native title bars.
+**View → Theme** switches the launcher immediately. **Night Stint** opens a dark circuit gallery with orange accents. **Pit Wall** pairs a list with a large preview. **Works** uses a light timing table and a navy sidebar. **Legacy** retains the original navigation and dropdown, including System, Light and Dark under **View → Legacy colors**. System follows Windows at startup.
+
+New installations start in Night Stint. Existing installations keep their previous colors and start in Legacy. On the first launch of each update, Legacy users can try a new theme or choose **Keep Legacy**. The invitation does not block the launcher. Switching themes leaves the active event and server alone.
+
+On the racing Event page, choose **Change circuit** (**Search…** in Legacy) or press **Ctrl+F**. Type any combination of track, layout, city, country and folder ID. Search ignores accents and recognizes both spellings of C1. Use the arrow keys to preview a layout, then press **Enter**, double-click a result or choose **Use circuit**. **Esc** clears a search, then closes the picker without changing the event.
+
+Star layouts to keep favorites. **Recent** lists the last ten layouts chosen through the browser. **AI line only** checks for readable spline data. Switch between tiles, list and table in the browser or in Settings. **Follow theme** restores the layout associated with the current theme.
+
+Select **Check grid** to verify the starting positions and the road ahead of each car without hosting a race. **Unchecked** means the physical check has yet to run. **No bot grid** means the layout failed a bot requirement. Select it to see why. An amber start count means only the first positions are usable. The preview compares your racing entries with both pit capacity and usable starts. Spectators do not count toward either limit.
+
+The browser reuses results from previous checks and race preparation. Changing the layout models, AI line or server build invalidates the cached check. **Recheck grid** runs it again. Vehicle checks still run during race preparation.
 
 The Settings window separates **General** preferences, **Local Installations**, and the **Web GUI** listener. General controls compact grid rows, loading the most recent saved race at startup, returning to the last open page, and confirmation before an active server is stopped on exit. Local Installations selects the Assetto Corsa content root and standalone AssettoServer payload. These machine-specific paths take precedence over paths embedded in older race presets, so loading an event cannot silently switch the app to another installation. All application-wide preferences are saved in `%LocalAppData%\AssettoServer Race Control\settings.json`.
 
@@ -431,6 +441,8 @@ Frag damage falls off across a 7.5 m blast radius; Sticky damage falls off acros
 - Race Control 0.1.6 is available as a selectable Inno Setup installer and portable ZIP editions. See [release packaging](release-packaging.md).
 - Installed mod metadata can be incomplete. Such content remains visible, but validation blocks missing server checksums, AI lines, models, or bot colliders required by the selected mode.
 - The cached background scan preflights race-bot spline closure/readability and physical `MODEL_*` references. Unsupported content is rejected before a server preparation process starts.
-- Track UI metadata can overstate pit capacity. After physics preparation, Race Control reads the actual contiguous `AC_START_n` count and drops trailing staged entries rather than advertising invalid slots.
+- Race Control caps the staged roster at the number of pit boxes and authored starts. If a missing or unsafe start interrupts the grid, a smaller race can use the consecutive positions before it. A race that needs the unsafe position stops with the marker name and usable count. The saved roster stays intact.
+- For unusually high or slightly buried starts, the server can correct height at the original coordinates when the physical road agrees with the projected AI line. This additional check permits up to 6 m down or 30 cm up. It rejects ambiguous decks and still requires a supported launch path. Installed track files stay unchanged.
+- The server can straighten sideways or upside-down markers in place when their forward direction agrees with the nearby AI line. If the heading cannot be verified or two grounded starts end up less than two metres apart, the grid stops before that marker.
 - The server derives bounded vehicle-controller values from `ui_car.json`; exact collision geometry does not turn the server into Kunos' proprietary tyre, suspension, aero, or damage simulation.
 - Public hosting, automatic firewall rule changes, port forwarding, remote spectator administration, and remote server management are intentionally out of scope for this LAN release.

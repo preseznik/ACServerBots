@@ -7,6 +7,7 @@
         xmlns:models="clr-namespace:AssettoServer.RaceControl.Core.Models;assembly=AssettoServer.RaceControl.Core"
         mc:Ignorable="d"
         Title="AssettoServer Race Control"
+        Foreground="{DynamicResource TextBrush}"
         Width="1480" Height="900" MinWidth="1120" MinHeight="720"
         WindowStartupLocation="CenterScreen"
         Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown"
@@ -18,6 +19,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="30" />
             <RowDefinition Height="78" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="34" />
         </Grid.RowDefinitions>
@@ -35,7 +37,13 @@
                 <MenuItem Header="E_xit" Click="Exit_Click" />
             </MenuItem>
             <MenuItem Header="_View">
-                <MenuItem Header="Theme">
+                <MenuItem Header="_Theme" x:Name="InterfaceMenu">
+                    <MenuItem Header="_Night Stint" IsCheckable="True" Tag="NightStint" Click="Interface_Click"/>
+                    <MenuItem Header="_Pit Wall" IsCheckable="True" Tag="PitWall" Click="Interface_Click"/>
+                    <MenuItem Header="_Works" IsCheckable="True" Tag="Works" Click="Interface_Click"/>
+                    <MenuItem Header="_Legacy" IsCheckable="True" Tag="Legacy" Click="Interface_Click"/>
+                </MenuItem>
+                <MenuItem Header="Legacy colors" Visibility="{DynamicResource LegacyVisibility}">
                     <MenuItem x:Name="ThemeSystemMenuItem" Header="_System" IsCheckable="True" Click="ThemeMenu_Click" Tag="System" />
                     <MenuItem x:Name="ThemeLightMenuItem" Header="_Light" IsCheckable="True" Click="ThemeMenu_Click" Tag="Light" />
                     <MenuItem x:Name="ThemeDarkMenuItem" Header="_Dark" IsCheckable="True" Click="ThemeMenu_Click" Tag="Dark" />
@@ -69,12 +77,18 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Border Width="42" Height="42" CornerRadius="5" Background="{DynamicResource AccentBrush}" Margin="0,0,13,0">
+                <Border Width="42" Height="42" CornerRadius="5" Background="{DynamicResource AccentBrush}" Margin="0,0,13,0"
+                        Visibility="{DynamicResource LegacyVisibility}">
                     <TextBlock Text="RC" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
+                <Path Visibility="{DynamicResource ModernVisibility}" Fill="{DynamicResource AccentBrush}" Margin="0,0,10,0"
+                      VerticalAlignment="Center" Data="M0,27 L11,0 H16 L5,27 Z M9,27 L20,0 H27 L16,27 Z M20,27 L31,0 H43 L32,27 Z"/>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="ASSETTOSERVER RACE CONTROL" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding EventTitle}" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
+                    <TextBlock Visibility="{DynamicResource LegacyVisibility}" Text="ASSETTOSERVER RACE CONTROL" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Visibility="{DynamicResource ModernVisibility}" FontSize="22" FontStyle="Italic" FontFamily="Bahnschrift, Segoe UI">
+                        <Bold>RACE</Bold> CONTROL
+                    </TextBlock>
+                    <TextBlock Text="{Binding EventTitle}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,20,0">
                     <ComboBox Width="225" ItemsSource="{Binding SavedPresets}" SelectedItem="{Binding SelectedSavedPreset}"
@@ -97,36 +111,46 @@
             </Grid>
         </Border>
 
-        <TabControl x:Name="MainPages" Grid.Row="2" SelectedIndex="{Binding SelectedPageIndex}" TabStripPlacement="Left"
-                    Background="{DynamicResource WindowBrush}" BorderThickness="0">
+        <Border x:Name="InterfaceOffer" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource PanelRaisedBrush}"
+                Padding="20,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="14,0,0,0">
+                    <Button Content="Try Night Stint" Tag="NightStint" Click="Interface_Click" Style="{StaticResource PrimaryButton}" />
+                    <Button Content="Pit Wall" Tag="PitWall" Click="Interface_Click" Margin="8,0,0,0"/>
+                    <Button Content="Works" Tag="Works" Click="Interface_Click" Margin="8,0,0,0"/>
+                    <Button Content="Keep Legacy" Tag="Legacy" Click="Interface_Click" Margin="8,0,0,0"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Try a new Race Control layout?" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="Browse circuits by outline, list or table. Switch back anytime under View → Theme."
+                               Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <TabControl x:Name="MainPages" Grid.Row="3" SelectedIndex="{Binding SelectedPageIndex}" TabStripPlacement="{DynamicResource NavigationDock}"
+                    Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
-                    <Grid Background="{DynamicResource WindowBrush}" ClipToBounds="True">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="194" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Background="{DynamicResource ChromeBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+                    <DockPanel Background="{DynamicResource WindowBrush}" ClipToBounds="True">
+                        <Border DockPanel.Dock="{TemplateBinding TabStripPlacement}" Background="{DynamicResource NavigationBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,1">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
                             </ScrollViewer>
                         </Border>
-                        <Border Grid.Column="1" Background="{DynamicResource WindowBrush}">
-                            <ContentPresenter ContentSource="SelectedContent" />
-                        </Border>
-                    </Grid>
+                        <ContentPresenter ContentSource="SelectedContent" />
+                    </DockPanel>
                 </ControlTemplate>
             </TabControl.Template>
             <TabControl.Resources>
                 <Style TargetType="TabItem">
-                    <Setter Property="Width" Value="194" />
-                    <Setter Property="Height" Value="52" />
+                    <Setter Property="Width" Value="{DynamicResource NavigationWidth}" />
+                    <Setter Property="Height" Value="{DynamicResource NavigationHeight}" />
                     <Setter Property="HorizontalContentAlignment" Value="Left" />
                     <Setter Property="VerticalContentAlignment" Value="Center" />
-                    <Setter Property="Padding" Value="22,0" />
-                    <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
-                    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
+                    <Setter Property="Padding" Value="{DynamicResource NavigationPadding}" />
+                    <Setter Property="Foreground" Value="{DynamicResource NavigationTextBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource NavigationBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                     <Setter Property="FontWeight" Value="SemiBold" />
                     <Setter Property="Template">
@@ -140,12 +164,12 @@
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="NavigationItem" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        <Setter TargetName="NavigationItem" Property="Background" Value="{DynamicResource NavigationHoverBrush}" />
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                        <Setter TargetName="NavigationItem" Property="Background" Value="{DynamicResource SelectedBrush}" />
-                                        <Setter TargetName="NavigationItem" Property="BorderThickness" Value="3,0,0,0" />
+                                        <Setter Property="Foreground" Value="{DynamicResource NavigationSelectedTextBrush}" />
+                                        <Setter TargetName="NavigationItem" Property="Background" Value="{DynamicResource NavigationSelectedBrush}" />
+                                        <Setter TargetName="NavigationItem" Property="BorderThickness" Value="{DynamicResource NavigationMarker}" />
                                     </Trigger>
                                     <Trigger Property="IsEnabled" Value="False">
                                         <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
@@ -252,13 +276,17 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource Card}">
+                            <Border x:Name="OriginalSelector" Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="{Binding ContentSectionTitle}" Style="{StaticResource SectionTitle}" />
                                     <TextBlock Text="{Binding TrackSelectionLabel}" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}" DisplayMemberPath="DisplayName"
-                                              IsTextSearchEnabled="True" Margin="0,0,0,10"
-                                              ToolTip="Select an installed circuit layout. Its pit-box count limits the staged grid size." />
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button x:Name="LegacySearch" DockPanel.Dock="Right" Content="Search…" Margin="8,0,0,0"
+                                                Click="ChooseCircuit_Click" ToolTip="Search circuits and layouts (Ctrl+F)" />
+                                        <ComboBox ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}" DisplayMemberPath="DisplayName"
+                                                  IsTextSearchEnabled="True"
+                                                  ToolTip="Select an installed circuit layout. Its pit-box count limits the staged grid size." />
+                                    </DockPanel>
                                     <TextBlock Text="{Binding SelectedTrackDetails}" Foreground="{DynamicResource MutedTextBrush}" />
                                     <StackPanel Margin="0,12,0,0">
                                         <StackPanel.Style>
@@ -291,7 +319,35 @@
                             </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <Border Style="{StaticResource Card}">
+                            <Border x:Name="CircuitCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,11">
+                                        <Button x:Name="ChangeCircuit" DockPanel.Dock="Right" Click="ChooseCircuit_Click"
+                                                Style="{StaticResource PrimaryButton}" ToolTip="Search circuits and layouts (Ctrl+F)">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                           Text="&#xE721;" Margin="0,0,8,0"/>
+                                                <AccessText Text="Change _circuit" />
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock Text="Circuit" Style="{StaticResource SectionTitle}" Margin="0" />
+                                    </DockPanel>
+                                    <controls:CircuitDetail x:Name="EventCircuit" Height="280" />
+                                    <Expander Header="Track photo" Foreground="{DynamicResource MutedTextBrush}" Margin="0,6,0,0">
+                                        <Expander.Style>
+                                            <Style TargetType="Expander">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedTrack.PreviewPath, FallbackValue={x:Null}}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Expander.Style>
+                                        <Image Source="{Binding SelectedTrack.PreviewPath}" MaxHeight="220" Stretch="Uniform" Margin="0,6,0,0" />
+                                    </Expander>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="OriginalPreview" Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Track preview" Style="{StaticResource SectionTitle}" />
                                     <Border Height="245" Background="{DynamicResource PreviewBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
@@ -378,36 +434,40 @@
                         <Border Style="{StaticResource Card}" Margin="0" Padding="18,10">
                             <StackPanel>
                                 <TextBlock Text="Populate by characteristics" Style="{StaticResource SectionTitle}" />
-                                <WrapPanel>
-                                    <StackPanel Width="205" Margin="0,0,10,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.6*"/><ColumnDefinition/><ColumnDefinition Width="0.9*"/>
+                                        <ColumnDefinition Width="67"/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,8,8">
                                         <TextBlock Text="Category" Style="{StaticResource FieldLabel}" />
                                         <ComboBox ItemsSource="{Binding GridPopulationCategories}"
                                                   SelectedItem="{Binding SelectedGridPopulationCategory}"
                                                   DisplayMemberPath="Label"
                                                   ToolTip="Choose how installed bot-capable cars are filtered before the racing grid is generated." />
                                     </StackPanel>
-                                    <StackPanel Width="145" Margin="0,0,10,8">
+                                    <StackPanel Grid.Column="1" Margin="0,0,8,8">
                                         <TextBlock Text="Class" Style="{StaticResource FieldLabel}" />
                                         <ComboBox ItemsSource="{Binding CarClassOptions}"
                                                   SelectedItem="{Binding GridPopulationClass}"
                                                   IsEnabled="{Binding IsGridPopulationClassEnabled}"
                                                   ToolTip="Exact class from each car's ui_car.json metadata, such as race, street, or trackday." />
                                     </StackPanel>
-                                    <StackPanel Width="125" Margin="0,0,10,8">
+                                    <StackPanel Grid.Column="2" Margin="0,0,8,8">
                                         <TextBlock Text="{Binding GridPopulationCriterionLabel}" Style="{StaticResource FieldLabel}" />
                                         <TextBox Text="{Binding GridPopulationCriterionValue, UpdateSourceTrigger=PropertyChanged}"
                                                  IsEnabled="{Binding IsGridPopulationCriterionEnabled}"
                                                  ToolTip="Maximum horsepower, exact model year, or maximum horsepower per tonne, according to the selected category. Cars missing the required metadata are excluded." />
                                     </StackPanel>
-                                    <StackPanel Width="75" Margin="0,0,10,8">
+                                    <StackPanel Grid.Column="3" Margin="0,0,8,8">
                                         <TextBlock Text="Cars" Style="{StaticResource FieldLabel}" />
                                         <TextBox Text="{Binding GridPopulationCount, UpdateSourceTrigger=PropertyChanged}"
                                                  ToolTip="Number of racing entries to generate. Valid range is 2 to 254, including room reserved by spectator slots." />
                                     </StackPanel>
-                                    <Button Content="Populate" Command="{Binding PopulateGridCommand}"
+                                    <Button Grid.Column="4" Content="Populate" Command="{Binding PopulateGridCommand}"
                                             Style="{StaticResource PrimaryButton}" VerticalAlignment="Bottom" Margin="0,0,0,8"
                                             ToolTip="Replace racing rows with Auto bot-until-human entries selected across the matching installed cars. Existing spectator rows are preserved." />
-                                </WrapPanel>
+                                </Grid>
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0" Padding="18,10">
@@ -505,8 +565,8 @@
                               AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single" AlternationCount="2"
                               HorizontalScrollBarVisibility="Auto">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="#" Binding="{Binding Index}" IsReadOnly="True" Width="45" />
-                            <DataGridTemplateColumn Width="150" SortMemberPath="DriverName">
+                            <DataGridTextColumn Header="#" Binding="{Binding Index}" IsReadOnly="True" Width="45" MinWidth="38" />
+                            <DataGridTemplateColumn Width="150" MinWidth="130" SortMemberPath="DriverName">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Driver / bot name" ToolTip="Display name used for the human reservation or generated bot in this slot. While the server runs, a connected player's own name is shown in green." />
                                 </DataGridTemplateColumn.Header>
@@ -570,7 +630,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Slot mode" Width="115">
+                            <DataGridTemplateColumn Header="Slot mode" Width="115" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ComboBox ItemsSource="{Binding DataContext.SlotModeOptions, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -580,7 +640,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Binding="{Binding Difficulty, UpdateSourceTrigger=PropertyChanged, StringFormat=0.00}" Width="78">
+                            <DataGridTextColumn Binding="{Binding Difficulty, UpdateSourceTrigger=PropertyChanged, StringFormat=0.00}" Width="78" MinWidth="60">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Skill" ToolTip="Optional per-car skill override from 0 to 1. Leave blank to derive this bot from the global Skill and Skill variance sliders." />
                                 </DataGridTextColumn.Header>
@@ -590,7 +650,7 @@
                                     </Style>
                                 </DataGridTextColumn.CellStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Binding="{Binding Aggression, UpdateSourceTrigger=PropertyChanged, StringFormat=0.00}" Width="92">
+                            <DataGridTextColumn Binding="{Binding Aggression, UpdateSourceTrigger=PropertyChanged, StringFormat=0.00}" Width="92" MinWidth="92">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Aggression" ToolTip="Optional per-car aggression override from 0 to 1. Leave blank to derive this bot from the global Aggression and Aggression variance sliders." />
                                 </DataGridTextColumn.Header>
@@ -600,7 +660,7 @@
                                     </Style>
                                 </DataGridTextColumn.CellStyle>
                             </DataGridTextColumn>
-                            <DataGridTemplateColumn Header="Team" Width="140">
+                            <DataGridTemplateColumn Header="Team" Width="140" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid>
@@ -636,7 +696,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="170">
+                            <DataGridTemplateColumn Width="170" MinWidth="138">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Registered player" ToolTip="Players who signed up on the Web GUI's Players page. Picking one puts them (and their teammates) in this row: Steam IDs, driver name and team." />
                                 </DataGridTemplateColumn.Header>
@@ -664,7 +724,7 @@
                                     </Style>
                                 </DataGridTemplateColumn.CellStyle>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="190" SortMemberPath="DriverSteamIdsText">
+                            <DataGridTemplateColumn Width="190" MinWidth="160" SortMemberPath="DriverSteamIdsText">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Drivers (Steam IDs)" ToolTip="Optional. Reserve this car for these drivers' 17-digit SteamID64s, separated by ; or commas. A reserved car is never driven by a bot. List two or more drivers to make a team car that can change drivers during the race." />
                                 </DataGridTemplateColumn.Header>
@@ -725,12 +785,12 @@
                                     </Style>
                                 </DataGridTemplateColumn.CellStyle>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Binding="{Binding BallastKg}" Width="75">
+                            <DataGridTextColumn Binding="{Binding BallastKg}" Width="75" MinWidth="68">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Ballast" ToolTip="Extra ballast mass in kilograms applied to this entry." />
                                 </DataGridTextColumn.Header>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Binding="{Binding RestrictorPercent}" Width="80">
+                            <DataGridTextColumn Binding="{Binding RestrictorPercent}" Width="80" MinWidth="80">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Restrictor" ToolTip="Engine restrictor percentage applied to this entry; 0 means unrestricted." />
                                 </DataGridTextColumn.Header>
@@ -1399,20 +1459,20 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Server" Style="{StaticResource SectionTitle}" />
-                                <StackPanel Orientation="Horizontal">
+                                <WrapPanel>
                                     <Button Content="Start live server" Command="{Binding LaunchCommand}" Style="{StaticResource PrimaryButton}"
                                             ToolTip="Validate and stage the current setup, start the network server, and connect this live view." />
                                     <Button Content="Stop server" Command="{Binding StopCommand}" Margin="7,0,0,0"
                                             ToolTip="{Binding StopServerToolTip}" />
                                     <Button Content="Restart server" Command="{Binding RestartCommand}" Margin="7,0,0,0"
                                             ToolTip="Restart the current staged server or simulation in the same mode." />
-                                </StackPanel>
+                                </WrapPanel>
                                 <TextBlock Text="{Binding ServerStateText}" FontWeight="Bold" Margin="0,10,0,0" />
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Margin="20,0">
                                 <TextBlock Text="{Binding LiveSessionTitle}" Style="{StaticResource SectionTitle}" />
-                                <StackPanel Orientation="Horizontal">
+                                <WrapPanel>
                                     <Button Content="{Binding StartRaceLabel}" Command="{Binding StartRaceCommand}" Style="{StaticResource PrimaryButton}"
                                             ToolTip="{Binding StartRaceToolTip}" />
                                     <Button Content="{Binding StopRaceLabel}" Command="{Binding StopRaceCommand}" Margin="7,0,0,0"
@@ -1421,7 +1481,7 @@
                                             ToolTip="{Binding RestartRaceToolTip}" />
                                     <Button Content="Race results" Command="{Binding ShowRaceResultsCommand}" Margin="7,0,0,0"
                                             ToolTip="Show the last race's saved classification again." />
-                                </StackPanel>
+                                </WrapPanel>
                                 <TextBlock Text="{Binding LiveControlStatus}" Foreground="{DynamicResource MutedTextBrush}"
                                            TextWrapping="Wrap" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding ActiveFpsVisualTheme, StringFormat=Visual theme: {0}}"
@@ -1856,7 +1916,7 @@
             </TabItem>
         </TabControl>
 
-        <Border Grid.Row="3" Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="4" Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
             <Grid Margin="16,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Margin="0,0,9,0" />

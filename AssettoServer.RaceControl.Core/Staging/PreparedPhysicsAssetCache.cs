@@ -44,13 +44,7 @@ internal static class PreparedPhysicsAssetCache
     public static string GetRacePath(RaceControlPaths paths, RaceControlPreset preset,
         RenderedServerConfiguration rendered)
     {
-        var inputs = GetTrackModelInputs(rendered.Track);
-        inputs.Add(Path.Combine(preset.ServerPayloadPath, "AssettoServer.exe"));
-        inputs.Add(Path.Combine(preset.ServerPayloadPath, "AssettoServer.dll"));
-        inputs.Add(rendered.Track.FastLanePath);
-        if (rendered.Track.TrackId.Equals("ks_nordschleife", StringComparison.OrdinalIgnoreCase)
-            && rendered.Track.LayoutId.Equals("touristenfahrten", StringComparison.OrdinalIgnoreCase))
-            inputs.Add(Path.Combine(Path.GetDirectoryName(rendered.Track.FastLanePath)!, "pit_lane.ai"));
+        var inputs = GetRaceTrackInputs(rendered.Track, preset.ServerPayloadPath);
         foreach (var car in rendered.RacingCars)
         {
             inputs.Add(car.ColliderPath ?? string.Empty);
@@ -61,7 +55,23 @@ internal static class PreparedPhysicsAssetCache
             inputs.AddRange(Directory.EnumerateFiles(car.RootPath, "*.kn5",
                 SearchOption.TopDirectoryOnly));
         }
-        return CachePath(paths, "race-physics", inputs);
+        return CachePath(paths, "race-physics", inputs, [rendered.Track.Key]);
+    }
+
+    public static string GetGridPath(RaceControlPaths paths, string server, AcTrackLayout track) =>
+        Path.ChangeExtension(CachePath(paths, "race-grid", GetRaceTrackInputs(track, server),
+            [track.Key]), ".json");
+
+    private static List<string> GetRaceTrackInputs(AcTrackLayout track, string server)
+    {
+        var inputs = GetTrackModelInputs(track);
+        inputs.Add(Path.Combine(server, "AssettoServer.exe"));
+        inputs.Add(Path.Combine(server, "AssettoServer.dll"));
+        inputs.Add(track.FastLanePath);
+        if (track.TrackId.Equals("ks_nordschleife", StringComparison.OrdinalIgnoreCase)
+            && track.LayoutId.Equals("touristenfahrten", StringComparison.OrdinalIgnoreCase))
+            inputs.Add(Path.Combine(Path.GetDirectoryName(track.FastLanePath)!, "pit_lane.ai"));
+        return inputs;
     }
 
     public static FpsAssetCachePaths GetFpsPaths(RaceControlPaths paths,

@@ -29,6 +29,7 @@ public sealed record FpsTeamOption(FpsTeamAssignment Value, string Label);
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly RaceControlPaths _paths = new();
+    public RaceGridInspector CreateGridInspector() => new(_paths, Preset.AssettoCorsaRoot, Preset.ServerPayloadPath);
     private readonly AdvancedDiagnosticLog _diagnosticLog;
     private readonly AcContentScanner _scanner = new();
     private readonly GridPopulationService _gridPopulationService = new();

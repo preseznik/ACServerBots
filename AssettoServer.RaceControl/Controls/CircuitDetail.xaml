@@ -1,0 +1,74 @@
+<UserControl x:Class="AssettoServer.RaceControl.Controls.CircuitDetail"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             MinHeight="206" Foreground="{DynamicResource TextBrush}">
+    <Grid Background="{DynamicResource PanelBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" MinHeight="109" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid ClipToBounds="True">
+            <Grid.Background>
+                <DrawingBrush TileMode="Tile" Viewport="0,0,24,24" ViewportUnits="Absolute">
+                    <DrawingBrush.Drawing>
+                        <DrawingGroup>
+                            <GeometryDrawing Brush="{DynamicResource PanelAlternateBrush}" Geometry="M0,0 H24 V24 H0Z" />
+                            <GeometryDrawing Geometry="M0,24 V0 H24">
+                                <GeometryDrawing.Pen><Pen Brush="{DynamicResource BorderBrush}" Thickness="0.6"/></GeometryDrawing.Pen>
+                            </GeometryDrawing>
+                        </DrawingGroup>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Grid.Background>
+            <Path x:Name="Trace" Data="{Binding Outline, IsAsync=True}" Stroke="{DynamicResource AccentBrush}"
+                  StrokeThickness="4" StrokeLineJoin="Round" Stretch="Uniform" Margin="26,43,26,19" />
+            <Image Source="{Binding Track.OutlinePath}" Stretch="Uniform" Margin="26,43,26,19">
+                <Image.Style>
+                    <Style TargetType="Image">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Data, ElementName=Trace}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Image.Style>
+            </Image>
+            <DockPanel VerticalAlignment="Top" Margin="13,10">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding GridBadge}" ToolTip="{Binding Details}" FontSize="12" Margin="10,0,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding GridWarning}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding Location}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Grid>
+        <StackPanel Grid.Row="1" Margin="14,12,14,9" ToolTip="{Binding Details}">
+            <TextBlock Text="{Binding Label.Name, FallbackValue=Choose a circuit}" FontFamily="{DynamicResource HeadingFont}"
+                       FontSize="23" FontWeight="Bold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Label.Layout}" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,8" />
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding Distance}" FontWeight="SemiBold" Margin="0,0,26,0" />
+                <TextBlock Text="{Binding Capacity}" FontWeight="SemiBold" />
+            </StackPanel>
+            <TextBlock Text="{Binding CapacityMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding OverCapacity}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </Grid>
+</UserControl>

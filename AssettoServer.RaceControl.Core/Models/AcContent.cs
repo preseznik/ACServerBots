@@ -58,6 +58,7 @@ public sealed record AcTrackLayout(
     RaceBotTrackPreflight? RaceBotPreflight = null)
 {
     public string Key => string.IsNullOrEmpty(LayoutId) ? TrackId : $"{TrackId}/{LayoutId}";
+    public double? LengthMeters { get; init; }
     public string DisplayName => string.IsNullOrWhiteSpace(LayoutName) ? Name : $"{Name} — {LayoutName}";
     public bool IsPointToPoint => string.IsNullOrEmpty(LayoutId)
                                   && TrackId.Equals("trento-bondone", StringComparison.OrdinalIgnoreCase);

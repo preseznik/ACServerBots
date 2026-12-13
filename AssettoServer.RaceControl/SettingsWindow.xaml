@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Race Control settings" Width="680" Height="650" MinWidth="600" MinHeight="560"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
-        Background="{DynamicResource WindowBrush}" SourceInitialized="Window_SourceInitialized"
+        Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}" SourceInitialized="Window_SourceInitialized"
         ToolTipService.InitialShowDelay="350" ToolTipService.BetweenShowDelay="100"
         ToolTipService.ShowDuration="12000">
     <Window.Resources>
@@ -46,7 +46,7 @@
                                 <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource HoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                                 <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource AccentBrush}" />
                                 <Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             </Trigger>
@@ -76,12 +76,30 @@
                         <Border Style="{DynamicResource Card}">
                             <StackPanel>
                                 <TextBlock Text="Appearance" Style="{DynamicResource SectionTitle}" />
-                                <TextBlock Text="Theme" Style="{DynamicResource FieldLabel}" />
-                                <ComboBox ItemsSource="{Binding ThemeModes}" SelectedItem="{Binding Settings.Theme}"
-                                          ToolTip="Choose Light, Dark, or System. System follows the Windows application theme when Race Control starts." />
+                                <TextBlock Text="Launcher theme" Style="{DynamicResource FieldLabel}" />
+                                <ComboBox x:Name="LauncherThemePicker" ItemsSource="{Binding LauncherThemes}"
+                                          DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Settings.InterfaceTheme}" />
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=LauncherThemePicker}" Value="Legacy">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="Legacy colors" Style="{DynamicResource FieldLabel}" Margin="0,10,0,5" />
+                                    <ComboBox ItemsSource="{Binding ThemeModes}" SelectedItem="{Binding Settings.Theme}"
+                                              ToolTip="System follows the Windows application theme at startup." />
+                                </StackPanel>
+                                <TextBlock Text="Circuit browser" Style="{DynamicResource FieldLabel}" Margin="0,10,0,5" />
+                                <ComboBox ItemsSource="{Binding CircuitViews}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                          SelectedValue="{Binding Settings.CircuitLayout}" />
                                 <CheckBox Content="Use compact grid rows" IsChecked="{Binding Settings.CompactGridRows}" Margin="0,13,0,0"
                                           ToolTip="Reduce row height in the GRID table so more entries fit on screen." />
-                                <TextBlock Text="Theme and density changes apply as soon as you save. System follows the Windows app theme on startup."
+                                <TextBlock Text="Changes apply when you save. Legacy keeps the original navigation and circuit dropdown."
                                            Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
                             </StackPanel>
                         </Border>

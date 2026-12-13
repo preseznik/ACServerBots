@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using AssettoServer.RaceControl.Infrastructure;
+using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Storage;
 using AssettoServer.RaceControl.Core.Updates;
 using AssettoServer.RaceControl.Theming;
@@ -35,6 +36,13 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         _viewModel.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName is nameof(MainViewModel.IsFpsMode) or nameof(MainViewModel.SelectedTrack)
+                or nameof(MainViewModel.EffectiveGridSummary))
+                UpdateCircuit();
+            if ((e.PropertyName == nameof(MainViewModel.Preset)
+                    || e.PropertyName == nameof(MainViewModel.IsBusy) && !_viewModel.IsBusy)
+                && EventCircuit.DataContext is CircuitEntry current)
+                current.Report = _viewModel.CreateGridInspector().ReadCached(current.Track);
             if (e.PropertyName is nameof(MainViewModel.Preset) or nameof(MainViewModel.HasJoinInfo)
                 or nameof(MainViewModel.SelectedPageIndex))
                 QueueJoinDiagnosticSnapshot();
@@ -65,6 +73,11 @@ public partial class MainWindow : Window
 
         _initialized = true;
         UpdateThemeMenuChecks();
+        var settings = RaceControlApp.Settings;
+        var lastVersion = settings.LastInterfaceVersion;
+        if (settings.RecordInterfaceLaunch(AssettoServer.Release.ReleaseIdentity.Version))
+            InterfaceOffer.Visibility = Visibility.Visible;
+        if (settings.LastInterfaceVersion != lastVersion) RaceControlApp.SaveSettings();
         ApplyDiagnosticSetting(RaceControlApp.Settings.AdvancedDiagnosticLogging);
         await _viewModel.InitializeAsync(RaceControlApp.Settings);
         QueueJoinDiagnosticSnapshot();
@@ -192,9 +205,9 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true)
         {
             RaceControlApp.ApplySettings(dialog.Settings);
+            UpdateThemeMenuChecks();
             ApplyDiagnosticSetting(dialog.Settings.AdvancedDiagnosticLogging);
             await RaceControlApp.RestartWebDashboardAsync();
-            UpdateThemeMenuChecks();
             if (!string.Equals(previousServerPayload, dialog.ServerPayloadPath,
                     StringComparison.OrdinalIgnoreCase))
                 _viewModel.SetServerPayloadPath(dialog.ServerPayloadPath);
@@ -246,6 +259,17 @@ public partial class MainWindow : Window
             + $"commandBound={button.Command is not null} "
             + $"binding={button.GetBindingExpression(Button.CommandProperty)?.Status.ToString() ?? "missing"}";
 
+    private void Interface_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<LauncherTheme>(tag, out var theme))
+            return;
+
+        var settings = RaceControlApp.Settings.Copy();
+        settings.InterfaceTheme = theme;
+        RaceControlApp.ApplySettings(settings);
+        UpdateThemeMenuChecks();
+    }
+
     private void ThemeMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string tag } || !Enum.TryParse<AppThemeMode>(tag, out var theme))
@@ -261,9 +285,52 @@ public partial class MainWindow : Window
 
     private void UpdateThemeMenuChecks()
     {
+        InterfaceOffer.Visibility = Visibility.Collapsed;
+        foreach (MenuItem item in InterfaceMenu.Items)
+            item.IsChecked = (string)item.Tag == RaceControlApp.Settings.InterfaceTheme.ToString();
+        UpdateCircuit();
         ThemeSystemMenuItem.IsChecked = RaceControlApp.Settings.Theme == AppThemeMode.System;
         ThemeLightMenuItem.IsChecked = RaceControlApp.Settings.Theme == AppThemeMode.Light;
         ThemeDarkMenuItem.IsChecked = RaceControlApp.Settings.Theme == AppThemeMode.Dark;
+    }
+
+    private int RacingCars => _viewModel.Grid.Count(slot => slot.Mode != SlotMode.Spectator);
+
+    private void UpdateCircuit()
+    {
+        bool modern = !_viewModel.IsFpsMode && RaceControlApp.Settings.InterfaceTheme != LauncherTheme.Legacy;
+        CircuitCard.Visibility = modern ? Visibility.Visible : Visibility.Collapsed;
+        OriginalSelector.Visibility = OriginalPreview.Visibility = modern ? Visibility.Collapsed : Visibility.Visible;
+        LegacySearch.Visibility = _viewModel.IsFpsMode ? Visibility.Collapsed : Visibility.Visible;
+        if (!modern || _viewModel.SelectedTrack is not { } track)
+            EventCircuit.DataContext = null;
+        else if (EventCircuit.DataContext is CircuitEntry current && ReferenceEquals(current.Track, track))
+            current.UpdateGridSize(RacingCars);
+        else
+            EventCircuit.DataContext = new CircuitEntry(track, RacingCars)
+            {
+                Report = _viewModel.CreateGridInspector().ReadCached(track)
+            };
+    }
+
+    private void ChooseCircuit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsFpsMode) return;
+        var settings = RaceControlApp.Settings;
+        var inspector = _viewModel.CreateGridInspector();
+        var dialog = new CircuitWindow(_viewModel.Tracks, _viewModel.SelectedTrack, RacingCars, settings, inspector) { Owner = this };
+        if (dialog.ShowDialog() == true && dialog.Choice is { } choice && !_viewModel.IsFpsMode)
+        {
+            // A background catalog refresh can replace the instances while the picker is open.
+            if (_viewModel.Tracks.FirstOrDefault(t => t.Key.Equals(choice.Key, StringComparison.OrdinalIgnoreCase)) is { } track)
+            {
+                _viewModel.SelectedTrack = track;
+                settings.RememberCircuit(track.Key);
+            }
+        }
+        if (EventCircuit.DataContext is CircuitEntry current)
+            current.Report = inspector.ReadCached(current.Track);
+        RaceControlApp.SaveSettings();
     }
 
     private void Documentation_Click(object sender, RoutedEventArgs e)
@@ -331,7 +398,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key == Key.N)
+        if (e.Key == Key.F && MainPages.SelectedIndex == 0 && !_viewModel.IsFpsMode)
+        {
+            ChooseCircuit_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.N)
         {
             NewRace_Click(this, new RoutedEventArgs());
             e.Handled = true;

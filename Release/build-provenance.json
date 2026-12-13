@@ -1,6 +1,6 @@
 {
-  "version": "0.1.12",
-  "baselineCommit": "46630cd5bdfeb3c295ef8e264a579defdee79807",
+  "version": "0.1.13",
+  "baselineCommit": "1832142ff052078721e431825f3fcce050afa7e0",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.11 with car-specific AI grip and braking, rebalanced Skill and safer overtaking."
+  "sourceSelection": "Race Control 0.1.12 with launcher themes, searchable circuits, starting grid checks and corrections for misplaced grid markers."
 }

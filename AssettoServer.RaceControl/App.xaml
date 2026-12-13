@@ -19,7 +19,6 @@
                 <Setter Property="FontSize" Value="13" />
             </Style>
             <Style TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style TargetType="Label">
@@ -79,7 +78,7 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                 <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
                 <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
-                <Setter Property="Padding" Value="9,7" />
+                <Setter Property="Padding" Value="{DynamicResource InputPadding}" />
                 <Setter Property="MinHeight" Value="34" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="Template">
@@ -258,7 +257,7 @@
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
-                                    <Setter Property="Foreground" Value="White" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
@@ -283,7 +282,7 @@
                                 <Border x:Name="CheckBoxBorder" Width="16" Height="16" CornerRadius="3"
                                         Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
                                         BorderThickness="1" VerticalAlignment="Center">
-                                    <Path x:Name="CheckMark" Data="M 3,8 L 6.5,11.5 L 13,4.5" Stroke="White"
+                                    <Path x:Name="CheckMark" Data="M 3,8 L 6.5,11.5 L 13,4.5" Stroke="{DynamicResource AccentTextBrush}"
                                           StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                           Visibility="Collapsed" />
                                 </Border>
@@ -338,7 +337,7 @@
                                     <Setter TargetName="SwitchTrack" Property="Background" Value="{DynamicResource AccentBrush}" />
                                     <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                     <Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right" />
-                                    <Setter TargetName="SwitchThumb" Property="Fill" Value="White" />
+                                    <Setter TargetName="SwitchThumb" Property="Fill" Value="{DynamicResource AccentTextBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.5" />
@@ -370,6 +369,7 @@
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.8" />
@@ -385,7 +385,7 @@
             <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
             </Style>
             <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -419,6 +419,8 @@
             </Style>
 
             <Style x:Key="SectionTitle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="FontFamily" Value="{DynamicResource HeadingFont}" />
                 <Setter Property="FontSize" Value="18" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Margin" Value="0,0,0,14" />
@@ -431,8 +433,8 @@
                 <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="Padding" Value="18" />
+                <Setter Property="CornerRadius" Value="{DynamicResource CardRadius}" />
+                <Setter Property="Padding" Value="{DynamicResource CardPadding}" />
                 <Setter Property="Margin" Value="0,0,14,14" />
             </Style>
 

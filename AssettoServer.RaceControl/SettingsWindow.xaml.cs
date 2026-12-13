@@ -123,6 +123,8 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
     public string DataRoot { get; }
     public bool MapsChanged { get; private set; }
     public IReadOnlyList<AppThemeMode> ThemeModes { get; } = Enum.GetValues<AppThemeMode>();
+    public IReadOnlyDictionary<LauncherTheme, string> LauncherThemes => ThemeManager.Themes;
+    public IReadOnlyDictionary<CircuitView, string> CircuitViews => ThemeManager.CircuitViews;
     public IReadOnlyList<string> WebBindAddresses { get; }
 
     private string _webAdminSteamIdsText;
