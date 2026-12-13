@@ -24,6 +24,8 @@ internal readonly record struct RaceCarPhysicsCalibration(
 /// </summary>
 internal static class AcCarPhysicsReader
 {
+    internal readonly record struct Performance(float? TopGearKph, float? LateralGripG, float? BrakeDeceleration, float? MassKg);
+
     private const int MaximumEntryNameBytes = 4096;
     private const int MaximumEntryDataBytes = 64 * 1024 * 1024;
 
@@ -67,9 +69,13 @@ internal static class AcCarPhysicsReader
         return new RaceCarPhysicsCalibration(front, rear, ReadGraphicsOffset(car), source);
     }
 
-    internal static float? ReadTopGearSpeedKph(string carRoot, string model)
+    internal static Performance ReadPerformance(string carRoot, string model, bool readGearing, bool readMass)
     {
-        string[] names = ["drivetrain.ini", "engine.ini", "tyres.ini"];
+        List<string> names = ["tyres.ini"];
+        if (readGearing)
+            names.AddRange(["drivetrain.ini", "engine.ini"]);
+        if (readMass)
+            names.Add("car.ini");
         var data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string dataRoot = Path.Combine(carRoot, "data");
         try
@@ -81,7 +87,7 @@ internal static class AcCarPhysicsReader
             }
 
             string acdPath = Path.Combine(carRoot, "data.acd");
-            if (data.Count != names.Length && File.Exists(acdPath))
+            if (data.Count != names.Count && File.Exists(acdPath))
             {
                 foreach (var entry in ReadPackedEntries(acdPath, model, names.Where(name => !data.ContainsKey(name)).ToArray()))
                     data.Add(entry.Key, entry.Value);
@@ -89,15 +95,45 @@ internal static class AcCarPhysicsReader
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return null;
+            // Optional performance metadata must not prevent a car from being staged.
         }
 
-        if (data.Count != names.Length)
-            return null;
+        float? mass = data.TryGetValue("car.ini", out var car)
+                      && TryReadPositiveFloat(ParseIni(car), "BASIC", "TOTALMASS", out float kg)
+                      && kg is >= 300 and <= 5000 ? kg : null;
+        if (!data.TryGetValue("tyres.ini", out var tyreText))
+            return new(null, null, null, mass);
 
+        var tyres = ParseIni(tyreText);
+        float? speed = data.ContainsKey("drivetrain.ini") && data.ContainsKey("engine.ini")
+            ? TopGearSpeedKph(data, tyres)
+            : null;
+        int index = 0;
+        if (tyres.TryGetValue(("COMPOUND_DEFAULT", "INDEX"), out var compound)
+            && (!int.TryParse(compound, NumberStyles.Integer, CultureInfo.InvariantCulture, out index) || index < 0))
+            return new(speed, null, null, mass);
+
+        string suffix = index == 0 ? "" : $"_{index}";
+        float? WeakerAxle(string key)
+        {
+            if (!TryReadPositiveFloat(tyres, "FRONT" + suffix, key, out float front)
+                || !TryReadPositiveFloat(tyres, "REAR" + suffix, key, out float rear)
+                || front is < 0.8f or > 2.3f || rear is < 0.8f or > 2.3f)
+                return null;
+            return Math.Min(front, rear);
+        }
+
+        // The controller models peak forces, not load sensitivity or a full slip curve.
+        // Keep the generated brake authority within the server's 20 m/s² limit.
+        float? brake = WeakerAxle("DX_REF") is { } dx ? Math.Min(20, dx * 9.80665f) : null;
+        return new(speed, WeakerAxle("DY_REF"), brake, mass);
+    }
+
+    private static float? TopGearSpeedKph(Dictionary<string, string> data,
+        Dictionary<(string Section, string Key), string> tyres)
+    {
         var drivetrain = ParseIni(data["drivetrain.ini"]);
         var engine = ParseIni(data["engine.ini"]);
-        var tyres = ParseIni(data["tyres.ini"]);
         if (!int.TryParse(drivetrain.GetValueOrDefault(("GEARS", "COUNT")), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out int count)
             || count is < 1 or > 10

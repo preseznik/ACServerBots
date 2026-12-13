@@ -235,13 +235,17 @@ public sealed class ServerConfigurationRenderer
             if (startRequirement.RegisteredDrivers.Count > 0)
                 Line($"RegisteredRaceDrivers: [{string.Join(", ", startRequirement.RegisteredDrivers)}]");
         }
+        bool raceBots = preset.Mode != EventMode.Fps && preset.Bots.Enabled;
+        var profiles = cars.Select(car => VehicleProfile.From(car, raceBots)).ToArray();
         Line("AiParams:");
-        Line($"  Behavior: {(preset.Mode != EventMode.Fps && preset.Bots.Enabled ? "Race" : "Traffic")}");
+        Line($"  Behavior: {(raceBots ? "Race" : "Traffic")}");
         Line("  AutoAssignTrafficCars: false");
         Line("  HideAiCars: false");
         Line($"  UseParodyNames: {Lower(preset.Bots.UseParodyNames)}");
         Line($"  NamePrefix: {Yaml(preset.Bots.NamePrefix)}");
-        Line($"  MaxSpeedKph: {cars.Max(car => VehicleProfile.From(car).TopSpeedKph).ToString("0.###", invariant)}");
+        Line($"  MaxSpeedKph: {profiles.Max(profile => profile.TopSpeedKph).ToString("0.###", invariant)}");
+        if (raceBots)
+            Line("  MaxSpeedVariationPercent: 0");
         Line("  Race:");
         Line($"    Difficulty: {preset.Bots.Difficulty.ToString("0.00", invariant)}");
         Line($"    DifficultyVariancePercent: {preset.Bots.DifficultyVariancePercent.ToString("0.##", invariant)}");
@@ -257,24 +261,20 @@ public sealed class ServerConfigurationRenderer
         Line($"    AllowMidRaceBotTakeover: {Lower(preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.AllowMidRaceTakeover)}");
         Line($"    JoinSlotSelection: {preset.Bots.JoinSlotSelection}");
         Line($"    RestartSessionOnFirstHumanConnect: {Lower(startRequirement.Count == 0 && preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.RestartWhenFirstHumanConnects)}");
-        if (preset.Mode != EventMode.Fps && preset.Bots.Enabled)
+        if (raceBots)
         {
             Line("    VehicleProfiles:");
-            foreach (var car in cars)
+            foreach (var profile in profiles)
             {
-                var profile = VehicleProfile.From(car);
-                Line($"      - Model: {Yaml(car.Id)}");
-                Line("        Source: ui_car.json");
+                var performance = profile.Performance;
+                Line($"      - Model: {Yaml(profile.Model)}");
+                Line(performance == default ? "        Source: ui_car.json" : "        Source: ui_car.json + car physics");
                 Line($"        MassKg: {profile.MassKg.ToString("0.###", invariant)}");
                 Line($"        PowerKw: {profile.PowerKw.ToString("0.###", invariant)}");
                 Line($"        TopSpeedKph: {profile.TopSpeedKph.ToString("0.###", invariant)}");
-                if (car.TopSpeedKmh is null
-                    && AcCarPhysicsReader.ReadTopGearSpeedKph(car.RootPath, car.Id) is { } fullPaceTopSpeed
-                    && fullPaceTopSpeed > profile.TopSpeedKph)
-                    Line($"        FullPaceTopSpeedKph: {fullPaceTopSpeed.ToString("0.###", invariant)}");
                 Line($"        ZeroToHundredSeconds: {profile.ZeroToHundredSeconds.ToString("0.###", invariant)}");
-                Line("        MaxBrakeDeceleration: 8.5");
-                Line("        LateralGripG: 1.0");
+                Line($"        MaxBrakeDeceleration: {(performance.BrakeDeceleration ?? 8.5f).ToString("0.###", invariant)}");
+                Line($"        LateralGripG: {(performance.LateralGripG ?? 1f).ToString("0.0##", invariant)}");
                 Line("        TyreDiameterMeters: 0.65");
                 Line("        EngineIdleRpm: 900");
                 Line("        EngineMaxRpm: 7000");
@@ -418,15 +418,19 @@ public sealed class ServerConfigurationRenderer
         : "-1";
     private static string Yaml(string value) => $"\"{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 
-    private sealed record VehicleProfile(double MassKg, double PowerKw, double TopSpeedKph, double ZeroToHundredSeconds)
+    private sealed record VehicleProfile(string Model, double MassKg, double PowerKw, double TopSpeedKph,
+        double ZeroToHundredSeconds, AcCarPhysicsReader.Performance Performance)
     {
-        public static VehicleProfile From(AcCar car)
+        public static VehicleProfile From(AcCar car, bool raceBots)
         {
-            var mass = Math.Clamp(car.MassKg ?? 1200, 300, 5000);
+            var performance = raceBots
+                ? AcCarPhysicsReader.ReadPerformance(car.RootPath, car.Id, car.TopSpeedKmh is null, car.MassKg is null)
+                : default;
+            var mass = Math.Clamp(car.MassKg ?? performance.MassKg ?? 1200, 300, 5000);
             var powerKw = Math.Clamp((car.PowerHp ?? 147.5) * 0.745699872, 5, 2000);
-            var topSpeed = Math.Clamp(car.TopSpeedKmh ?? 200, 40, 600);
+            var topSpeed = Math.Clamp(car.TopSpeedKmh ?? performance.TopGearKph ?? 200, 40, 600);
             var acceleration = Math.Clamp(8 * (mass / 1200) * Math.Sqrt(110 / powerKw), 1.5, 60);
-            return new(mass, powerKw, topSpeed, acceleration);
+            return new(car.Id, mass, powerKw, topSpeed, acceleration, performance);
         }
     }
 }

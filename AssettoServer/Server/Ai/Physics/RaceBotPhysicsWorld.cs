@@ -33,7 +33,7 @@ public readonly record struct RaceBotPhysicsControl(bool Hold, bool Stop, Vector
     Vector3 SteeringTargetPosition, Vector3 TargetForward, float TargetSpeed, float MaximumAcceleration,
     float MaximumBrakeDeceleration, float LateralGripG, float? ManualSteering = null,
     float? ManualAcceleration = null, bool ReverseRecovery = false,
-    float CourseBoundaryErrorMeters = 0, bool UseFullPace = false);
+    float CourseBoundaryErrorMeters = 0, Vector3? RecoveryPosition = null);
 public readonly record struct RacePhysicsDiagnostics(int BotCount, float MinimumY, float MaximumY, float MaximumSpeed,
     float MaximumSlipAngleDegrees, float MaximumSteeringAngleDegrees, float MaximumUpwardSpeed,
     float MaximumExcessUpwardSpeed,
@@ -243,11 +243,12 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         && heightErrorMeters <= MaximumRaceObstacleHeightErrorMeters
         && recoveryCooldownSeconds <= 0;
 
-    internal bool HasReliableTrackSurface(Vector3 expectedPosition, float maximumHeightErrorMeters)
+    internal bool HasReliableTrackSurface(Vector3 expectedPosition, float maximumHeightErrorMeters,
+        bool requirePhysicalHit)
     {
         lock (_sync)
         {
-            return TryGetTrackSurfaceHeight(expectedPosition, out float surfaceHeight)
+            return TryGetTrackSurface(expectedPosition, out float surfaceHeight, out _, requirePhysicalHit)
                    && float.IsFinite(maximumHeightErrorMeters)
                    && maximumHeightErrorMeters >= 0
                    && Math.Abs(surfaceHeight - expectedPosition.Y) <= maximumHeightErrorMeters;
@@ -608,12 +609,11 @@ public sealed class RaceBotPhysicsWorld : IDisposable
                 lookAheadMeters, record.Collider.WheelbaseMeters);
         float steeringAngle = MoveSteeringAngle(record.LastSteeringAngleRadians,
             requestedSteeringAngle, deltaSeconds);
-        bool useFullPaceSteering = control.UseFullPace && !manual;
         float targetYawRate = CalculateTargetYawRate(forwardSpeed, record.Collider.WheelbaseMeters,
-            steeringAngle, control.LateralGripG, useFullPaceSteering);
+            steeringAngle, control.LateralGripG, !manual);
         float signedSlipAngle = CalculateSignedSlipAngleRadians(body.Velocity.Linear, bodyForward);
         targetYawRate = CalculateSlipStabilizedYawRate(targetYawRate, signedSlipAngle,
-            forwardSpeed, control.LateralGripG, useFullPaceSteering);
+            forwardSpeed, control.LateralGripG, !manual);
         float uprightDriveScale = GetDriveScale(uprightDot);
         float heightError = Math.Abs(origin.Y - physicalTarget.Y);
         float courseDriveScale = GetCourseDriveScale(control.CourseBoundaryErrorMeters,
@@ -646,6 +646,12 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             acceleration = 0;
         if (control.ReverseRecovery && forwardSpeed <= -2.5f)
             acceleration = 0;
+        if (!manual)
+        {
+            float lateralFraction = forwardSpeed * targetYawRate / (control.LateralGripG * 9.81f);
+            float available = control.MaximumBrakeDeceleration * RaceBotMath.LongitudinalGripFraction(lateralFraction);
+            acceleration = Math.Clamp(acceleration, -available, available);
+        }
         // Engine and brake authority is strictly longitudinal. Lane changes are produced by yawing
         // the chassis and its velocity vector through bounded tyre grip, never by lateral thrust.
         body.Velocity.Linear += CalculateLongitudinalVelocityDelta(bodyForward, acceleration, deltaSeconds);
@@ -789,6 +795,8 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             float suspensionLength = GetSuspensionLength(wheel.Geometry.Radius);
             var anchor = chassisOrigin + Vector3.Transform(
                 wheel.Geometry.Center + Vector3.UnitY * suspensionLength, orientation);
+            bool hadSurface = wheel.HasSurface;
+            float previousHeight = wheel.SurfaceHeight;
             if (!TryGetWheelSurface(record, wheel, anchor, bodyRight, expectedSurfaceStep, deltaSeconds,
                     out var surfacePoint, out var surfaceNormal))
             {
@@ -811,7 +819,8 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             float boundedCompression = Math.Clamp(compression, -extensionLimit, compressionLimit);
             var contactOffset = surfacePoint - body.Pose.Position;
             body.GetVelocityForOffset(contactOffset, out var contactVelocity);
-            float normalVelocity = Vector3.Dot(contactVelocity, surfaceNormal);
+            float normalVelocity = DamperVelocity(contactVelocity, surfaceNormal,
+                hadSurface, surfacePoint.Y - previousHeight, deltaSeconds);
             float staticLoad = cornerMass * 9.81f / Math.Max(0.35f, surfaceNormal.Y);
             float force = Math.Clamp(staticLoad + springStiffness * boundedCompression
                                                 - damping * normalVelocity,
@@ -830,6 +839,14 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             record.RoadNormal = SmoothSurfaceNormal(record.RoadNormal,
                 Vector3.Normalize(roadNormalSum), 0.35f);
     }
+
+    // A wheel may cross several kerb faces per tick. Use the measured change in
+    // road height over the step so a single face cannot kick the suspension.
+    internal static float DamperVelocity(Vector3 contactVelocity, Vector3 surfaceNormal,
+        bool hadSurface, float heightChange, float deltaSeconds) =>
+        hadSurface && deltaSeconds > 0
+            ? (contactVelocity.Y - heightChange / deltaSeconds) * surfaceNormal.Y
+            : Vector3.Dot(contactVelocity, surfaceNormal);
 
     private bool TryGetWheelSurface(BodyRecord record, RaycastWheelState wheel, Vector3 anchor,
         Vector3 bodyRight, float expectedSurfaceStep, float deltaSeconds,
@@ -997,7 +1014,7 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         {
             foreach (float lateralOffset in lateralOffsets)
             {
-                var candidate = control.TargetPosition + forward * distance
+                var candidate = (control.RecoveryPosition ?? control.TargetPosition) + forward * distance
                                 + right * lateralOffset;
                 if (!TryGetTrackSurface(candidate, out float surfaceHeight, out recoveryNormal))
                     continue;
@@ -1011,11 +1028,8 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         return false;
     }
 
-    private bool TryGetTrackSurfaceHeight(Vector3 splineTarget, out float surfaceHeight) =>
-        TryGetTrackSurface(splineTarget, out surfaceHeight, out _);
-
     private bool TryGetTrackSurface(Vector3 splineTarget, out float surfaceHeight,
-        out Vector3 surfaceNormal)
+        out Vector3 surfaceNormal, bool requirePhysicalHit = false)
     {
         bool hasAtlasSurface = _surfaceAtlas.TrySample(splineTarget, out var atlasSurface)
                                && atlasSurface.DistanceFromCenter
@@ -1034,7 +1048,7 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         }
         surfaceHeight = atlasSurface.Height;
         surfaceNormal = hasAtlasSurface ? NormalizeSurfaceNormal(atlasSurface.Normal) : Vector3.UnitY;
-        return hasAtlasSurface;
+        return !requirePhysicalHit && hasAtlasSurface;
     }
 
     internal static float GetTargetVerticalSpeed(Vector3 targetForward, Vector3 velocity,
@@ -1280,39 +1294,39 @@ public sealed class RaceBotPhysicsWorld : IDisposable
     }
 
     internal static float CalculateTargetYawRate(float forwardSpeedMetersPerSecond, float wheelbaseMeters,
-        float steeringAngleRadians, float lateralGripG, bool useFullPace = false)
+        float steeringAngleRadians, float lateralGripG, bool automaticSteering = false)
     {
         float speed = Math.Max(0, forwardSpeedMetersPerSecond);
         if (speed < 0.5f)
             return 0;
         float requestedYawRate = speed / Math.Max(1, wheelbaseMeters) * MathF.Tan(steeringAngleRadians);
-        float gripYawRate = CalculateGripYawRate(speed, lateralGripG, useFullPace);
+        float gripYawRate = CalculateGripYawRate(speed, lateralGripG, automaticSteering);
         float maximumYawRate = Math.Min(MaximumAngularSpeed, gripYawRate);
         return Math.Clamp(requestedYawRate, -maximumYawRate, maximumYawRate);
     }
 
     internal static float CalculateSlipStabilizedYawRate(float requestedYawRate,
         float signedSlipAngleRadians, float forwardSpeedMetersPerSecond, float lateralGripG,
-        bool useFullPace = false)
+        bool automaticSteering = false)
     {
         float speed = Math.Max(0, forwardSpeedMetersPerSecond);
         if (speed < 2)
             return requestedYawRate;
-        float gripYawRate = CalculateGripYawRate(speed, lateralGripG, useFullPace);
+        float gripYawRate = CalculateGripYawRate(speed, lateralGripG, automaticSteering);
         float stabilityAuthority = Math.Min(1.2f, Math.Abs(signedSlipAngleRadians) * 2);
         float maximumYawRate = Math.Min(MaximumAngularSpeed, Math.Max(gripYawRate, stabilityAuthority));
         return Math.Clamp(requestedYawRate + signedSlipAngleRadians * 2,
             -maximumYawRate, maximumYawRate);
     }
 
-    private static float CalculateGripYawRate(float speed, float lateralGripG, bool useFullPace)
+    private static float CalculateGripYawRate(float speed, float lateralGripG, bool automaticSteering)
     {
-        // Full-pace corner targets already reserve grip through the planner's speed margin.
+        // Automatic corner targets already reserve grip through the planner's speed margin.
         // Lateral acceleration scales with speed squared at the same radius.
-        const float fullPaceGripFraction = RaceBotMath.RaceCornerStabilitySpeedFactor
+        const float plannedGripFraction = RaceBotMath.RaceCornerStabilitySpeedFactor
                                            * RaceBotMath.RaceCornerStabilitySpeedFactor;
         return Math.Max(0.4f, lateralGripG) * 9.81f / Math.Max(2, speed)
-               * (useFullPace ? fullPaceGripFraction : 0.7f);
+               * (automaticSteering ? plannedGripFraction : 0.7f);
     }
 
     internal static Vector3 ApplyLateralGrip(Vector3 velocity, Vector3 bodyForward,

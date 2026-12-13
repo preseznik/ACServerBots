@@ -13,7 +13,7 @@ public record RaceBotVehicleProfile
     public float MassKg { get; init; } = 1200;
     public float PowerKw { get; init; } = 110;
     public float TopSpeedKph { get; init; } = 200;
-    [YamlMember(Description = "Optional gearing ceiling for explicitly selected 100% Skill when UI top speed is missing")]
+    [YamlMember(Description = "Legacy gearing ceiling when UI top speed is missing, used at all skill levels")]
     public float? FullPaceTopSpeedKph { get; init; }
     public float ZeroToHundredSeconds { get; init; } = 8;
     public float MaxBrakeDeceleration { get; init; } = 8.5f;

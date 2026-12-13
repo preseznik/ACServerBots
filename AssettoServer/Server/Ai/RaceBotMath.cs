@@ -37,6 +37,8 @@ public static class RaceBotMath
     public const float MinimumPassAccelerationSeparationMeters = 2.75f;
     public const float PassAccelerationClearanceResetMeters = 2.55f;
     public const int PassAccelerationClearanceHoldMilliseconds = 2_000;
+    private const int MovingPassClearanceHoldMilliseconds = 350;
+    public const float PassAccelerationCheckDistanceMeters = 30;
     public const float MinimumPassTargetSeparationMeters = MinimumPassingSeparationMeters;
     public const float MaximumMovingPassLaneChangeMeters = 6.5f;
     public const float MaximumRacePassCenterOffsetMeters = 5.5f;
@@ -75,7 +77,7 @@ public static class RaceBotMath
     public const float FieldDeadlockRecoveryAdvanceMeters = 18f;
     public const float FieldDeadlockRecoveryClearanceMeters = 8f;
     public const float MaximumFieldDeadlockRecoveryAdvanceMeters = 60f;
-    public const float RaceCornerBrakeDistanceFactor = 1.15f;
+    public const float RaceCornerBrakeDistanceFactor = 1.10f;
     public const float RaceCornerBrakeForceFactor = 0.85f;
     public const float RaceCornerStabilitySpeedFactor = 0.95f;
     public const float MinimumLaneCommandLeadMeters = 1.25f;
@@ -304,7 +306,7 @@ public static class RaceBotMath
     public static float PaceFactor(float difficulty) => 0.65f + Math.Clamp(difficulty, 0, 1) * 0.35f;
 
     public static float RacecraftValue(float baseline, float variancePercent, int slot,
-        int salt)
+        int salt, bool limitToHeadroom = false)
     {
         float variation = Math.Clamp(variancePercent, 0, 100) / 100f;
         if (variation <= 0)
@@ -319,6 +321,10 @@ public static class RaceBotMath
         hash *= 0x846CA68Bu;
         hash ^= hash >> 16;
         float signed = (hash & 0xFFFF) / 32767.5f - 1f;
+        // Scale the positive side of a Skill roll to the room left on the slider.
+        // Clipping every fast driver to 100% made the top few settings identical.
+        if (limitToHeadroom && signed > 0)
+            return baseline + signed * Math.Min(baseline * variation, 1 - baseline);
         return Math.Clamp(baseline * (1 + signed * variation), 0, 1);
     }
 
@@ -386,6 +392,34 @@ public static class RaceBotMath
                * speedFactor * speedFactor;
     }
 
+    // Friction ellipse. Turning consumes part of the tyre force available to brake or drive.
+    internal static float LongitudinalGripFraction(float lateralFraction) =>
+        MathF.Sqrt(Math.Max(0, 1 - lateralFraction * lateralFraction));
+
+    internal static float ApproachSpeedSquared(float exitSpeedSquared, float gripSpeedSquared,
+        float distance, float maxBrake, float cornerSpeedFactorSquared)
+    {
+        float limit = gripSpeedSquared * cornerSpeedFactorSquared;
+        if (exitSpeedSquared >= limit)
+            return limit;
+
+        // v² / (r * g * mu) is the fraction of lateral grip needed at the next point.
+        float remaining = LongitudinalGripFraction(exitSpeedSquared / gripSpeedSquared);
+        float brake = maxBrake * Math.Min(RaceCornerBrakeForceFactor, remaining);
+        return Math.Min(limit, exitSpeedSquared + 2 * brake * distance / RaceCornerBrakeDistanceFactor);
+    }
+
+    internal static float OffsetRadius(float radius, float offset) =>
+        Math.Max(0, radius - Math.Min(Math.Abs(offset), radius * 0.5f));
+
+    internal static bool NeedsRacingLine(float radius, float offset, float speed, float gripG)
+    {
+        // Keep enough grip in reserve to finish a lane change. Even slow hairpins
+        // can put the inside wheels on the kerb before the return is complete.
+        float inside = OffsetRadius(radius, offset);
+        return inside < 45 || speed * speed > 0.7f * PhysicsUtils.Gravity * gripG * inside;
+    }
+
     public static float CornerApproachSpeedLimit(float cornerSpeedMetersPerSecond,
         float distanceMeters, float maximumBrakeDeceleration)
     {
@@ -408,8 +442,15 @@ public static class RaceBotMath
     public static float FollowingGapMeters(float speedMetersPerSecond, float aggression)
         => 5 + Math.Max(0, speedMetersPerSecond) * (1.6f - Math.Clamp(aggression, 0, 1) * 0.8f);
 
-    public static float FollowingTargetSpeed(float currentSpeed, float leadSpeed, float distanceMeters, float aggression)
+    public static float FollowingTargetSpeed(float currentSpeed, float leadSpeed, float distanceMeters, float aggression,
+        bool merging = false)
     {
+        if (!merging && leadSpeed >= 8 && distanceMeters > EmergencyObstacleDistanceMeters)
+        {
+            // Track the leader on corner exit and leave room to react before closing.
+            float desiredClearance = EmergencyObstacleDistanceMeters + currentSpeed * (0.55f - 0.3f * aggression);
+            return leadSpeed + Math.Clamp((distanceMeters - desiredClearance) * 0.5f, -4, 4);
+        }
         var gap = FollowingGapMeters(currentSpeed, aggression);
         if (distanceMeters >= gap * 1.5f)
             return currentSpeed;
@@ -461,11 +502,12 @@ public static class RaceBotMath
     }
 
     public static bool ShouldAttemptPass(float currentSpeed, float leadSpeed, float distanceMeters,
-        float aggression) => distanceMeters > (leadSpeed < 1.5f
+        float aggression, float freeSpeed = 0) => distanceMeters > (leadSpeed < 1.5f
                                  ? MinimumStoppedPassCommitClearanceMeters
                                  : MinimumMovingPassCommitClearanceMeters)
                              && distanceMeters <= PassAttemptDistance(currentSpeed, leadSpeed, aggression)
-                             && leadSpeed <= currentSpeed + 1f;
+                             && (IsStoppedObstacle(leadSpeed) || currentSpeed - leadSpeed >= 1
+                                 || (currentSpeed >= leadSpeed - 1 && freeSpeed > leadSpeed + 4));
 
     public static float[] BuildPredictivePassCorridors(float currentOffsetMeters,
         float sideLeftMeters, float sideRightMeters, float vehicleHalfWidthMeters,
@@ -575,7 +617,10 @@ public static class RaceBotMath
     public static float CommittedPassApproachSpeed(float leadSpeed, float clearanceMeters)
     {
         if (leadSpeed >= 1.5f)
-            return leadSpeed;
+        {
+            // Approach a seven-metre gap over two seconds while changing lanes.
+            return leadSpeed + Math.Clamp((clearanceMeters - 7) * 0.5f, 0, 5);
+        }
         return Math.Clamp(4f + Math.Max(0,
                 clearanceMeters - EmergencyObstacleDistanceMeters) * 0.55f,
             4f, 14f);
@@ -603,11 +648,12 @@ public static class RaceBotMath
 
     public static bool HasSustainedPassAccelerationClearance(float lateralSeparationMeters,
         float requiredSeparationMeters, long clearanceSinceMilliseconds,
-        long serverTimeMilliseconds) => HasPassAccelerationClearance(lateralSeparationMeters,
-                                              requiredSeparationMeters)
-                                          && clearanceSinceMilliseconds > 0
-                                          && serverTimeMilliseconds - clearanceSinceMilliseconds
-                                          >= PassAccelerationClearanceHoldMilliseconds;
+        long serverTimeMilliseconds, bool stoppedObstacle = true)
+    {
+        int hold = stoppedObstacle ? PassAccelerationClearanceHoldMilliseconds : MovingPassClearanceHoldMilliseconds;
+        return HasPassAccelerationClearance(lateralSeparationMeters, requiredSeparationMeters)
+               && clearanceSinceMilliseconds > 0 && serverTimeMilliseconds - clearanceSinceMilliseconds >= hold;
+    }
 
     public static float PassLaneRearReservationDistance(float ownSpeedMetersPerSecond,
         float trailingSpeedMetersPerSecond) => Math.Clamp(4

@@ -14,7 +14,12 @@ param(
     [ValidateRange(0, 1)]
     [double] $BotAggression = 0.5,
     [ValidateRange(0, 1)]
-    [double] $BotDifficulty = 0.75,
+    [double[]] $BotDifficulty = @(0.75),
+    [ValidateRange(0, 1)]
+    [Nullable[double]] $LeaderDifficulty,
+    [ValidateRange(50, 60000)]
+    [int] $SampleIntervalMs = 500,
+    [string] $BaselineRoot,
     [ValidateRange(1, 1440)]
     [int] $MaximumSimulatedMinutes = 45,
     [ValidateRange(10, 86400)]
@@ -56,6 +61,9 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
 $coreAssembly = Join-Path $RaceControlBuild 'lib\AssettoServer.RaceControl.Core.dll'
+if (-not (Test-Path -LiteralPath $coreAssembly -PathType Leaf)) {
+    $coreAssembly = Join-Path $RaceControlBuild 'AssettoServer.RaceControl.Core.dll'
+}
 $serverPayload = Join-Path $RaceControlBuild 'lib\Server'
 if (-not (Test-Path -LiteralPath $coreAssembly -PathType Leaf)) {
     throw "Race Control core not found: $coreAssembly"
@@ -82,6 +90,26 @@ $selectedCars = @($CarModels | ForEach-Object {
 if ($selectedCars.Count -eq 0) { throw 'At least one car model is required.' }
 $Seeds = @($Seeds | Select-Object -Unique)
 if ($Seeds.Count -eq 0) { throw 'At least one simulation seed is required.' }
+$levels = @($BotDifficulty | ForEach-Object { [Math]::Round($_, 2) } | Sort-Object -Unique)
+$cases = foreach ($skill in $levels) {
+    foreach ($seed in $Seeds) { [pscustomobject]@{ Skill = $skill; Seed = $seed } }
+}
+if ($levels.Count -eq 0) { throw 'At least one Skill level is required.' }
+if ($BaselineRoot -and [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($BaselineRoot)) -eq
+    [IO.Path]::TrimEndingDirectorySeparator($OutputRoot)) {
+    throw 'Baseline and candidate outputs must be separate.'
+}
+
+# One best lap per finisher keeps one unusually fast driver from masking a slow field.
+function Get-GridPaceMs($summary) {
+    $laps = @($summary.results | Where-Object {
+        $_.hasCompletedLastLap -and -not $_.isDnf -and $_.numLaps -ge 2 -and $_.bestLap -gt 0
+    } | ForEach-Object bestLap | Sort-Object)
+    if ($summary.status -ne 'completed' -or $laps.Count -ne $summary.botCount) { return $null }
+    $middle = [int][Math]::Floor($laps.Count / 2)
+    if ($laps.Count % 2) { return $laps[$middle] }
+    return ($laps[$middle - 1] + $laps[$middle]) / 2
+}
 
 function Resolve-TrackKey([string] $key) {
     $parts = @($key -split '/', 2)
@@ -154,13 +182,18 @@ foreach ($track in $tracks) {
     if ($effectiveSlots -lt $requestedSlots) {
         Write-Warning "$($track.Key) exposes $($track.PitBoxes) pits; reducing this run to $effectiveSlots bots."
     }
-    foreach ($seed in $Seeds) {
+    $staged = $null
+    $previousPace = @{}
+    foreach ($case in $cases) {
+        $skill = $case.Skill
+        $seed = $case.Seed
         $safeKey = ($track.Key -replace '[^a-zA-Z0-9_.-]', '-')
         $runName = "$safeKey-seed-$seed"
+        if ($levels.Count -gt 1) { $runName += '-skill-' + [Math]::Round($skill * 100) }
         $runOutput = Join-Path (Join-Path $OutputRoot 'runs') $runName
         [IO.Directory]::CreateDirectory($runOutput) | Out-Null
         foreach ($oldOutput in @('summary.json', 'events.jsonl', 'samples.jsonl',
-            'server-stdout.log', 'server-stderr.log', 'harness-error.log')) {
+            'server-stdout.log', 'server-stderr.log', 'harness-error.log', 'inputs.json')) {
             $oldPath = Join-Path $runOutput $oldOutput
             if ([IO.File]::Exists($oldPath)) { [IO.File]::Delete($oldPath) }
         }
@@ -171,15 +204,15 @@ foreach ($track in $tracks) {
         try {
         $preset = [AssettoServer.RaceControl.Core.Models.RaceControlPreset]::CreateDefault(
             $AssettoCorsaRoot, $serverPayload)
-        $preset.Name = "Race simulation $runName"
-        $preset.ServerName = "Race simulation $runName"
+        $preset.Name = "Race simulation $safeKey"
+        $preset.ServerName = "Race simulation $safeKey"
         $preset.TrackId = $track.TrackId
         $preset.TrackLayoutId = $track.LayoutId
         $preset.Sessions.PracticeEnabled = $false
         $preset.Sessions.RaceLaps = $RaceLaps
         $preset.Bots.Enabled = $true
         $preset.Bots.Aggression = $BotAggression
-        $preset.Bots.Difficulty = $BotDifficulty
+        $preset.Bots.Difficulty = $skill
         $preset.Bots.PhysicsFidelity = $fidelity
         $preset.Bots.AllowMidRaceTakeover = $false
         $preset.Bots.RestartWhenFirstHumanConnects = $false
@@ -193,6 +226,7 @@ foreach ($track in $tracks) {
             $slot.SkinId = $car.Skins[$index % $car.Skins.Count].Id
             $slot.DriverName = "Simulation Bot $($index + 1)"
             $slot.Mode = [AssettoServer.RaceControl.Core.Models.SlotMode]::Fixed
+            if ($index -eq 0 -and $null -ne $LeaderDifficulty) { $slot.Difficulty = $LeaderDifficulty }
             $grid.Add($slot)
         }
         $preset.Grid = $grid
@@ -204,9 +238,18 @@ foreach ($track in $tracks) {
             throw (($errors | ForEach-Object Message) -join [Environment]::NewLine)
         }
 
-        Write-Host "[$runName] staging $effectiveSlots bots..."
-        $instance = $stager.StageAsync($preset, $catalog, $null,
-            [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        # Grid, geometry and server payload are identical across this track's cases.
+        # Each seed gets a fresh server process. Only Skill changes the generated YAML.
+        if ($null -eq $staged) {
+            Write-Host "[$runName] staging $effectiveSlots bots..."
+            $staged = $stager.StageAsync($preset, $catalog, $null,
+                [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        } else {
+            $rendered = $renderer.Render($preset, $catalog, $staged.SlotCount)
+            $config = Join-Path $staged.RootPath "presets\$($staged.PresetName)\extra_cfg.yml"
+            [IO.File]::WriteAllText($config, $rendered.ExtraConfiguration)
+        }
+        $instance = $staged
         $stdoutPath = Join-Path $runOutput 'server-stdout.log'
         $stderrPath = Join-Path $runOutput 'server-stderr.log'
         $processInfo = [Diagnostics.ProcessStartInfo]::new()
@@ -223,7 +266,7 @@ foreach ($track in $tracks) {
             '--simulation-seed', "$seed",
             '--simulation-max-minutes', "$MaximumSimulatedMinutes",
             '--simulation-max-wall-seconds', "$MaximumWallSeconds",
-            '--simulation-sample-ms', '500'
+            '--simulation-sample-ms', "$SampleIntervalMs"
         )) { $processInfo.ArgumentList.Add($argument) }
 
         $process = [Diagnostics.Process]::new()
@@ -240,6 +283,13 @@ foreach ($track in $tracks) {
 
         $summaryPath = Join-Path $runOutput 'summary.json'
         if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
+            $inputs = [ordered]@{
+                Track = $track.Key; Cars = $CarModels; Slots = $effectiveSlots; Laps = $RaceLaps
+                Seed = $seed; Skill = $skill; Aggression = $BotAggression; Fidelity = $PhysicsFidelity
+            }
+            if ($null -ne $LeaderDifficulty) { $inputs.LeaderSkill = $LeaderDifficulty }
+            $inputs = $inputs | ConvertTo-Json -Compress
+            [IO.File]::WriteAllText((Join-Path $runOutput 'inputs.json'), $inputs)
             $summary = Get-Content -Raw -LiteralPath $summaryPath | ConvertFrom-Json
             $anomalyNames = @($summary.anomalies.PSObject.Properties | Where-Object Value -GT 0 |
                 ForEach-Object Name)
@@ -248,11 +298,60 @@ foreach ($track in $tracks) {
                 $_.hasCompletedLastLap -or $_.isDnf
             }).Count
             $rejectedAnomalies = if ($FailOnAnomaly) { $anomalyNames } else { $hardFailureNames }
-            $passed = $process.ExitCode -eq 0 -and $summary.status -eq 'completed' -and
+            $pace = Get-GridPaceMs $summary
+            $baselinePace = $delta = $null
+            $regressions = @()
+            if ($BaselineRoot) {
+                $reference = Join-Path $BaselineRoot "runs\$runName"
+                $before = Get-Content -Raw -LiteralPath (Join-Path $reference 'summary.json') | ConvertFrom-Json
+                $beforeInputs = Get-Content -Raw -LiteralPath (Join-Path $reference 'inputs.json')
+                if ($before.version -ne '0.1.11' -or $beforeInputs -cne $inputs -or
+                    $before.botCount -ne $summary.botCount -or $before.updateHz -ne $summary.updateHz) {
+                    throw "Expected a matching 0.1.11 baseline for $runName."
+                }
+                $baselinePace = Get-GridPaceMs $before
+                if ($null -ne $baselinePace -and $null -ne $pace) {
+                    $delta = $pace - $baselinePace
+                    if ($delta -ge 0) { $regressions += 'pace' }
+                }
+                if ($summary.physics.totalRecoveries -gt $before.physics.totalRecoveries) { $regressions += 'recoveries' }
+                if ($summary.physics.overturnedBots -gt $before.physics.overturnedBots) { $regressions += 'overturns' }
+                if ($summary.contactEpisodesPer100VehicleKilometers -gt $before.contactEpisodesPer100VehicleKilometers) {
+                    $regressions += 'contact rate'
+                }
+            }
+            if ($levels.Count -gt 1 -or $BaselineRoot) {
+                if ($null -eq $pace) { $regressions += 'incomplete laps' }
+                elseif ($null -ne $previousPace[$seed] -and $pace -ge $previousPace[$seed]) {
+                    $regressions += 'skill order'
+                }
+                $previousPace[$seed] = $pace
+                if ($skill -eq 1 -and $CarModels.Count -eq 1 -and $null -eq $LeaderDifficulty) {
+                    # Track Titan top-5% benchmarks in milliseconds, with 3% tolerance.
+                    $targets = @{ 'ks_audi_r8_lms@ks_red_bull_ring/layout_gp' = 91215; 'bmw_z4_gt3@imola' = 105501 }
+                    $target = $targets["$($CarModels[0])@$($track.Key)"]
+                    if ($target -and $null -ne $pace -and $pace -gt $target * 1.03) { $regressions += 'GT3 target' }
+                }
+            }
+            $passed = $regressions.Count -eq 0 -and $process.ExitCode -eq 0 -and $summary.status -eq 'completed' -and
                 $completeResults -eq $summary.botCount -and $rejectedAnomalies.Count -eq 0
             $runs.Add([pscustomobject]@{
                 Track = $track.Key
                 Seed = $seed
+                Skill = $skill
+                LeaderSkill = $LeaderDifficulty
+                LeaderFinish = if ($null -ne $LeaderDifficulty) {
+                    $leader = $summary.results | Where-Object sessionId -EQ 0
+                    if ($leader.hasCompletedLastLap) { $leader.racePos + 1 }
+                }
+                MedianBestMs = $pace
+                BaselineMs = $baselinePace
+                DeltaMs = $delta
+                Recoveries = $summary.physics.totalRecoveries
+                Overturns = $summary.physics.overturnedBots
+                MaxCompression = $summary.physics.maximumSuspensionCompression
+                ContactsPer100Km = $summary.contactEpisodesPer100VehicleKilometers
+                Regressions = $regressions -join ', '
                 Bots = $summary.botCount
                 Status = $summary.status
                 SimulatedSeconds = [Math]::Round($summary.simulatedMilliseconds / 1000, 1)
@@ -269,6 +368,7 @@ foreach ($track in $tracks) {
             $runs.Add([pscustomobject]@{
                 Track = $track.Key
                 Seed = $seed
+                Skill = $skill
                 Bots = $effectiveSlots
                 Status = 'no_summary'
                 SimulatedSeconds = 0
@@ -294,6 +394,7 @@ foreach ($track in $tracks) {
             $runs.Add([pscustomobject]@{
                 Track = $track.Key
                 Seed = $seed
+                Skill = $skill
                 Bots = $effectiveSlots
                 Status = 'harness_error'
                 SimulatedSeconds = 0
@@ -321,12 +422,13 @@ $markdown = [Text.StringBuilder]::new()
 [void]$markdown.AppendLine()
 [void]$markdown.AppendLine("Generated: $([DateTimeOffset]::Now.ToString('u'))")
 [void]$markdown.AppendLine()
-[void]$markdown.AppendLine('| Track | Seed | Bots | Status | Sim s | Wall s | Factor | Pass C/S/F | Anomalies | Result |')
-[void]$markdown.AppendLine('|---|---:|---:|---|---:|---:|---:|---|---|---|')
+[void]$markdown.AppendLine('| Track | Seed | Skill | Bots | Median best (ms) | 0.1.11 (ms) | Delta (ms) | Recoveries | Contacts/100 km | Status | Sim s | Wall s | Factor | Pass C/S/F | Anomalies | Regressions | Result |')
+[void]$markdown.AppendLine('|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|---|---|---|')
 foreach ($run in $runs) {
     $result = if ($run.Passed) { 'PASS' } else { 'FAIL' }
     $anomalies = if ([string]::IsNullOrWhiteSpace($run.Anomalies)) { 'none' } else { $run.Anomalies }
-    [void]$markdown.AppendLine("| $($run.Track) | $($run.Seed) | $($run.Bots) | $($run.Status) | $($run.SimulatedSeconds) | $($run.WallSeconds) | $($run.Factor)x | $($run.Passes) | $anomalies | $result |")
+    $rate = if ($null -ne $run.ContactsPer100Km) { [Math]::Round($run.ContactsPer100Km, 2) }
+    [void]$markdown.AppendLine("| $($run.Track) | $($run.Seed) | $($run.Skill) | $($run.Bots) | $($run.MedianBestMs) | $($run.BaselineMs) | $($run.DeltaMs) | $($run.Recoveries) | $rate | $($run.Status) | $($run.SimulatedSeconds) | $($run.WallSeconds) | $($run.Factor)x | $($run.Passes) | $anomalies | $($run.Regressions) | $result |")
 }
 $failed = @($runs | Where-Object { -not $_.Passed })
 [void]$markdown.AppendLine()

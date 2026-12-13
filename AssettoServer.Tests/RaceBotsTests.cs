@@ -907,14 +907,20 @@ public class RaceBotsTests
         {
             WriteTestAcd(Path.Combine(carRoot, "data.acd"), model, new Dictionary<string, string>
             {
-                ["tyres.ini"] = "[FRONT]\nRADIUS=0.31\n[REAR]\nRADIUS=0.33\n",
-                ["car.ini"] = "[BASIC]\nGRAPHICS_OFFSET=0,-0.2,-0.05\n"
+                ["tyres.ini"] = "[FRONT]\nRADIUS=0.31\nDY_REF=1.4\nDX_REF=1.6\n[REAR]\nRADIUS=0.33\nDY_REF=1.5\nDX_REF=1.3\n",
+                ["car.ini"] = "[BASIC]\nTOTALMASS=605\nGRAPHICS_OFFSET=0,-0.2,-0.05\n"
             });
 
             var calibration = AcCarPhysicsReader.Read(carRoot, model);
+            var performance = AcCarPhysicsReader.ReadPerformance(carRoot, model, readGearing: true, readMass: true);
 
             Assert.Multiple(() =>
             {
+                Assert.That(performance.TopGearKph, Is.Null);
+                Assert.That(performance.MassKg, Is.EqualTo(605));
+                Assert.That(performance.LateralGripG, Is.EqualTo(1.4f));
+                Assert.That(performance.BrakeDeceleration, Is.EqualTo(1.3f * 9.80665f).Within(1e-5f));
+                Assert.That(Directory.Exists(Path.Combine(carRoot, "data")), Is.False);
                 Assert.That(calibration.FrontTyreRadius, Is.EqualTo(0.31f));
                 Assert.That(calibration.RearTyreRadius, Is.EqualTo(0.33f));
                 Assert.That(calibration.GraphicsOffset, Is.EqualTo(new Vector3(0, -0.2f, -0.05f)));
@@ -1526,7 +1532,69 @@ public class RaceBotsTests
     }
 
     [Test]
-    public void FullPaceSteeringCanFollowThePlannedCornerWithinTyreGrip()
+    public void PositiveSkillVariationPreservesTheLastSliderSteps()
+    {
+        float Skill(float baseline) => RaceBotMath.RacecraftValue(baseline, 10, 0, 0x51ED,
+            limitToHeadroom: true);
+        Assert.That(Skill(0.75f), Is.EqualTo(RaceBotMath.RacecraftValue(0.75f, 10, 0, 0x51ED)).Within(1e-6f));
+        Assert.That(Skill(0.99f), Is.GreaterThan(Skill(0.9f)).And.LessThan(1));
+        Assert.That(RaceBotMath.RacecraftValue(0.99f, 10, 0, 0x51ED), Is.EqualTo(1));
+        Assert.That(RaceBotMath.RacecraftValue(0.99f, 10, 1, 0x51ED, limitToHeadroom: true),
+            Is.EqualTo(RaceBotMath.RacecraftValue(0.99f, 10, 1, 0x51ED)));
+    }
+
+    [Test]
+    public void MovingPassNeedsAClosingSpeedAndRoomToAccelerate()
+    {
+        Assert.That(RaceBotMath.ShouldAttemptPass(30, 30, 14, 0.5f), Is.False);
+        Assert.That(RaceBotMath.ShouldAttemptPass(30, 30, 14, 0.5f, freeSpeed: 40), Is.True);
+        Assert.That(RaceBotMath.FollowingTargetSpeed(30, 32, 18, 0.5f), Is.GreaterThan(30));
+        Assert.That(RaceBotMath.FollowingTargetSpeed(30, 30, 8, 0.5f), Is.LessThan(30));
+        Assert.That(RaceBotMath.HasSustainedPassAccelerationClearance(3, 2.75f, 1000, 1349, false), Is.False);
+        Assert.That(RaceBotMath.HasSustainedPassAccelerationClearance(3, 2.75f, 1000, 1350, false), Is.True);
+        Assert.That(RaceBotMath.ShouldAttemptPass(32, 30, 14, 0.5f), Is.True);
+        Assert.That(RaceBotMath.CommittedPassApproachSpeed(30, 7), Is.EqualTo(30));
+        Assert.That(RaceBotMath.CommittedPassApproachSpeed(30, 15), Is.EqualTo(34));
+        Assert.That(RaceBotMath.CommittedPassApproachSpeed(30, 30), Is.EqualTo(35));
+    }
+
+    [Test]
+    public void DamperUsesMeasuredRoadMotionAfterFirstContact()
+    {
+        var velocity = new Vector3(40, 2, 0);
+        var normal = Vector3.Normalize(new Vector3(0.25f, 1, 0));
+        Assert.That(RaceBotPhysicsWorld.DamperVelocity(velocity, normal, true, 0.04f, 0.02f),
+            Is.Zero.Within(1e-5f), "the car and road rose together");
+        Assert.That(RaceBotPhysicsWorld.DamperVelocity(velocity, normal, true, 0.08f, 0.02f),
+            Is.LessThan(0), "the road rose faster than the chassis");
+        Assert.That(RaceBotPhysicsWorld.DamperVelocity(velocity, normal, false, 1, 0.02f),
+            Is.EqualTo(Vector3.Dot(velocity, normal)));
+    }
+
+    [Test]
+    public void BrakingAndTurningShareTyreForce()
+    {
+        Assert.That(RaceBotMath.LongitudinalGripFraction(0), Is.EqualTo(1));
+        Assert.That(RaceBotMath.LongitudinalGripFraction(-0.8f), Is.EqualTo(0.6f).Within(1e-5f));
+        Assert.That(RaceBotMath.LongitudinalGripFraction(1.1f), Is.Zero);
+        float straight = RaceBotMath.ApproachSpeedSquared(800, 100000, 5, 15, 0.9025f);
+        float bend = RaceBotMath.ApproachSpeedSquared(800, 1000, 5, 15, 0.9025f);
+        Assert.That(bend, Is.GreaterThan(800).And.LessThan(straight));
+        Assert.That(RaceBotMath.ApproachSpeedSquared(1200, 1000, 5, 15, 0.9025f),
+            Is.EqualTo(902.5f).Within(0.001f));
+    }
+
+    [Test]
+    public void PassingLineLeavesGripForTheLaneChange()
+    {
+        Assert.That(RaceBotMath.NeedsRacingLine(100, 0, 26, 1), Is.False);
+        Assert.That(RaceBotMath.NeedsRacingLine(100, -4, 26, 1), Is.True);
+        Assert.That(RaceBotMath.NeedsRacingLine(100, 4, 26, 1.5f), Is.False);
+        Assert.That(RaceBotMath.NeedsRacingLine(32, 0, 10, 1.5f), Is.True);
+    }
+
+    [Test]
+    public void AutomaticSteeringCanFollowThePlannedCornerWithinTyreGrip()
     {
         const float radius = 125;
         const float wheelbase = 2.5f;
@@ -1535,19 +1603,19 @@ public class RaceBotsTests
         float requestedSteering = MathF.Atan(wheelbase / radius);
         float requiredYawRate = speed / radius;
 
-        float legacyYawRate = RaceBotPhysicsWorld.CalculateTargetYawRate(speed, wheelbase,
+        float manualYawRate = RaceBotPhysicsWorld.CalculateTargetYawRate(speed, wheelbase,
             requestedSteering, gripG);
-        float fullPaceYawRate = RaceBotPhysicsWorld.CalculateTargetYawRate(speed, wheelbase,
-            requestedSteering, gripG, useFullPace: true);
+        float automaticYawRate = RaceBotPhysicsWorld.CalculateTargetYawRate(speed, wheelbase,
+            requestedSteering, gripG, automaticSteering: true);
         float stabilizedYawRate = RaceBotPhysicsWorld.CalculateSlipStabilizedYawRate(
-            fullPaceYawRate, 0, speed, gripG, useFullPace: true);
+            automaticYawRate, 0, speed, gripG, automaticSteering: true);
         float saturatedYawRate = RaceBotPhysicsWorld.CalculateTargetYawRate(speed, wheelbase,
-            RaceBotPhysicsWorld.MaximumSteeringAngleRadians, gripG, useFullPace: true);
+            RaceBotPhysicsWorld.MaximumSteeringAngleRadians, gripG, automaticSteering: true);
 
         Assert.Multiple(() =>
         {
-            Assert.That(legacyYawRate, Is.EqualTo(9.81f / speed * 0.7f).Within(1e-6f));
-            Assert.That(legacyYawRate, Is.LessThan(requiredYawRate));
+            Assert.That(manualYawRate, Is.EqualTo(9.81f / speed * 0.7f).Within(1e-6f));
+            Assert.That(manualYawRate, Is.LessThan(requiredYawRate));
             Assert.That(stabilizedYawRate, Is.EqualTo(requiredYawRate).Within(1e-6f));
             Assert.That(saturatedYawRate, Is.LessThan(gripG * 9.81f / speed));
         });
@@ -1673,6 +1741,17 @@ public class RaceBotsTests
         });
     }
 
+    [TestCase(0.1f, 1f, 1.1f)]
+    [TestCase(10f, 1f, 1.25f)]
+    [TestCase(-10f, 1f, 0.75f)]
+    [TestCase(10f, 0f, 0f)]
+    [TestCase(10f, -1f, 0f)]
+    public void SplineCorrectionIsBoundedByForwardTravel(float error, float travel, float expected)
+    {
+        Assert.That(AiState.CalculatePhysicsForwardProgress(Vector3.UnitZ * travel, Vector3.Zero,
+            Vector3.UnitZ, 0, 0, error), Is.EqualTo(expected).Within(0.0001f));
+    }
+
     [Test]
     public void MidRaceTakeoverReplacesBotWithFreshHumanResult()
     {
@@ -1793,7 +1872,7 @@ public class RaceBotsTests
             Assert.That(RaceBotMath.FollowingTargetSpeed(30, 10, 3, 0.5f), Is.EqualTo(10));
             Assert.That(RaceBotMath.FollowingTargetSpeed(30, 10, 18, 0.5f), Is.GreaterThan(10));
             Assert.That(RaceBotMath.CornerBrakingDistance(30, 15, 8.5f),
-                Is.EqualTo(53.7197f).Within(0.001f));
+                Is.EqualTo(51.3841f).Within(0.001f));
             float cornerLimit = 15;
             float approachLimit = RaceBotMath.CornerApproachSpeedLimit(cornerLimit, 50, 8.5f);
             Assert.That(approachLimit, Is.GreaterThan(cornerLimit));

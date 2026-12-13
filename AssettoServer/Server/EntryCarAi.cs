@@ -72,7 +72,7 @@ public partial class EntryCar
     public int? MaxAiSafetyDistanceMetersSquared { get; set; }
     public List<LaneSpawnBehavior>? AiAllowedLanes { get; set; }
     public float TyreDiameterMeters { get; set; }
-    public RaceBotVehicleProfile? RaceVehicleProfile => RaceUsesFullPace ? _fullPaceVehicleProfile : _raceVehicleProfile;
+    public RaceBotVehicleProfile? RaceVehicleProfile { get; private set; }
     public float RaceDifficulty { get; private set; }
     internal bool RaceUsesFullPace { get; private set; }
     public float RaceAggression { get; private set; }
@@ -87,8 +87,6 @@ public partial class EntryCar
     
     private readonly Func<EntryCar, AiState> _aiStateFactory;
     private readonly AiSpline? _spline;
-    private RaceBotVehicleProfile? _raceVehicleProfile;
-    private RaceBotVehicleProfile? _fullPaceVehicleProfile;
     private Vector3? _lastProjectedRacePosition;
     private RaceSplineProjection? _raceSplineProjection;
 
@@ -117,7 +115,8 @@ public partial class EntryCar
         RaceUsesFullPace = race.Difficulty == 1;
         RaceDifficulty = RaceUsesFullPace
             ? 1
-            : RaceBotMath.RacecraftValue(race.Difficulty, race.DifficultyVariancePercent, SessionId, 0x51ED);
+            : RaceBotMath.RacecraftValue(race.Difficulty, race.DifficultyVariancePercent, SessionId, 0x51ED,
+                limitToHeadroom: true);
         RaceAggression = RaceBotMath.RacecraftValue(
             _configuration.Extra.AiParams.Race.Aggression,
             _configuration.Extra.AiParams.Race.AggressionVariancePercent,
@@ -155,13 +154,14 @@ public partial class EntryCar
         AiMinCollisionStopTimeMilliseconds = _configuration.Extra.AiParams.MinCollisionStopTimeMilliseconds;
         AiMaxCollisionStopTimeMilliseconds = _configuration.Extra.AiParams.MaxCollisionStopTimeMilliseconds;
 
-        _raceVehicleProfile = _configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race
+        var vehicle = _configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race
             ? _configuration.Extra.AiParams.Race.VehicleProfiles.Find(profile =>
                 string.Equals(profile.Model, Model, StringComparison.OrdinalIgnoreCase))
             : null;
-        _fullPaceVehicleProfile = _raceVehicleProfile?.FullPaceTopSpeedKph is { } fullPaceTopSpeed
-            ? _raceVehicleProfile with { TopSpeedKph = fullPaceTopSpeed }
-            : _raceVehicleProfile;
+        // Older Race Control presets stored the gearing-derived ceiling separately.
+        RaceVehicleProfile = vehicle?.FullPaceTopSpeedKph is { } gearing
+            ? vehicle with { TopSpeedKph = gearing }
+            : vehicle;
         if (RaceVehicleProfile != null)
         {
             AiIdleEngineRpm = RaceVehicleProfile.EngineIdleRpm;

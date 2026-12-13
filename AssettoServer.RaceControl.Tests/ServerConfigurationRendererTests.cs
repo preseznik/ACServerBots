@@ -6,12 +6,12 @@ namespace AssettoServer.RaceControl.Tests;
 
 public sealed class ServerConfigurationRendererTests
 {
-    [TestCase(null, "4", true)]
-    [TestCase(220d, "4", false)]
-    [TestCase(null, "8", false)]
-    [TestCase(null, "NaN", false)]
+    [TestCase(null, "4", "335.712")]
+    [TestCase(220d, "4", "220")]
+    [TestCase(null, "8", "167.856")]
+    [TestCase(null, "NaN", "200")]
     public void Render_GearingCeilingOnlySupplementsMissingTopSpeed(double? declaredTopSpeed,
-        string finalDrive, bool hasGearingCeiling)
+        string finalDrive, string expectedSpeed)
     {
         using var factory = new TestContentFactory();
         factory.CreateInstallation();
@@ -28,13 +28,62 @@ public sealed class ServerConfigurationRendererTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(rendered.ExtraConfiguration, Does.Contain(declaredTopSpeed.HasValue
-                ? "        TopSpeedKph: 220" : "        TopSpeedKph: 200"));
-            if (hasGearingCeiling)
-                Assert.That(rendered.ExtraConfiguration, Does.Contain("FullPaceTopSpeedKph: 335.712"));
-            else
-                Assert.That(rendered.ExtraConfiguration, Does.Not.Contain("FullPaceTopSpeedKph:"));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("  MaxSpeedKph: " + expectedSpeed));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("        TopSpeedKph: " + expectedSpeed));
+            Assert.That(rendered.ExtraConfiguration, Does.Not.Contain("FullPaceTopSpeedKph:"));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("  MaxSpeedVariationPercent: 0"));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("        MaxBrakeDeceleration: 8.5"));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("        LateralGripG: 1.0"));
         });
+    }
+
+    [TestCase(null, "605", 605)]
+    [TestCase(840d, "605", 840)]
+    [TestCase(null, "0", 1200)]
+    public void Render_UsesCarMassWhenUiWeightIsMissing(double? uiMass, string totalMass, int expected)
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation();
+        var catalog = factory.Scan();
+        var car = catalog.Cars.Single() with { MassKg = uiMass };
+        var data = Directory.CreateDirectory(Path.Combine(car.RootPath, "data"));
+        File.WriteAllText(Path.Combine(data.FullName, "car.ini"), $"[BASIC]\nTOTALMASS={totalMass}");
+        var result = new ServerConfigurationRenderer().Render(factory.CreatePreset(), catalog with { Cars = [car] });
+        Assert.That(result.ExtraConfiguration, Does.Contain($"        MassKg: {expected}"));
+    }
+
+    [TestCase("1", "1.54", "1.54", "14.71")]
+    [TestCase("1", "NaN", "1.0", "14.71")]
+    [TestCase("1", "0.2", "1.0", "14.71")]
+    [TestCase("1", "20", "1.0", "14.71")]
+    [TestCase("2", "1.54", "1.0", "8.5")]
+    [TestCase("invalid", "1.54", "1.0", "8.5")]
+    public void Render_UsesDefaultCompoundAndWeakerAxlePerDirection(
+        string index, string rearGrip, string expectedGrip, string expectedBraking)
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation();
+        var catalog = factory.Scan();
+        var data = Directory.CreateDirectory(Path.Combine(catalog.Cars.Single().RootPath, "data"));
+        File.WriteAllText(Path.Combine(data.FullName, "tyres.ini"), $"""
+            [COMPOUND_DEFAULT]
+            INDEX={index}
+            [FRONT]
+            DY_REF=1.8
+            DX_REF=1.8
+            [REAR]
+            DY_REF=1.8
+            DX_REF=1.8
+            [FRONT_1]
+            DY_REF=1.6
+            DX_REF=1.5
+            [REAR_1]
+            DY_REF={rearGrip}
+            DX_REF=1.6
+            """);
+        var yaml = new ServerConfigurationRenderer().Render(factory.CreatePreset(), catalog).ExtraConfiguration;
+        Assert.That(yaml, Does.Contain("        LateralGripG: " + expectedGrip));
+        Assert.That(yaml, Does.Contain("        MaxBrakeDeceleration: " + expectedBraking));
     }
 
     [Test]

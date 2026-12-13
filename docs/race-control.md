@@ -30,9 +30,9 @@ In **Grid**, use **Search cars** to find a car by name, brand, version, or folde
 
 **Grid -> Favorite grids** saves and reloads the grid independently from the event preset. A favorite includes car, skin, driver and team names, slot modes, ballast, restrictor, nation, and spectator rows; loading one does not change the track, sessions, conditions, bot settings, or network configuration. Favorites are stored under `%LocalAppData%\AssettoServer Race Control\Grids`. Saving with an existing name updates that favorite.
 
-**Race Bots -> Racecraft** uses 0..1 sliders for the field's baseline **Skill** and **Aggression**. Their 0..100% variance sliders generate stable per-slot values above and below each baseline, so a grid remains mixed but reproducible across restarts and accelerated simulations. Variance is relative to the baseline and values are clamped to 0..1. The Grid's optional **Skill** and **Aggression** cells override the generated value for that specific car slot; leave a cell blank to use the field setting. Set field Skill to 1.00 to give every bot without a Skill override its full pace, or set a Grid Skill cell to 1.00 for a single bot. At 1.00, both skill variance and the server’s separate pace variation are bypassed. Automatic steering at full skill uses the grip budget already assumed by the corner-speed planner and previews the first bend during the grid-to-track transition. On tight, steeply banked bends, full-skill bots follow the track's authored racing line and defer starting moving passes. When a moving pass times out at full skill, the bot can return to the racing line early if nearby traffic leaves room for the merge. Steering uses the car's existing tyre forces, braking, and speed limits. Per-slot racecraft is retained by event presets, favorite grids, and Race Control Content Manager exports. Skill affects pace and corner-speed planning, while aggression affects passing distance, commitment, extension, yielding, and gap acceptance.
+**Race Bots -> Racecraft** defaults to **75% Skill**. Skill scales top speed and corner speed. Aggression controls gaps, passing decisions and yielding. The two variance sliders vary each setting independently and reproducibly across the grid. A Grid cell overrides that setting for one driver. At 100% Skill, drivers use the full car profile without skill variance. Race Control sets the server's separate speed variation to zero across the slider. Event presets, favorite grids and Content Manager exports retain per-slot settings.
 
-At Skill 1.00, cars with a blank UI top speed can use a higher ceiling calculated from their installed gearing and tyres. Braking and corner speed depend on the car profile and the layout. Bots measure gaps to nearby players along the racing line when their position can be matched to that route. They also keep a gap based on both cars' widths before moving toward their preferred line while a player is alongside.
+Race Control reads grip and braking from the car's default tyre compound. When the UI omits weight or top speed, the launcher uses installed mass or estimates speed from gearing, rev limit and tyre radius. All Skill levels use the same steering limits and check upcoming corners, road width and other cars before passing. Bots also reserve space beside players and use gaps measured along the track when the player can be matched to the route.
 
 `Spectator` entries are appended after the racing roster when the server configuration is rendered. They count toward Assetto Corsa's 254-client protocol limit and must name an installed carrier car, but they do not consume pit boxes, physical grid poses, rigid-body bot geometry, race positions, lap packets, or race-completion responsibility. A spectator client must advertise CSP's `SPECTATING_AWARE` feature; exact CSP slot requests can claim a spectator entry even while the race session is closed to new drivers. Unmodified clients cannot claim these slots.
 
@@ -318,6 +318,40 @@ For repeated bot-only regression races across installed tracks, use:
 ```
 
 The runner uses the bundled server's network-free virtual-time mode, preserves structured per-run telemetry, and writes an aggregate report under `.artifacts\race-bot-matrix`. It never edits installed Assetto Corsa content. The local acceptance runner also supports `-SimulateRace -SimulationTimeScale 10` to verify paced live telemetry and the versioned per-car result fields. Add `-VerifyStoppedObstaclePassing` to stop the settled race leader and require another bot to steer around it, complete the pass, and gain race position before the test can pass.
+
+### Comparing AI pace with 0.1.11
+
+Run this block in a fresh PowerShell session for each build so the launcher and server assemblies match. First use the installed 0.1.11 directory and set `$baseline = $true`. Then use the new build and set it to `$false`.
+
+```powershell
+$baseline = $true
+$build = if ($baseline) { "$env:LOCALAPPDATA\Programs\AssettoServer Race Control" } else { (Resolve-Path '.\out-race-control').Path }
+$cases = @(
+    @('ks_audi_r8_lms', 'ks_red_bull_ring/layout_gp', 3),
+    @('bmw_z4_gt3', 'imola', 3),
+    @('ks_mazda_mx5_cup', 'magione', 3),
+    @('bmw_m3_e30', 'ks_nordschleife/nordschleife', 2),
+    @('ks_ferrari_f2004', 'ks_zandvoort', 3)
+)
+foreach ($case in $cases) {
+    foreach ($slots in 4,16) {
+        $key = "$($case[0])-$slots"
+        $options = @{ OutputRoot = ".artifacts\pace\baseline\$key" }
+        if (!$baseline) {
+            $options.BaselineRoot = $options.OutputRoot
+            $options.OutputRoot = ".artifacts\pace\candidate\$key"
+        }
+        .\tools\Test-RaceBotsMatrix.ps1 @options -RaceControlBuild $build -Slots $slots `
+            -CarModels $case[0] -TrackKeys $case[1] -RaceLaps $case[2] -Seeds 31,7 `
+            -BotDifficulty 0.25,0.50,0.75,0.90,0.99,1 -PhysicsFidelity Balanced `
+            -MaximumSimulatedMinutes 60 -SampleIntervalMs 5000 -ContinueOnError
+    }
+}
+```
+
+Inspect each `matrix-report.md`. With `-ContinueOnError` the script records failures and continues. Pace is the median of each driver's best lap, requiring the entire grid to finish at least two laps. A negative delta means the new build was faster. A missing baseline time means the old field did not finish cleanly enough to compare. The runner checks increasing Skill for each seed and flags slower laps, increased contact rates, recoveries or overturns, and hard physics anomalies including suspension compression over 120 mm. At 100% Skill the two GT3 checks allow 3% above the supplied Track Titan top-5% times for the [Audi](https://app.tracktitan.io/track-guides/en/ks_audi_r8_lms-ks_red_bull_ring-assettoCorsa-Track-Guide) and [BMW](https://app.tracktitan.io/track-guides/en/bmw_z4_gt3-imola-assettoCorsa-Track-Guide). For a passing test use separate output directories and replace the Skill list with `-BotDifficulty 1 -LeaderDifficulty 0.25`. Check `LeaderFinish` in the JSON report and the contact rate. The pass counter requires sustained separation and clearance behind the passer. Finishing ahead alone does not establish a clean overtake.
+
+For live validation, run the same grid, cars, layouts, conditions and lap counts in multiplayer and single-player. Compare the AI field's median best laps separately from human results. Check the replay for side-by-side space, contact, aborted passes and recovery placement. Record the client and server versions with each result.
 
 Use `-AllUsableTracks -FullGrid -Seeds 1 -ContinueOnError` for an installation-wide diagnostic sweep. The runner records preflight-incompatible layouts separately and does not let one failed track abort later runs.
 
