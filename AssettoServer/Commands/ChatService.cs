@@ -80,6 +80,7 @@ public partial class ChatService
             MessageReceived?.Invoke(sender, outArgs);
 
             if (outArgs.Cancel) return;
+            _entryCarManager.RecordPublicChat(sender.Name ?? $"Driver {sender.SessionId}", args.ChatMessage.Message);
             
             var oldVersionMessage = new ChatMessage {
                 Message = args.ChatMessage.Message,

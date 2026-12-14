@@ -1,11 +1,11 @@
 <UserControl x:Class="AssettoServer.RaceControl.Controls.LiveTimingPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:AssettoServer.RaceControl.Controls"
              SizeChanged="Panel_SizeChanged" ClipToBounds="True" Foreground="{DynamicResource TextBrush}">
     <UserControl.Style>
         <Style TargetType="UserControl">
             <Style.Triggers>
-                <DataTrigger Binding="{Binding LiveTiming.Rows.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                 <DataTrigger Binding="{Binding IsFpsMode}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                 <DataTrigger Binding="{Binding IsBotTakeoverActive}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
             </Style.Triggers>
@@ -26,32 +26,96 @@
             <Setter Property="Width" Value="74"/>
             <Setter Property="TextAlignment" Value="Right"/>
         </Style>
+        <Style TargetType="controls:LivePanel">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="controls:LivePanel">
+                        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Background="{DynamicResource PanelRaisedBrush}" Height="34">
+                                    <Button DockPanel.Dock="Right" x:Name="Fold" Content="&#xE70E;" Click="Fold_Click"
+                                            Style="{StaticResource ToolButton}" ToolTip="Collapse"
+                                            AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, StringFormat='Toggle {0}'}"/>
+                                    <Button DockPanel.Dock="Right" x:Name="Expand" Content="&#xE740;" Click="Expand_Click"
+                                            Style="{StaticResource ToolButton}" ToolTip="{TemplateBinding ExpandHint}"
+                                            AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, StringFormat='Expand or restore {0}'}"/>
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <Rectangle Fill="{DynamicResource AccentBrush}" Width="3" Height="18"/>
+                                            <TextBlock Text="&#xE700;" FontFamily="Segoe MDL2 Assets" Margin="9,1,8,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource MutedTextBrush}"/>
+                                            <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" FontWeight="Bold"/>
+                                            <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="9,0,0,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                                        </StackPanel>
+                                        <Thumb x:Name="Grip" DragDelta="MovePanel" Cursor="SizeAll" ToolTip="Drag to move">
+                                            <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate></Thumb.Template>
+                                        </Thumb>
+                                    </Grid>
+                                </DockPanel>
+                                <ContentPresenter x:Name="Body"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Expanded" Value="True">
+                                <Setter TargetName="Expand" Property="Content" Value="&#xE73F;"/>
+                                <Setter TargetName="Expand" Property="ToolTip" Value="Compact view"/>
+                            </Trigger>
+                            <Trigger Property="Folded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="Expand" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="Fold" Property="Content" Value="&#xE70D;"/>
+                                <Setter TargetName="Fold" Property="ToolTip" Value="Show panel"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="SizeChanged" Handler="Tower_SizeChanged"/>
+            <EventSetter Event="PreviewMouseDown" Handler="Panel_PreviewMouseDown"/>
+        </Style>
+        <Style x:Key="LogPanel" TargetType="controls:LivePanel" BasedOn="{StaticResource {x:Type controls:LivePanel}}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding LiveActivity}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LogTime" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="Margin" Value="0,1,9,0"/>
+        </Style>
+        <Style x:Key="LogScroll" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <EventSetter Event="ScrollChanged" Handler="Log_ScrollChanged"/>
+        </Style>
+        <Style x:Key="ChatSender" TargetType="Run">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource InfoBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FromServer}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
     <Canvas>
-        <Border x:Name="Tower" Width="362" Background="{DynamicResource PanelBrush}"
-                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4"
-                SizeChanged="Tower_SizeChanged" TextElement.FontSize="12">
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Background="{DynamicResource PanelRaisedBrush}" Height="34">
-                    <Button DockPanel.Dock="Right" x:Name="Fold" Content="&#xE70E;" Click="Fold_Click"
-                            Style="{StaticResource ToolButton}" ToolTip="Collapse live timing" AutomationProperties.Name="Toggle live timing"/>
-                    <Button DockPanel.Dock="Right" x:Name="Expand" Content="&#xE740;" Click="Expand_Click"
-                            Style="{StaticResource ToolButton}" ToolTip="Expand with current lap times" AutomationProperties.Name="Expand or restore live timing"/>
-                    <Grid>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <Rectangle Fill="{DynamicResource AccentBrush}" Width="3" Height="18"/>
-                            <TextBlock Text="&#xE700;" FontFamily="Segoe MDL2 Assets" Margin="9,1,8,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource MutedTextBrush}"/>
-                            <TextBlock Text="LIVE TIMING" FontWeight="Bold"/>
-                            <TextBlock Text="{Binding LiveTiming.Rows.Count}" Margin="9,0,0,0"
-                                       Foreground="{DynamicResource MutedTextBrush}"/>
-                        </StackPanel>
-                        <Thumb x:Name="Grip" DragDelta="MovePanel" Cursor="SizeAll" ToolTip="Drag to move live timing">
-                            <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate></Thumb.Template>
-                        </Thumb>
-                    </Grid>
-                </DockPanel>
-                <DockPanel x:Name="Body" Margin="0,0,0,4">
+        <controls:LivePanel x:Name="Tower" Header="LIVE TIMING" Tag="{Binding LiveTiming.Rows.Count}"
+                            ExpandHint="Expand with current lap times">
+            <controls:LivePanel.Style>
+                <Style TargetType="controls:LivePanel" BasedOn="{StaticResource {x:Type controls:LivePanel}}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding LiveTiming.Rows.Count}" Value="0">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:LivePanel.Style>
+                <DockPanel Margin="0,0,0,4">
                     <DockPanel DockPanel.Dock="Top" TextElement.FontSize="10"
                                TextElement.Foreground="{DynamicResource MutedTextBrush}" TextElement.FontWeight="SemiBold">
                         <DockPanel.Style>
@@ -108,7 +172,7 @@
                                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource TimeCell}" Text="{Binding Best}"/>
                                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource TimeCell}" Text="{Binding Last}"/>
                                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource TimeCell}" Text="{Binding Current}"
-                                                       Visibility="{Binding RelativeSource={RelativeSource AncestorType=UserControl}, Path=CurrentVisibility}"/>
+                                                       Visibility="{Binding RelativeSource={RelativeSource AncestorType=controls:LiveTimingPanel}, Path=CurrentVisibility}"/>
                                             <TextBlock DockPanel.Dock="Right" Width="34" TextAlignment="Right" Text="{Binding Laps}"
                                                        Foreground="{DynamicResource MutedTextBrush}"/>
                                             <TextBlock Text="{Binding Driver}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
@@ -119,7 +183,94 @@
                         </ItemsControl>
                     </ScrollViewer>
                 </DockPanel>
+        </controls:LivePanel>
+        <controls:LivePanel x:Name="Chat" Header="CHAT" Style="{StaticResource LogPanel}" Tag="{Binding LiveActivity.Chat.Length}">
+            <DockPanel Margin="9,6,9,8">
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <Button DockPanel.Dock="Right" Content="Send" Command="{Binding SendChatCommand}" Margin="6,0,0,0"
+                            Style="{StaticResource PrimaryButton}" MinHeight="30" Padding="12,3" ToolTip="Broadcast to everyone as Race Control"/>
+                    <TextBox x:Name="ChatInput" Text="{Binding ChatDraft, UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="200" MinHeight="30" Padding="6,3" AutomationProperties.Name="Public chat message"
+                             ToolTip="Send a public message as Race Control. Press Enter to send.">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding SendChatCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding ChatError}" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
+                <Grid>
+                    <TextBlock Text="No public messages yet" Foreground="{DynamicResource MutedTextBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasItems, ElementName=Messages}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ScrollViewer Style="{StaticResource LogScroll}">
+                        <ItemsControl x:Name="Messages" ItemsSource="{Binding LiveActivity.Chat}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,3">
+                                        <TextBlock Text="{Binding At.LocalDateTime, StringFormat=HH:mm:ss}" Style="{StaticResource LogTime}"/>
+                                        <TextBlock TextWrapping="Wrap">
+                                            <Run Text="{Binding Sender, Mode=OneWay}" Style="{StaticResource ChatSender}"/><Run Text="&#160;&#160;"/><Run Text="{Binding Message, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
             </DockPanel>
-        </Border>
+        </controls:LivePanel>
+        <controls:LivePanel x:Name="Connections" Header="CONNECTIONS" Style="{StaticResource LogPanel}"
+                            Tag="{Binding LiveActivity.Connections.Length}">
+            <Grid Margin="9,6">
+                <TextBlock Text="Waiting for drivers to connect" Foreground="{DynamicResource MutedTextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasItems, ElementName=ConnectionRows}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ScrollViewer Style="{StaticResource LogScroll}">
+                    <ItemsControl x:Name="ConnectionRows" ItemsSource="{Binding LiveActivity.Connections}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4" ToolTip="{Binding Model}">
+                                    <TextBlock Text="{Binding At.LocalDateTime, StringFormat=HH:mm:ss}" Style="{StaticResource LogTime}"/>
+                                    <TextBlock Width="56" FontWeight="SemiBold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Left"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Connected}" Value="True">
+                                                        <Setter Property="Text" Value="Joined"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Slot, StringFormat='#{0}'}" Width="36" Foreground="{DynamicResource MutedTextBrush}"/>
+                                    <TextBlock Text="{Binding Driver}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </controls:LivePanel>
     </Canvas>
 </UserControl>

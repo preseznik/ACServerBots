@@ -2363,6 +2363,12 @@ public class AiState : IDisposable
     {
         if (_configuration.Extra.AiParams.Behavior != AiBehaviorMode.Race)
             return;
+        if (_raceContactTargetSessionId != otherSessionId || _raceContactPersistenceUntil < _sessionManager.ServerTimeMilliseconds)
+        {
+            var pace = _sessionManager.CurrentSession.Pace;
+            pace?.Invalidate(EntryCar.SessionId);
+            pace?.Invalidate(otherSessionId);
+        }
         _raceContactTargetSessionId = otherSessionId;
         _raceContactPersistenceUntil = Math.Max(_raceContactPersistenceUntil,
             _sessionManager.ServerTimeMilliseconds
@@ -2644,6 +2650,7 @@ public class AiState : IDisposable
         _physicsLastPosition = physicsState.Position;
         if (_physicsRecoveryCount != physicsState.RecoveryCount)
         {
+            _sessionManager.CurrentSession.Pace?.Invalidate(EntryCar.SessionId);
             if (_overtakeTargetSessionId.HasValue)
                 EndRaceOvertake(completed: false);
             _returnToLineAt = 0;

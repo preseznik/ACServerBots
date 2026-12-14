@@ -128,7 +128,8 @@ public class CSPClientMessageHandler
 
         // Host messages never relay to other clients. Only the authenticated TCP connection
         // can submit a command. Keep at most one per connection for the server update loop.
-        if (luaPacketType == RaceHostStatePacket.PacketType) return;
+        if (luaPacketType == RaceHostStatePacket.PacketType || luaPacketType == RaceTimingPacket.PacketType
+            || luaPacketType == RaceRosterPacket.PacketType) return;
         if (luaPacketType == RaceHostCommandPacket.PacketType)
         {
             if (!udp && sender.CanControlRace)

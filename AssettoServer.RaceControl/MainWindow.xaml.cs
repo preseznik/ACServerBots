@@ -241,7 +241,7 @@ public partial class MainWindow : Window
                 return;
 
             string page = MainPages.SelectedItem == NetworkPage ? "Network"
-                : MainPages.SelectedItem == LaunchLivePage ? "LaunchAndLive" : "Other";
+                : MainPages.SelectedItem == StatusPage ? "Status" : "Other";
             string snapshot = $"page={page} {_viewModel.DescribeJoinState()} "
                 + $"httpPortInputError={Validation.GetHasError(NetworkHttpPort)} "
                 + $"livePanel={LiveJoinPanel.Visibility} networkCopy=[{DescribeButton(NetworkCopyCmLink)}] "

@@ -42,6 +42,8 @@ public class OnlineEventGeneratorTests
 
     [TestCase(typeof(RaceHostCommandPacket))]
     [TestCase(typeof(RaceHostStatePacket))]
+    [TestCase(typeof(RaceTimingPacket))]
+    [TestCase(typeof(RaceRosterPacket))]
     public void RaceHostEventsMatchTheEmbeddedCompanion(Type packet)
     {
         var definition = OnlineEventGenerator.ParseClientMessage(packet);
@@ -49,11 +51,14 @@ public class OnlineEventGeneratorTests
             "AssettoServer.Server.Lua.race_control.lua")!);
         var layout = script.ReadToEnd().Split($"ac.StructItem.key('{definition.Key}')")[1].Split('}')[0];
         Assert.That(definition.Udp, Is.False);
-        Assert.That(layout.Split("ac.StructItem.").Length - 1, Is.EqualTo(definition.Fields.Count));
+        Assert.That(layout.Split("= ac.StructItem.").Length - 1, Is.EqualTo(definition.Fields.Count));
         foreach (var field in definition.Fields)
         {
-            string kind = field.Type == typeof(uint) ? "uint32" : "byte";
-            Assert.That(layout, Does.Contain($"{field.Name} = ac.StructItem.{kind}()"));
+            var type = field.Type.GetElementType() ?? field.Type;
+            string kind = type == typeof(uint) ? "uint32()" : type == typeof(ushort) ? "uint16()"
+                : type == typeof(string) ? $"string({field.Array})" : "byte()";
+            if (field.Type.IsArray) kind = $"array(ac.StructItem.{kind}, {field.Array})";
+            Assert.That(layout, Does.Contain($"{field.Name} = ac.StructItem.{kind}"));
         }
     }
 

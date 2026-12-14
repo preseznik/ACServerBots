@@ -16,10 +16,10 @@ The application targets .NET 10 WPF and opens in Visual Studio 2026 through `Ass
 2. Choose a track layout. The UI reports its pit capacity and whether a usable `fast_lane.ai` exists.
 3. Build the **Grid**. Every entry can select any installed car and skin. `Auto` means a bot occupies the slot until a human claims it, `Fixed` is bot-only, `None` is a human-only racing slot, and `Spectator` reserves a camera-only connection. New and default entries are `Auto`.
 4. Set sessions, rules, weather, bots, rigid-body fidelity, and network ports. Clear **Enable server-authoritative race bots** to stage every entry as human-only without losing the saved per-slot modes.
-5. Open **Launch & Live**, validate, then use **Start new**. The default **LAN / VPN** mode supports local discovery in Content Manager under **Drive → Online → LAN** and direct connections over a [private VPN](#racing-over-a-vpn-tailscale). To host outside your network, see [Internet races](#internet-races).
+5. Open **Status**, validate, then use **Start new**. The default **LAN / VPN** mode supports local discovery in Content Manager under **Drive → Online → LAN** and direct connections over a [private VPN](#racing-over-a-vpn-tailscale). To host outside your network, see [Internet races](#internet-races).
 6. In **Network → Joining**, use **Copy address** or **Copy CM link**. LAN details are available before launch. Internet invites use the running server's public address. **Join from this PC** uses the local address. Invite links omit passwords.
 
-If the join buttons are missing or Content Manager fails to open, go to **Settings → General → Diagnostics**, enable **Advanced diagnostic log**, and save. Visit **Network** and **Launch & Live** and reproduce the issue. Return to Diagnostics, choose **Open log folder**, and share `race-control-diagnostics.log`. Race Control records the button states, endpoint validation results, and Content Manager launch outcomes locally. The log excludes IP addresses, join links, passwords, and local paths. You can turn logging off after reproducing the issue.
+If the join buttons are missing or Content Manager fails to open, go to **Settings → General → Diagnostics**, enable **Advanced diagnostic log**, and save. Visit **Network** and **Status** and reproduce the issue. Return to Diagnostics, choose **Open log folder**, and share `race-control-diagnostics.log`. Race Control records the button states, endpoint validation results, and Content Manager launch outcomes locally. The log excludes IP addresses, join links, passwords, and local paths. You can turn logging off after reproducing the issue.
 
 **Race Bots -> Player slot selection** controls which eligible `Auto` slot is claimed when several slots use the connecting player's selected car. **First** uses the lowest configured grid entry, **Last** uses the highest, and **Random** chooses independently on every connection. Occupied, fixed-bot, human-only, and otherwise ineligible slots are skipped; explicit GUID reservations and CSP slot requests retain priority. Before race start this controls grid placement. With mid-race bot takeover enabled, it instead selects the active bot to replace at its current track position.
 
@@ -83,7 +83,7 @@ Friends outside your LAN can join without port forwarding through a VPN overlay 
 1. Everyone installs Tailscale and joins the same tailnet (or the host shares their machine with the others). Connect Tailscale on the host before starting the server, because the server listens on that one address.
 2. On the **Network** tab, pick the host's Tailscale address (`100.x.y.z`) as the **Bind address**. VPN addresses are listed after the LAN addresses.
 3. Allow the server through Windows Firewall on **Public** networks. Windows usually puts the Tailscale adapter in the Public profile, so if only Private is allowed, friends' connections are dropped without an error. The first time AssettoServer starts, Windows asks for access: tick **Public networks**. If you already answered, open **Windows Defender Firewall -> Allow an app through Windows Defender Firewall** and tick **Public** for AssettoServer, or allow the game ports on the Public profile: TCP and UDP 9600 and TCP 8081 by default (the TCP, UDP and HTTP ports on the Network tab). Race Control doesn't change firewall rules itself.
-4. Start the server. Friends won't see it under `Drive -> Online -> LAN`, because LAN discovery doesn't cross the VPN. Send them the address or Content Manager link from **Launch & Live** (**Copy address** / **Copy CM link**); they join directly with it.
+4. Start the server. Friends won't see it under `Drive -> Online -> LAN`, because LAN discovery doesn't cross the VPN. Send them the address or Content Manager link from **Status** (**Copy address** / **Copy CM link**); they join directly with it.
 
 If you've restricted your tailnet with Tailscale access controls, allow those ports to the host; the default policy already allows them.
 
@@ -257,22 +257,34 @@ Registrations are stored per event in the `Registrations` folder of Race Control
 
 ## In-game Race Control
 
-1. In **Network → Access**, set an **Admin password** that differs from the player join password. Anyone who knows it has full server administrator access. Use a unique password for this server.
-2. Stage and start a racing server. Join with the admin password or use the existing `/admin <password>` command after joining. Use the private admin password only with your own trusted server.
-3. Open **Race Control** in CSP's online tools once the car is connected and loaded. The server delivers the app automatically. No car, track or client app installation is required.
+Join a live race server started by Race Control, then open **Race Control** (flag icon) in the in-game app list. The server delivers the app automatically. Older CSP builds can use **Chat → online tools → Race Control**. The app stays hidden in FPS matches and accelerated simulations.
 
-The server checks the connected administrator on each command. A Steam admin on a server with Steam authentication enabled can also use the controls. Race Control's LAN presets use password authentication. Event registration, Web GUI access and a claimed Steam ID alone give no in-game privileges.
+### Drivers
 
-- Release a **Skill**, **Skill variance**, **Aggression** or **Aggression variance** slider to apply the change to the running race bots. Aggression of 50% is 0.50 in the launcher. Explicit settings on individual grid rows keep priority. The changes survive session transitions and race restarts. Restarting the server reloads the preset.
-- **Skip practice** and **Skip qualifying** advance one session at a time. **Restart race** starts the current race again. Confirm the action within four seconds. The configured wait for human drivers still applies.
+- **Session** shows the clock or lap target, race start requirements and driver and bot counts.
+- **Timing** ranks practice and qualifying by best lap and races by progress. Switch between gap to the leader and interval to the car ahead. Race gaps are estimates while cars are moving. Green marks personal bests and purple marks the session best. Select a name to follow the car, then **My car** to return.
+- Open **Live Timing** for a separate, movable timing tower. It can stay open when Race Control is closed.
 
-The app is available on live racing servers started by Race Control. It stays hidden in FPS matches and accelerated simulations.
+### Administrators
+
+In **Network → Access**, set an **Admin password** different from the player join password. Join with it or use `/admin <password>` on your own trusted server. Anyone with this password has full server administration rights. Administrators verified through Steam on servers with Steam authentication enabled also have access. Event registration, Web GUI access and a claimed Steam ID alone grant no privileges. The server checks every command and sends management data only to verified administrators.
+
+- **Session** adds skip, restart, extension and announcement controls. Skip advances practice or qualifying by one scheduled session. Extend adds five minutes or one lap to the current session. Point-to-point races stay at one run. The companion shows the updated limit even if AC's own HUD retains the original target. Restart restores the scheduled limit. While waiting for drivers, an admin can bypass the minimum for one start after all connecting drivers have loaded.
+- **Racecraft** changes skill, skill variance, aggression and aggression variance when you release a slider. The four quick presets change skill only. Individual grid settings take priority. Changes persist across sessions until the server stops. **Restore preset** also clears live per-bot overrides.
+- **AI pace advisor** compares your median over the last two or three clean flying laps with the median of eligible bots' recent paces. It prefers the same car model and labels a mixed-grid comparison. It skips first laps, cuts, reported contacts and recoveries. Bots under manual control or with fixed skill are excluded. It suggests at most 10 skill points per adjustment. Only **Apply suggested skill** changes the grid. After a change, affected bots need fresh laps.
+- **Drivers** lets you follow a car, tune one bot, restore its grid settings, stop or resume it, recover a stuck bot at a clear location, or retire it from the race. For human drivers you can send a private warning, return them to the pits, kick them or ban them. A ban persists and applies to the game owner on a shared account. Administrators are protected. Confirm disruptive actions within four seconds.
 
 ## Live Race view
 
 `LIVE RACE` provides a server-authoritative top-down view of every active bot and connected human. Click a car marker or use the car list to select it, then clear **Full track view** to follow it. Adjust the follow-view width with its slider or the mouse wheel. Scrolling inward from the full-track camera enters the selected-car view; scrolling outward past the maximum returns to fit-to-track.
 
 **Live timing** starts at the top right of the map. Drag its heading to move it. The chevron collapses or restores the table. The diagonal arrows expand it to show more rows and the current race lap clock. The compact view shows position, driver, completed laps and last and best lap times. Click a row to select that driver. Empty slots and spectators are excluded.
+
+**Chat** shows public driver messages and server announcements. Type a message and press **Enter** or **Send** to broadcast it as **[Race Control]**. The box accepts up to 200 characters on a single line. Slash commands and private messages stay out of public chat.
+
+**Connections** shows when a player joins or leaves, along with their name and grid slot. Hover over the row to see the car model. Bot changes do not count as player connections.
+
+Both panels use the same drag, collapse and expand controls as Live Timing and start folded on small maps. Each keeps the last 100 entries for the current server run. Restarting a race preserves the logs. Restarting the server clears them. The full **Live server log** remains under **Status**.
 
 Practice and qualifying use best valid laps. During a race, completed laps and progress around the circuit determine live positions. Finishers keep their classified order. A dash means a time is unavailable.
 

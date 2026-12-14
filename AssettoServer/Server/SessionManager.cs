@@ -218,6 +218,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
 
         Log.Information("Lap completed by {ParticipantName}, {NumCuts} cuts, laptime {LapTime}", participantName, lap.Cuts, TimeSpan.FromMilliseconds(lap.LapTime).ToString(@"mm\:ss\.ffff"));
 
+        CurrentSession.Pace?.Record(entryCar.SessionId, entryCar.Client?.RaceTicket ?? 0, lap.LapTime, lap.Cuts == 0);
         if (CurrentSession.Configuration.Type == SessionType.Race || lap.Cuts == 0)
         {
             entryCarResult.LastLap = lap.LapTime;
@@ -923,17 +924,36 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
             result.IsDnf = true;
     }
 
-    internal bool TryHostTransition(SessionState expected, bool restart)
+    internal bool TryHostTransition(SessionState expected, byte action, bool hillclimb)
     {
         lock (_sessionTransitionLock)
         {
-            if (CurrentSession != expected || IsWaitingForRacePlayers)
-                return false;
-            if (restart)
-                return expected.Configuration.Type == SessionType.Race && RestartRaceFromControl();
+            if (CurrentSession != expected) return false;
+            if (action == RaceHostCommandPacket.ForceStart)
+            {
+                if (_pendingRaceTransition is not { } transition || HasLoadingDrivers()) return false;
+                ApplySessionTransition(transition);
+                SendRaceWaitNotice(0, 0);
+                return true;
+            }
+            if (IsWaitingForRacePlayers || CurrentSessionIndex < 0) return false;
+            if (action == RaceHostCommandPacket.Restart) return RestartSession();
+            if (action == RaceHostCommandPacket.Extend)
+            {
+                if (expected.SessionOverFlag || expected.HasSentRaceOverPacket || expected.LeaderHasCompletedLastLap
+                    || expected.EndTimeMilliseconds != 0 || expected.IsStoppedByRaceControl
+                    || expected.Configuration.Extended(hillclimb) is not { } extended) return false;
+                expected.Configuration = extended;
+                // Sending CurrentSessionUpdate here would return every driver to the pits.
+                _entryCarManager.BroadcastChat(extended.Laps > 0
+                    ? $"[Race Control] Race extended to {extended.Laps} laps."
+                    : $"[Race Control] Session extended to {extended.Time} minutes.");
+                return true;
+            }
 
             // NextSession may loop or shut down at the end of a schedule. Never do that on Skip.
-            return expected.Configuration.Type is SessionType.Practice or SessionType.Qualifying
+            return action == RaceHostCommandPacket.Skip
+                   && expected.Configuration.Type is SessionType.Practice or SessionType.Qualifying
                    && CurrentSessionIndex + 1 < _configuration.Sessions.Count && NextSession();
         }
     }

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Runtime;
 
@@ -21,6 +22,7 @@ public sealed class LiveRaceControlClient
     public string ControlDirectory { get; }
     public string CommandsDirectory => Path.Combine(ControlDirectory, "commands");
     public string SnapshotPath => Path.Combine(ControlDirectory, "state.json");
+    public string ActivityPath => Path.Combine(ControlDirectory, "activity.json");
     public string TrackPath => Path.Combine(ControlDirectory, "track.json");
     public string ManualInputPath => Path.Combine(ControlDirectory, "manual-input.json");
     public string ResultsDirectory => Path.Combine(ControlDirectory, "results");
@@ -39,6 +41,15 @@ public sealed class LiveRaceControlClient
         Path.Combine(Path.GetFullPath(instanceRoot), "simulation");
 
     public LiveRaceSnapshot? TryReadSnapshot() => TryRead<LiveRaceSnapshot>(SnapshotPath);
+    public LiveRaceActivity? ReadActivity(LiveRaceSnapshot snapshot, LiveRaceActivity? previous)
+    {
+        if (snapshot.IsSimulation || snapshot.IsFps || snapshot.ActivityId is not { } id) return null;
+        if (previous?.RunId != id) previous = null;
+        if (previous != null && previous.Version >= snapshot.ActivityVersion) return previous;
+        var activity = TryRead<LiveRaceActivity>(ActivityPath);
+        return activity?.RunId == id && activity.Version >= snapshot.ActivityVersion ? activity : previous;
+    }
+
     public LiveTrackMap? TryReadTrack() => TryRead<LiveTrackMap>(TrackPath);
     public LiveTrackFileRevision? TryGetTrackRevision()
     {
@@ -86,6 +97,13 @@ public sealed class LiveRaceControlClient
     public async Task<Guid> SendCommandAsync(LiveRaceCommand command,
         CancellationToken cancellationToken = default)
         => await SendCommandAsync(command.ToString().ToLowerInvariant(), null, null, cancellationToken);
+
+    public Task<Guid> SendChatAsync(Guid runId, string message, CancellationToken cancellationToken = default)
+    {
+        if (runId == Guid.Empty || !LiveRaceActivity.CanSend(message))
+            throw new ArgumentException("Enter a single public chat message for the current race.", nameof(message));
+        return SendCommandAsync("chat", null, null, cancellationToken, runId: runId, message: message.Trim());
+    }
 
     public async Task<Guid> SendSimulationTimeScaleAsync(double timeScale,
         CancellationToken cancellationToken = default)
@@ -146,7 +164,8 @@ public sealed class LiveRaceControlClient
     }
 
     private async Task<Guid> SendCommandAsync(string command, double? timeScale, int? sessionId,
-        CancellationToken cancellationToken, int? weatherType = null, int? timeOfDaySeconds = null)
+        CancellationToken cancellationToken, int? weatherType = null, int? timeOfDaySeconds = null,
+        Guid? runId = null, string? message = null)
     {
         Directory.CreateDirectory(CommandsDirectory);
         var id = Guid.NewGuid();
@@ -162,6 +181,8 @@ public sealed class LiveRaceControlClient
             sessionId,
             weatherType,
             timeOfDaySeconds,
+            runId,
+            message,
         }, _jsonOptions);
         await File.WriteAllTextAsync(temporary, json, new UTF8Encoding(false), cancellationToken);
         File.Move(temporary, destination);
@@ -215,6 +236,8 @@ public sealed record LiveNetworkStatus(string PublicAddress, string Steam, strin
 
 public sealed class LiveRaceSnapshot
 {
+    public Guid? ActivityId { get; set; }
+    public long ActivityVersion { get; set; }
     public LiveNetworkStatus? Network { get; set; }
     public int SchemaVersion { get; set; }
     public long Sequence { get; set; }

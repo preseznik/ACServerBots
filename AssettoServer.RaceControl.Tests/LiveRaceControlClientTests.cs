@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AssettoServer.RaceControl.Core.Runtime;
+using AssettoServer.Shared.Model;
 using NUnit.Framework;
 
 namespace AssettoServer.RaceControl.Tests;
@@ -31,6 +32,52 @@ public sealed class LiveRaceControlClientTests
     {
         if (Directory.Exists(_root))
             Directory.Delete(_root, true);
+    }
+
+    [Test]
+    public async Task ChatCommandIsBoundToOneRunAndUsesTheAtomicCommandQueue()
+    {
+        var client = new LiveRaceControlClient(_root);
+        var runId = Guid.NewGuid();
+        Assert.Throws<ArgumentException>(() => client.SendChatAsync(runId, " /admin hidden"));
+        Assert.Throws<ArgumentException>(() => client.SendChatAsync(runId, "two\nlines"));
+        Assert.Throws<ArgumentException>(() => client.SendChatAsync(Guid.Empty, "No server"));
+        var id = await client.SendChatAsync(runId, "  One lap left  ");
+        string file = Directory.GetFiles(client.CommandsDirectory).Single();
+        Assert.That(file, Does.EndWith(".json"));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(file));
+        var command = document.RootElement;
+        Assert.That(command.GetProperty("id").GetGuid(), Is.EqualTo(id));
+        Assert.That(command.GetProperty("command").GetString(), Is.EqualTo("chat"));
+        Assert.That(command.GetProperty("runId").GetGuid(), Is.EqualTo(runId));
+        Assert.That(command.GetProperty("message").GetString(), Is.EqualTo("One lap left"));
+    }
+
+    [Test]
+    public void ActivityIsCachedBetweenUpdatesAndNeverCrossesServerRuns()
+    {
+        var client = new LiveRaceControlClient(_root);
+        Directory.CreateDirectory(client.ControlDirectory);
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var activity = new LiveRaceActivity(id, 3, [new(now, "Guest", "Hello")],
+            [new(now, "Guest", true, 1, "car"), new(now, "Guest", false, 1, "car")]);
+        var snapshot = new LiveRaceSnapshot { ActivityId = id, ActivityVersion = 3 };
+        File.WriteAllText(client.ActivityPath, JsonSerializer.Serialize(activity, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var first = client.ReadActivity(snapshot, null)!;
+        Assert.That(first.Chat.Single().Message, Is.EqualTo("Hello"));
+        Assert.That(first.Connections.Select(c => c.Connected), Is.EqualTo(new[] { true, false }));
+        Assert.That(client.ReadActivity(snapshot, first), Is.SameAs(first));
+        snapshot.ActivityVersion++;
+        Assert.That(client.ReadActivity(snapshot, first), Is.SameAs(first));
+        snapshot.ActivityId = Guid.NewGuid();
+        Assert.That(client.ReadActivity(snapshot, first), Is.Null);
+        snapshot.ActivityId = id;
+        snapshot.IsSimulation = true;
+        Assert.That(client.ReadActivity(snapshot, first), Is.Null);
+        snapshot.IsSimulation = false;
+        snapshot.IsFps = true;
+        Assert.That(client.ReadActivity(snapshot, first), Is.Null);
     }
 
     [Test]

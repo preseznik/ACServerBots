@@ -117,12 +117,12 @@ public partial class EntryCar
         OnConfigReload(_configuration, new PropertyChangedEventArgs(string.Empty));
     }
 
-    internal void ConfigureRacecraft(RacecraftSettings settings)
+    internal void ConfigureRacecraft(RacecraftSettings settings, (float Skill, float Aggression)? live = null)
     {
         var entry = _configuration.EntryList.Cars[SessionId];
         lock (_aiControlLock)
         {
-            (RaceDifficulty, RaceAggression) = settings.Resolve(SessionId, entry.AiDifficulty, entry.AiAggression);
+            (RaceDifficulty, RaceAggression) = live ?? settings.Resolve(SessionId, entry.AiDifficulty, entry.AiAggression);
             foreach (var state in AiStatesSpan)
                 state?.RefreshRacePace();
         }

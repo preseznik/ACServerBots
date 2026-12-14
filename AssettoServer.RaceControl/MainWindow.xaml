@@ -1316,8 +1316,8 @@
                                     <TextBlock Text="Admin password" Style="{StaticResource FieldLabel}" />
                                     <PasswordBox controls:PasswordBinding.Attach="True"
                                                  controls:PasswordBinding.Password="{Binding Preset.Network.AdminPassword, Mode=TwoWay}"
-                                                 ToolTip="Set a separate admin password and join with it to use the in-game Race Control app. This grants full server admin access." />
-                                    <TextBlock Text="For in-game Race Control, join with this password. Keep it separate from the player password."
+                                                 ToolTip="Join with a separate admin password to manage the session, bots and drivers in Race Control. This grants full server admin access." />
+                                    <TextBlock Text="Everyone can open Race Control for live timing. Join with a separate admin password to manage the race."
                                                Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,5,0,8"/>
                                     <TextBlock Text="Passwords are stored locally with the preset, like Content Manager server presets. Do not reuse an important password."
                                                Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,12,0,0" />
@@ -1358,7 +1358,7 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem x:Name="LaunchLivePage" Header="LAUNCH &amp; LIVE">
+            <TabItem x:Name="StatusPage" Header="STATUS">
                 <Grid Margin="24">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <Grid Grid.Row="0">

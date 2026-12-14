@@ -40,6 +40,8 @@ public sealed class RaceControlBridge : IHostedService
     private readonly FpsWorld? _fpsWorld;
     private readonly WeatherManager _weatherManager;
     private readonly RaceHostControl? _hostControl;
+    private readonly RaceActivityLog? _activity;
+    private long _publishedActivityVersion = -1;
     private readonly Stopwatch _wallClock = new();
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
     private string _controlDirectory = null!;
@@ -60,7 +62,7 @@ public sealed class RaceControlBridge : IHostedService
 
     private sealed record CommandEnvelope(Guid Id, string Command, DateTimeOffset RequestedAt,
         double? TimeScale = null, int? SessionId = null, int? WeatherType = null,
-        int? TimeOfDaySeconds = null);
+        int? TimeOfDaySeconds = null, Guid? RunId = null, string? Message = null);
     private sealed record ManualInputEnvelope(long Sequence, int SessionId, float Steering,
         float Throttle, float Brake, DateTimeOffset RequestedAt);
 
@@ -85,8 +87,12 @@ public sealed class RaceControlBridge : IHostedService
         _physicsWorld = physicsWorld;
         _fpsWorld = fpsWorld;
         _weatherManager = weatherManager;
-        if (!runtimeOptions.IsRaceSimulation && !configuration.Extra.Fps.Enabled && configuration.Extra.EnableClientMessages)
-            _hostControl = new RaceHostControl(configuration.Extra, sessionManager, entryCarManager);
+        if (!runtimeOptions.IsRaceSimulation && !configuration.Extra.Fps.Enabled)
+        {
+            _activity = new RaceActivityLog();
+            if (configuration.Extra.EnableClientMessages)
+                _hostControl = new RaceHostControl(configuration, sessionManager, entryCarManager, physicsWorld?.Hillclimb != null);
+        }
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -98,6 +104,12 @@ public sealed class RaceControlBridge : IHostedService
         _manualInputPath = Path.Combine(_controlDirectory, "manual-input.json");
         _resultsDirectory = Path.Combine(_controlDirectory, "results");
         Directory.CreateDirectory(_commandsDirectory);
+        if (_activity != null)
+        {
+            _entryCarManager.ClientConnected += _activity.Connected;
+            _entryCarManager.ClientDisconnected += _activity.Disconnected;
+            _entryCarManager.PublicChat += _activity.Chat;
+        }
 
         _initialServerTime = _sessionManager.ServerTimeMilliseconds;
         _wallClock.Start();
@@ -111,6 +123,12 @@ public sealed class RaceControlBridge : IHostedService
     public Task StopAsync(CancellationToken cancellationToken)
     {
         _server.Update -= OnServerUpdate;
+        if (_activity != null)
+        {
+            _entryCarManager.ClientConnected -= _activity.Connected;
+            _entryCarManager.ClientDisconnected -= _activity.Disconnected;
+            _entryCarManager.PublicChat -= _activity.Chat;
+        }
         if (_raceResults.Flush(DateTimeOffset.UtcNow) is { } unfinished)
             SaveRaceResults(unfinished);
         WriteSnapshot(serverRunning: false);
@@ -166,6 +184,8 @@ public sealed class RaceControlBridge : IHostedService
                     "start" => _sessionManager.StartRaceFromControl(),
                     "stop" => _sessionManager.StopRaceFromControl(),
                     "restart" => _sessionManager.RestartRaceFromControl(),
+                    "chat" => _activity?.TrySend(command.RunId, command.Message,
+                        message => _entryCarManager.BroadcastChat(message)) == true,
                     "simulation_time_scale" => command.TimeScale.HasValue
                                                && _runtimeOptions.TrySetTargetRealTimeFactor(command.TimeScale.Value),
                     "bot_stop" => TrySetBotMode(command.SessionId, RaceControlBotControlMode.Stopped),
@@ -284,6 +304,7 @@ public sealed class RaceControlBridge : IHostedService
                 "start" or "restart" when _sessionManager.IsWaitingForRacePlayers =>
                     $"Race {command.Command} queued. Waiting for ready players ({_sessionManager.CountReadyRacePlayers()}/{_sessionManager.RequiredRacePlayers}).",
                 "simulation_time_scale" => $"Simulation time acceleration set to {_runtimeOptions.TargetRealTimeFactor:F0}x.",
+                "chat" => "Message broadcast to the server.",
                 "bot_stop" => $"Bot {command.SessionId} stopped.",
                 "bot_go" => $"Bot {command.SessionId} returned to AI control.",
                 "bot_takeover" => $"Manual control enabled for bot {command.SessionId}.",
@@ -297,6 +318,7 @@ public sealed class RaceControlBridge : IHostedService
         return command.Command.ToLowerInvariant() switch
         {
             "stop" => "There is no active race to stop.",
+            "chat" => "Message rejected. Check the current server and message.",
             "simulation_time_scale" => "Time acceleration can only be changed during a simulation and must be 1x to 100x.",
             "bot_stop" or "bot_go" or "bot_takeover" or "bot_release" or "bot_teleport_p1" =>
                 "The selected slot is not an active server-controlled race bot.",
@@ -463,12 +485,19 @@ public sealed class RaceControlBridge : IHostedService
         double wallMilliseconds = Math.Max(1, _wallClock.Elapsed.TotalMilliseconds);
         double realTimeFactor = Math.Max(0, now - _initialServerTime) / wallMilliseconds;
 
+        // Keep chat and connection history out of the high-frequency telemetry and Web GUI.
+        if (_activity?.Capture(_publishedActivityVersion) is { } activity
+            && AtomicWrite(Path.Combine(_controlDirectory, "activity.json"), activity))
+            _publishedActivityVersion = activity.Version;
+
         AtomicWrite(_snapshotPath, new
         {
             schemaVersion = 1,
             sequence = ++_sequence,
             capturedAt = DateTimeOffset.UtcNow,
             serverRunning,
+            activityId = _activity?.RunId,
+            activityVersion = _publishedActivityVersion,
             isSimulation = _runtimeOptions.IsRaceSimulation,
             network = _runtimeOptions.Network.Internet ? new
             {
@@ -705,13 +734,14 @@ public sealed class RaceControlBridge : IHostedService
         }
     }
 
-    private void AtomicWrite(string path, object value)
+    private bool AtomicWrite(string path, object value)
     {
         string temporaryPath = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         try
         {
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(value, _jsonOptions), new UTF8Encoding(false));
             File.Move(temporaryPath, path, true);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -725,6 +755,7 @@ public sealed class RaceControlBridge : IHostedService
             catch (Exception cleanupException) when (cleanupException is IOException or UnauthorizedAccessException)
             {
             }
+            return false;
         }
     }
 }

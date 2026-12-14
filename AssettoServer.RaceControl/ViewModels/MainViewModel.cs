@@ -15,6 +15,7 @@ using AssettoServer.RaceControl.Core.Storage;
 using AssettoServer.RaceControl.Core.Validation;
 using AssettoServer.RaceControl.Core.Web;
 using AssettoServer.RaceControl.Infrastructure;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.ViewModels;
 
@@ -147,6 +148,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ExportFpsClientPackCommand = new AsyncRelayCommand(ExportFpsClientPackAsync,
             () => IsFpsMode && !IsBusy);
         StartRaceCommand = new AsyncRelayCommand(() => SendLiveRaceCommandAsync(LiveRaceCommand.Start), CanControlLiveRace);
+        SendChatCommand = new AsyncRelayCommand(SendChatAsync, CanSendChat);
         StopRaceCommand = new AsyncRelayCommand(() => SendLiveRaceCommandAsync(LiveRaceCommand.Stop), CanControlLiveRace);
         RestartRaceCommand = new AsyncRelayCommand(() => SendLiveRaceCommandAsync(LiveRaceCommand.Restart), CanControlLiveRace);
         ApplyLiveEnvironmentCommand = new AsyncRelayCommand(ApplyLiveEnvironmentAsync,
@@ -611,6 +613,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _liveSnapshot, value))
                 return;
             if (hostingChanged) NotifyHosting();
+            if (hostingChanged) SendChatCommand.RaiseCanExecuteChanged();
             OnPropertyChanged(nameof(LiveSessionSummary));
             OnPropertyChanged(nameof(LiveTimingSummary));
             OnPropertyChanged(nameof(IsSimulationProgressVisible));
@@ -2650,6 +2653,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string? observedInstance = null;
         int observedTrackGeneration = -1;
         var trackCache = new LiveTrackFileCache();
+        LiveRaceActivity? activity = null;
         DateTimeOffset? observedResultsAt = null;
         string? observedRaceResultsPath = null;
         DateTime observedRaceResultsWrite = default;
@@ -2668,10 +2672,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         observedInstance = instance.RootPath;
                         observedTrackGeneration = trackGeneration;
                         trackCache.Invalidate();
+                        activity = null;
                         observedResultsAt = null;
                         RunOnUi(() =>
                         {
                             LiveSnapshot = null;
+                            LiveActivity = null;
                             LiveTrack = null;
                             LiveCars.Clear();
                             SelectedLiveCar = null;
@@ -2683,6 +2689,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
                     var client = new LiveRaceControlClient(instance.RootPath);
                     var snapshot = client.TryReadSnapshot();
+                    if (snapshot != null) activity = client.ReadActivity(snapshot, activity);
+                    var currentActivity = activity;
                     LiveTrackMap? track = trackCache.TryReadChanged(client);
                     SimulationRaceSummary? results = null;
                     if (snapshot is { IsSimulation: true, ServerRunning: false })
@@ -2726,6 +2734,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         RunOnUi(() =>
                         {
                             ApplyLiveUpdate(snapshot, track);
+                            if (snapshot != null) LiveActivity = currentActivity;
                             if (track != null)
                                 AppendLog($"[Live] Loaded {track.Track}/{track.Layout} track map with {track.Points.Count} points.");
                             if (results != null)
@@ -2754,6 +2763,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         int selectedSessionId = SelectedLiveCar?.SessionId ?? -1;
         LiveSnapshot = snapshot;
+        if (_lastChatCommand.HasValue && snapshot.LastCommand?.Id == _lastChatCommand)
+        {
+            if (snapshot.LastCommand.Status != "accepted") ChatError = snapshot.LastCommand.Message;
+            _lastChatCommand = null;
+        }
         bool environmentCommandCompleted = _pendingEnvironmentCommandId.HasValue
                                            && snapshot.LastCommand?.Id == _pendingEnvironmentCommandId.Value;
         if (environmentCommandCompleted)
@@ -3080,6 +3094,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PrepareFpsArenaCommand.RaiseCanExecuteChanged();
         ExportFpsClientPackCommand.RaiseCanExecuteChanged();
         StartRaceCommand.RaiseCanExecuteChanged();
+        SendChatCommand.RaiseCanExecuteChanged();
         StopRaceCommand.RaiseCanExecuteChanged();
         RestartRaceCommand.RaiseCanExecuteChanged();
         ApplyLiveEnvironmentCommand.RaiseCanExecuteChanged();

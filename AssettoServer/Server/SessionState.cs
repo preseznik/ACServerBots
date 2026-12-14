@@ -1,13 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using AssettoServer.Server.Configuration.Kunos;
+using AssettoServer.Server.Runtime;
 using AssettoServer.Shared.Model;
 
 namespace AssettoServer.Server;
 
 public class SessionState
 {
-    public SessionConfiguration Configuration { get; }
+    public SessionConfiguration Configuration { get; internal set; }
+    internal RacePaceAdvisor? Pace { get; set; }
     public long EndTimeMilliseconds { get; set; }
     public long StartTimeMilliseconds { get; set; }
     public int TimeLeftMilliseconds => Configuration.Infinite ? Configuration.Time * 60_000 : (int)Math.Max(0, StartTimeMilliseconds + Configuration.Time * 60_000 - _timeSource.ServerTimeMilliseconds);

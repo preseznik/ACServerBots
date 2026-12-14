@@ -182,8 +182,16 @@ public class EntryCarManager
         }
     }
 
-    public void BroadcastChat(string message, byte senderId = 255) =>
+    internal event Action<string?, string>? PublicChat;
+
+    internal void RecordPublicChat(string? sender, string message) => PublicChat?.Invoke(sender, message);
+
+    public void BroadcastChat(string message, byte senderId = 255)
+    {
         BroadcastPacket(new ChatMessage { SessionId = senderId, Message = message });
+        string? name = senderId < EntryCars.Length ? EntryCars[senderId].Client?.Name : null;
+        RecordPublicChat(senderId == 255 ? null : name ?? $"Driver {senderId}", message);
+    }
         
     public void BroadcastPacketUdp<TPacket>(in TPacket packet, ACTcpClient? sender = null, float? range = null, bool skipSender = true) where TPacket : IOutgoingNetworkPacket
     {

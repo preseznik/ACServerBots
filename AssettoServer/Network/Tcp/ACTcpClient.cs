@@ -44,8 +44,12 @@ public class ACTcpClient : IClient
     public bool IsAdministrator { get; internal set; }
     private bool _adminPasswordVerified;
     internal RaceHostCommandPacket? PendingRaceCommand;
-    internal bool CanControlRace => IsConnected && HasSentFirstUpdate && ChecksumStatus == ChecksumStatus.Succeeded
-        && EntryCar.Client == this && IsAdministrator
+    // Not a credential. A new connection in a reused slot must invalidate pending driver actions.
+    private static uint _nextRaceTicket;
+    internal readonly uint RaceTicket = Interlocked.Increment(ref _nextRaceTicket);
+    internal bool CanViewRace => IsConnected && !IsDisconnectRequested && HasSentFirstUpdate
+        && ChecksumStatus == ChecksumStatus.Succeeded && EntryCar.Client == this;
+    internal bool CanControlRace => CanViewRace && IsAdministrator
         && (_adminPasswordVerified || _configuration.Extra.UseSteamAuth);
     public ulong Guid { get; internal set; }
     public string HashedGuid { get; private set; } = "";
@@ -632,6 +636,8 @@ public class ACTcpClient : IClient
                     continue;
             }
 
+            _sessionManager.CurrentSession.Pace?.Invalidate(SessionId);
+            if (targetCar != null) _sessionManager.CurrentSession.Pace?.Invalidate(targetCar.SessionId);
             Collision?.Invoke(this, new CollisionEventArgs(targetCar, evt.Speed, evt.Position, evt.RelPosition));
         }
     }
@@ -709,7 +715,9 @@ public class ACTcpClient : IClient
 
         if (string.IsNullOrWhiteSpace(chatMessage.Message)) return;
 
-        Logger.Information("CHAT: {ClientName} ({SessionId}): {ChatMessage}", Name, SessionId, chatMessage.Message);
+        // Slash commands can contain credentials and private messages.
+        if (!chatMessage.Message.TrimStart().StartsWith('/'))
+            Logger.Information("CHAT: {ClientName} ({SessionId}): {ChatMessage}", Name, SessionId, chatMessage.Message);
 
         var args = new ChatMessageEventArgs
         {
