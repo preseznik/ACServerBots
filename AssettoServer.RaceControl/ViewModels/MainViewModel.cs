@@ -1127,7 +1127,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ServerState: ServerStateText,
         Status: StatusText,
         IsBusy: IsBusy,
-        CanLaunchServer: !InternetSelected && LaunchCommand.CanExecute(null),
+        CanLaunchServer: !InternetSelected && !Preset.Network.ReviewDownloads && LaunchCommand.CanExecute(null),
         CanStopServer: StopCommand.CanExecute(null),
         CanRestartServer: ActiveHosting?.Internet != true && RestartCommand.CanExecute(null),
         CanStartSession: StartRaceCommand.CanExecute(null),
@@ -1158,6 +1158,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (action)
         {
             case RaceControlWebAction.LaunchServer:
+                if (Preset.Network.ReviewDownloads)
+                    return RaceControlWebActionResult.Rejected("Review mod downloads in the desktop launcher.");
                 if (InternetSelected)
                     return RaceControlWebActionResult.Rejected("Confirm internet hosting in the desktop launcher.");
                 if (!LaunchCommand.CanExecute(null))
@@ -2275,6 +2277,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             InvalidateLiveTrackCache();
             SelectedPageIndex = 5;
         }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Staging cancelled.";
+        }
         catch (Exception exception)
         {
             HandleException("Staging failed", exception);
@@ -2314,6 +2320,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 : $"Server is running on {confirmed.Address}:{confirmed.HttpPort}.";
             LiveControlStatus = "Waiting for authoritative server telemetry…";
             SelectedPageIndex = 6;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Server launch cancelled.";
         }
         catch (Exception exception)
         {
@@ -2361,7 +2371,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AppendLog($"[{update.Stage}] {update.Message}");
         });
         var stager = new ServerInstanceStager(_paths, _validator, _renderer);
-        var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement);
+        var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement,
+            reviewDownloads: items => DownloadReviewWindow.Review(items, ServerHosting.From(staging.Network)));
         CaptureLiveSlotRows(instance);
         RefreshRecentInstances();
         SelectedRecentInstance = RecentInstances.FirstOrDefault(summary =>

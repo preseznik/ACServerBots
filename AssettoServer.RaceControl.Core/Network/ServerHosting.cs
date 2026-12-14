@@ -13,7 +13,7 @@ public sealed record ServerHosting(HostingMode Mode, string Address, int TcpPort
 {
     public static ServerHosting From(NetworkOptions options) => new(options.Hosting, options.BindAddress,
         options.TcpPort, options.UdpPort, options.HttpPort, options.IsInternet && options.EnableUpnp,
-        !string.IsNullOrEmpty(options.JoinPassword));
+        !string.IsNullOrWhiteSpace(options.JoinPassword));
 
     public bool Internet => Mode is HostingMode.Public or HostingMode.Unlisted;
     public string Label => Mode switch

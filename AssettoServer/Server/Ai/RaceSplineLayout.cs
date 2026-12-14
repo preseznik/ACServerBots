@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using AssettoServer.Server.Ai.Splines;
 using AssettoServer.Server.Configuration;
+using AssettoServer.Utils;
 
 namespace AssettoServer.Server.Ai;
 
@@ -20,6 +21,7 @@ public sealed class RaceSplineLayout
     public bool IsPointToPoint { get; }
     private readonly IReadOnlyDictionary<int, float> _pointDistances;
     private readonly Dictionary<int, float> _startFinishBrakingRadii = new();
+    private readonly Dictionary<int, float> _crestSpeedSquared = new();
 
     private RaceSplineLayout(ReadOnlySpan<SplinePoint> points, List<int> route, float lengthMeters,
         Dictionary<int, float> pointDistances, bool pointToPoint)
@@ -72,6 +74,9 @@ public sealed class RaceSplineLayout
     internal float GetFullPaceBrakingRadius(int pointId, float authoredRadius) =>
         _startFinishBrakingRadii.GetValueOrDefault(pointId, authoredRadius);
 
+    internal float CrestSpeedSquared(int pointId) =>
+        _crestSpeedSquared.GetValueOrDefault(pointId, float.PositiveInfinity);
+
     private void CorrectStartFinishBrakingRadii(ReadOnlySpan<SplinePoint> points)
     {
         const float startFinishWindowMeters = 35;
@@ -82,8 +87,18 @@ public sealed class RaceSplineLayout
             int pointId = Route[i];
             ref readonly var point = ref points[pointId];
             float distance = _pointDistances[pointId];
-            if (Math.Min(distance, LengthMeters - distance) > startFinishWindowMeters
-                || point.Radius is not (> 0 and < maximumSuspectRadiusMeters)
+            if (Math.Min(distance, LengthMeters - distance) > startFinishWindowMeters)
+                continue;
+
+            // A bridge can be straight in plan view but crest sharply at the grid.
+            // Estimate vertical curvature over 6 m on each side and cap v² at gR.
+            const float span = 6;
+            float rise = point.Position.Y - SampleRoutePosition(points, i, -span).Y;
+            float fall = point.Position.Y - SampleRoutePosition(points, i, span).Y;
+            if (rise > 0.5f && rise + fall > 0.5f)
+                _crestSpeedSquared.Add(pointId, PhysicsUtils.Gravity * span * span / (rise + fall));
+
+            if (point.Radius is not (> 0 and < maximumSuspectRadiusMeters)
                 || RaceBotMath.IsTightBankedBend(point.Radius, point.Camber))
                 continue;
 

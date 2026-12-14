@@ -799,6 +799,8 @@ public class AiState : IDisposable
         float offset = Math.Max(Math.Abs(PhysicalLateralOffsetMeters), Math.Abs(_targetLateralOffsetMeters));
         float gripSpeedSquared = PhysicsUtils.CalculateMaxCorneringSpeedSquared(
             RaceBotMath.OffsetRadius(radius, offset), EntryCar.AiCorneringSpeedFactor);
+        if (_raceLayout != null)
+            gripSpeedSquared = Math.Min(gripSpeedSquared, _raceLayout.CrestSpeedSquared(pointId));
         _brakingPath.Add((gripSpeedSquared, point.Length));
     }
 

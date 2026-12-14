@@ -21,7 +21,8 @@ public sealed record StagedInstance(
     FpsVisualTheme FpsVisualTheme,
     ServerJoinInfo? Join = null,
     IReadOnlyList<int>? SourceSlotIndexes = null,
-    ServerHosting? Hosting = null);
+    ServerHosting? Hosting = null,
+    string? DownloadSummary = null);
 
 public sealed class ServerInstanceStager
 {
@@ -43,7 +44,8 @@ public sealed class ServerInstanceStager
         AcContentCatalog catalog,
         IProgress<StagingProgress>? progress = null,
         CancellationToken cancellationToken = default,
-        RaceStartRequirement? startRequirement = null)
+        RaceStartRequirement? startRequirement = null,
+        Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads = null)
     {
         var validation = _validator.Validate(preset, catalog, startRequirement);
         if (!validation.IsValid)
@@ -160,6 +162,18 @@ public sealed class ServerInstanceStager
             }
         }
 
+        // The physical grid limit can remove cars. Only offer the final roster.
+        string? downloadSummary = null;
+        if (preset.Mode == EventMode.Racing && preset.Network.ReviewDownloads && reviewDownloads != null)
+        {
+            progress?.Report(new("Downloads", "Checking event files and sizes…", 0.93));
+            var items = await Task.Run(() => EventDownload.Inspect(preset.AssettoCorsaRoot, rendered, cancellationToken),
+                cancellationToken);
+            if (reviewDownloads(items) is { } selection)
+                downloadSummary = await Task.Run(() => EventDownload.PackageAsync(root, presetRoot,
+                    items, selection, progress, cancellationToken), cancellationToken);
+        }
+
         var shutdownPath = Path.Combine(root, "shutdown.signal");
         var botSlots = preset.Mode == EventMode.Fps
             ? rendered.EffectiveGrid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed)
@@ -202,7 +216,7 @@ public sealed class ServerInstanceStager
             cacheHit,
             preset.Fps.Theme,
             ServerJoinInfo.Create(preset.Network.BindAddress, preset.Network.HttpPort),
-            rendered.SourceSlotIndexes, ServerHosting.From(preset.Network));
+            rendered.SourceSlotIndexes, ServerHosting.From(preset.Network), downloadSummary);
     }
 
     private static async Task WriteRenderedConfigurationAsync(string presetRoot,
@@ -232,6 +246,11 @@ public sealed class ServerInstanceStager
             cancellationToken.ThrowIfCancellationRequested();
             var sourcePath = files[index];
             var relative = Path.GetRelativePath(source, sourcePath);
+            // A custom payload may include a previous server's download configuration.
+            if (relative.StartsWith(Path.Combine("presets", PresetName, "cm_content") + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase)
+                || relative.Equals(Path.Combine("presets", PresetName, "cm_wrapper_params.json"), StringComparison.OrdinalIgnoreCase))
+                continue;
             var destinationPath = Path.Combine(destination, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
             await using var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);

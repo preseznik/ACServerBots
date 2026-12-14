@@ -42,11 +42,17 @@ public class BandwidthLimitedStream : Stream
             _startTime = DateTime.UtcNow;
         }
 
-        int toRead = Math.Min(count, (int)(_bytesPerSecond - _bytesSent));
+        int toRead = (int)Math.Min(count, _bytesPerSecond - _bytesSent);
         int read = await _baseStream.ReadAsync(buffer, offset, toRead, cancellationToken);
 
         _bytesSent += read;
         return read;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _baseStream.Dispose();
+        base.Dispose(disposing);
     }
 
     public override void Flush()

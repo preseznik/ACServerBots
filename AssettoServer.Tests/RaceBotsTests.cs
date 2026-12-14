@@ -195,6 +195,19 @@ public class RaceBotsTests
     }
 
     [Test]
+    public void SharpGridCrestLimitsSpeedEvenWhenTheRoadIsStraight()
+    {
+        var points = CreateClosedSpline(100, 2);
+        for (int i = -10; i <= 10; i++)
+            points[(i + 100) % 100].Position = new Vector3(0, Math.Min(0, i * 0.2f), i * 2);
+        var layout = RaceSplineLayout.Create(points, 0);
+
+        Assert.That(layout.CrestSpeedSquared(0), Is.EqualTo(60 * 9.80665f).Within(0.01f));
+        Assert.That(layout.CrestSpeedSquared(96), Is.EqualTo(float.PositiveInfinity));
+        Assert.That(layout.CrestSpeedSquared(4), Is.EqualTo(float.PositiveInfinity));
+    }
+
+    [Test]
     public void FullPaceBrakingCorrectsFalseStartFinishBendsButKeepsRealCorners()
     {
         var points = CreateClosedSpline(100, 2);
@@ -833,6 +846,82 @@ public class RaceBotsTests
         var markers = new SortedDictionary<int, Matrix4x4> { [0] = Matrix4x4.CreateTranslation(0, 1, 0) };
         Assert.That(RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, road, out var limit), Is.Empty);
         Assert.That(limit, Does.Contain("AC_START_0").And.Contain("selected road"));
+    }
+
+    [Test]
+    public void BuriedBridgeStartsUseOnlyTheVerifiedDeckAtTheOriginalCoordinates()
+    {
+        var deck = CreateHorizontalTriangle(new(0, 4.68f, 0), 30);
+        var lower = CreateHorizontalTriangle(new(0, -1.76f, 0), 3);
+        var surface = new RaceRouteSurfaceResult([deck], [deck, lower], 2, 1, true,
+            [new(new(0, 4.68f, -6), 4, 4, Vector3.UnitY), new(new(0, 4.68f, 0), 4, 4, Vector3.UnitY)]);
+        var markers = new SortedDictionary<int, Matrix4x4>
+        {
+            [0] = Matrix4x4.CreateTranslation(0, 0.5f, 0), // Lower road under the bridge.
+            [1] = Matrix4x4.CreateTranslation(2, 0.4f, -6) // No road below.
+        };
+        var grid = RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, [deck, lower], out var limit);
+        Assert.That(limit, Is.Null);
+        Assert.That(grid, Has.Count.EqualTo(2));
+        for (int i = 0; i < grid.Count; i++)
+        {
+            Assert.That(grid[i].Pose.Position, Is.EqualTo(markers[i].Translation with { Y = 4.68f }));
+            Assert.That(grid[i].Pose.Orientation, Is.EqualTo(Quaternion.Identity));
+            Assert.That(grid[i].Corrected && !grid[i].LayoutFallback && grid[i].Snap == 0, Is.True);
+        }
+    }
+
+    [Test]
+    public void LiftedBridgeStartFollowsDeckSlopeWithoutChangingHeading()
+    {
+        var deck = new Kn5Triangle(new(-5, 3, -10), new(0, 5, 10), new(5, 3, -10));
+        var normal = Vector3.Normalize(new Vector3(0, 1, -0.1f));
+        var surface = new RaceRouteSurfaceResult([deck], [deck], 1, 1, true,
+            [new(new(0, 4, 0), 4, 4, normal), new(new(0, 4.5f, 5), 4, 4, normal)]);
+        var markers = new SortedDictionary<int, Matrix4x4> { [0] = Matrix4x4.Identity };
+        var start = RacePhysicsAssetBuilder.GroundCircuitGrid(markers, surface, [deck], out _).Single();
+
+        Assert.That(Vector3.Dot(Vector3.Transform(Vector3.UnitY, start.Pose.Orientation), normal),
+            Is.EqualTo(1).Within(1e-5f));
+        Assert.That(Vector3.Transform(Vector3.UnitZ, start.Pose.Orientation).X, Is.Zero.Within(1e-5f));
+    }
+
+    [Test]
+    public void BridgeLiftRejectsAmbiguousUnsupportedAndMisalignedStarts()
+    {
+        var deck = CreateHorizontalTriangle(new(0, 4, 0), 8);
+        var lower = CreateHorizontalTriangle(new(0, -2, 0), 8);
+        var surface = new RaceRouteSurfaceResult([deck], [deck], 1, 1, true,
+            [new(new(0, 4, 0), 4, 4, Vector3.UnitY), new(new(0, 4, 5), 4, 4, Vector3.UnitY)]);
+        void Reject(RaceRouteSurfaceResult candidate, float height = 0, float yaw = 0)
+        {
+            var markers = new SortedDictionary<int, Matrix4x4>
+            {
+                [0] = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateTranslation(0, height, 0)
+            };
+            Assert.That(RacePhysicsAssetBuilder.GroundCircuitGrid(markers, candidate,
+                candidate.GridGroundingTriangles, out _), Is.Empty);
+        }
+
+        Reject(surface with { UsesSplineRibbon = false });
+        Reject(surface with { Triangles = [deck, lower] });
+        Reject(surface with { GridGroundingTriangles = [lower] });
+        Reject(surface with { GridGroundingTriangles = [deck, CreateHorizontalTriangle(Vector3.Zero, 8)] });
+        Reject(surface, height: -1.1f);
+        Reject(surface, yaw: MathF.PI / 4);
+    }
+
+    [Test]
+    public void LaunchFollowsRisingRampPastLowerRoadButStillRejectsMissingSupport()
+    {
+        var grid = new RaceGridPose(Vector3.Zero, Quaternion.Identity);
+        // The lower surface is closer to the previous height at 10 m, then ends.
+        var lower = CreateHorizontalTriangle(new(0, 0.45f, 10), 3);
+        Kn5Triangle ramp = new(new(-10, -1, -10), new(0, 4, 40), new(10, -1, -10));
+        Assert.That(RacePhysicsAssetBuilder.HasGridLaunchSupport(grid, [ramp, lower]), Is.True);
+        Kn5Triangle shortRamp = new(new(-10, -1, -10), new(0, 1.4f, 14), new(10, -1, -10));
+        var high = CreateHorizontalTriangle(new(0, 3, 20), 8);
+        Assert.That(RacePhysicsAssetBuilder.HasGridLaunchSupport(grid, [shortRamp, lower, high]), Is.False);
     }
 
     [Test]

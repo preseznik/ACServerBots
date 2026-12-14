@@ -29,7 +29,7 @@ public sealed class RaceControlPreset
     {
         var copy = (RaceControlPreset)MemberwiseClone();
         copy.Network = forceLan || Mode != EventMode.Racing
-            ? Network with { Hosting = HostingMode.Lan, EnableUpnp = false }
+            ? Network with { Hosting = HostingMode.Lan, EnableUpnp = false, ReviewDownloads = false }
             : Network with { };
         return copy;
     }
@@ -351,5 +351,7 @@ public sealed record NetworkOptions
     // Older files only had a disabled LanOnly checkbox. Never infer consent from its value.
     public HostingMode Hosting { get; set; } = HostingMode.Lan;
     public bool EnableUpnp { get; set; }
+    // The preference can be saved. Actual file approvals belong to one staged event.
+    public bool ReviewDownloads { get; set; }
     [JsonIgnore] public bool IsInternet => Hosting is HostingMode.Unlisted or HostingMode.Public;
 }

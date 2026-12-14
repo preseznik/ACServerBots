@@ -1,0 +1,62 @@
+<Window x:Class="AssettoServer.RaceControl.DownloadReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Event downloads — Race Control" Width="760" Height="656" MinWidth="660" MinHeight="570"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource WindowBrush}"
+        Foreground="{DynamicResource TextBrush}">
+    <Grid Margin="24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,14">
+            <TextBlock Text="Content Manager downloads" FontSize="23" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Access" TextWrapping="Wrap" Margin="0,8,0,4"/>
+            <TextBlock Text="Pick what to offer for this event. Track ZIPs include all layouts. Cars include installed skins. Mods can include scripts. Review your files first."
+                       Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0" Padding="0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="Options">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,6">
+                                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding Available}"
+                                          Click="UpdateSummary" ToolTip="{Binding Item.Id}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Margin="12,0,0,0"
+                                                   FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}"
+                                                       FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </CheckBox>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+        <StackPanel Grid.Row="2" Margin="0,14,0,0">
+            <DockPanel>
+                <ComboBox x:Name="Limit" DockPanel.Dock="Right" MinWidth="132" DisplayMemberPath="Label"
+                          SelectionChanged="UpdateSummary" ToolTip="Each simultaneous transfer can use this much upload."/>
+                <TextBlock Text="Upload limit per download" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            </DockPanel>
+            <TextBlock x:Name="Estimate" TextWrapping="Wrap" Margin="0,10,0,4" FontWeight="SemiBold"/>
+            <TextBlock Text="Estimates use uncompressed sizes. Packaging uses disk space and delays startup. Simultaneous downloads add up and can cause race lag or data charges."
+                       Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap"/>
+            <CheckBox x:Name="Permission" Click="UpdateSummary" Margin="0,14,0,16"
+                      Content="I have permission to redistribute all selected files."/>
+            <DockPanel>
+                <Button x:Name="Share" DockPanel.Dock="Right" Content="Share selected" Style="{StaticResource PrimaryButton}"
+                        IsEnabled="False" Click="Share_Click" Margin="8,0,0,0"/>
+                <Button DockPanel.Dock="Right" Content="Continue without downloads" Click="Skip_Click"/>
+                <Button Content="Cancel" IsCancel="True" HorizontalAlignment="Left"/>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -206,6 +206,7 @@ internal static partial class RacePhysicsAssetBuilder
     private const float MaximumRouteGridDropMeters = 5f;
     private const float MaximumVerifiedGridDropMeters = 6f;
     private const float MaximumBuriedGridDepthMeters = 0.30f;
+    private const float MaximumBridgeGridLiftMeters = 5f;
     private const float MaximumRouteGridSnapMeters = 6f;
     private const float MaximumLayoutGridSnapMeters = 3f;
     private const float MinimumGridSeparationMeters = 2f;
@@ -617,14 +618,21 @@ internal static partial class RacePhysicsAssetBuilder
             try
             {
                 var start = RaceGridPose.FromMatrix(matrix);
-                var pose = GroundGridPose(start, surface.GridGroundingTriangles, layout,
+                var candidate = FindGridPose(start, surface.GridGroundingTriangles, layout,
                     out bool fallback, out float snap, surface.ProjectedRoute);
-                // A launch apron can have real asphalt on a different level from the
-                // route the bot will select. Validate before importing that geometry.
-                if (surface.UsesSplineRibbon && !MatchesLaunchDeck(pose, surface.ProjectedRoute))
+                RaceGridPose pose;
+                if (!surface.UsesSplineRibbon)
+                    pose = candidate ?? throw MissingGridSurface(start);
+                else if (candidate is null || !TryMatchLaunchDeck(start, candidate.Value, surface.ProjectedRoute, out pose))
                 {
-                    limit = $"AC_START_{index} does not match the height or direction of the selected road.";
-                    break;
+                    if (!TryRaiseToBridge(start, surface, layout, out pose))
+                    {
+                        if (candidate is null) throw MissingGridSurface(start);
+                        limit = $"AC_START_{index} does not match the height or direction of the selected road.";
+                        break;
+                    }
+                    fallback = false;
+                    snap = 0;
                 }
                 // Two distinct markers can collapse onto the same road edge during grounding.
                 int conflict = grid.FindIndex(other => Vector3.DistanceSquared(other.Pose.Position, pose.Position)
@@ -690,6 +698,15 @@ internal static partial class RacePhysicsAssetBuilder
         IReadOnlyList<Kn5Triangle> routeTriangles,
         IReadOnlyList<Kn5Triangle> layoutTriangles, out bool usedLayoutFallback,
         out float snapDistance, IReadOnlyList<RaceRoutePoint>? projectedRoute = null)
+        => FindGridPose(pose, routeTriangles, layoutTriangles, out usedLayoutFallback, out snapDistance,
+            projectedRoute) ?? throw MissingGridSurface(pose);
+
+    private static InvalidDataException MissingGridSurface(RaceGridPose pose) =>
+        new($"AC grid position {pose.Position} has no physical track surface below it in the selected route or layout");
+
+    private static RaceGridPose? FindGridPose(RaceGridPose pose, IReadOnlyList<Kn5Triangle> routeTriangles,
+        IReadOnlyList<Kn5Triangle> layoutTriangles, out bool usedLayoutFallback,
+        out float snapDistance, IReadOnlyList<RaceRoutePoint>? projectedRoute)
     {
         if (TryGroundGridPose(pose, routeTriangles, MaximumRouteGridDropMeters, out var grounded))
         {
@@ -739,19 +756,56 @@ internal static partial class RacePhysicsAssetBuilder
             return grounded;
         }
 
+        usedLayoutFallback = false;
         snapDistance = 0;
-        throw new InvalidDataException($"AC grid position {pose.Position} has no physical track "
-                                       + "surface below it in the selected route or layout");
+        return null;
     }
 
-    private static bool MatchesLaunchDeck(RaceGridPose pose, IReadOnlyList<RaceRoutePoint> route)
+    // A start marker can sit between a ramp and the road below (Battersea Bridge).
+    // Only lift in place when exactly one racing surface crosses this X/Z and a
+    // physical road independently confirms its height. Reject markers already on asphalt.
+    private static bool TryRaiseToBridge(RaceGridPose start, RaceRouteSurfaceResult surface,
+        IReadOnlyList<Kn5Triangle> layout, out RaceGridPose raised)
     {
+        raised = start;
+        var p = start.Position;
+        float? deck = null;
+        foreach (var triangle in surface.Triangles)
+        {
+            if (!TryGetSurfaceHeight(triangle, p.X, p.Z, out float y)) continue;
+            if (deck.HasValue && Math.Abs(deck.Value - y) > 0.1f) return false;
+            deck ??= y;
+        }
+        if (deck is null
+            || !TryFindSurfaceHeight(p, deck.Value, surface.GridGroundingTriangles, 0.1f, out float roadY)
+            || roadY - p.Y <= MaximumBuriedGridDepthMeters || roadY - p.Y > MaximumBridgeGridLiftMeters
+            || TryFindSurfaceHeight(p, p.Y, layout, MaximumBuriedGridDepthMeters, out _))
+            return false;
+
+        var pose = start with { Position = p with { Y = roadY } };
+        return TryMatchLaunchDeck(start, pose, surface.ProjectedRoute, out raised, MathF.Cos(MathF.PI / 9));
+    }
+
+    private static bool TryMatchLaunchDeck(RaceGridPose start, RaceGridPose pose, IReadOnlyList<RaceRoutePoint> route,
+        out RaceGridPose aligned, float minimumAlignment = 0.5f)
+    {
+        aligned = pose;
         int index = Enumerable.Range(0, route.Count).MinBy(i => Vector3.DistanceSquared(pose.Position, route[i].Position));
         var point = route[index];
         float error = Math.Abs(Vector3.Dot(pose.Position - point.Position, point.SurfaceNormal));
         var forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation) with { Y = 0 };
-        return error <= GridLaunchSupportVerticalMarginMeters * point.SurfaceNormal.Y
-               && Vector3.Dot(forward, GridRoadDirection(route, index)) > 0.5f;
+        if (!(error <= GridLaunchSupportVerticalMarginMeters * point.SurfaceNormal.Y
+              && Vector3.Dot(forward, GridRoadDirection(route, index)) > minimumAlignment))
+            return false;
+        // A buried marker can also carry the pitch of the road below. Keep its
+        // horizontal heading but rest the car on the ramp before releasing it.
+        if (pose.Position.Y > start.Position.Y + 0.1f && point.SurfaceNormal.Y >= 0.5f
+            && Vector3.Transform(Vector3.UnitY, pose.Orientation).Y >= 0.5f)
+        {
+            forward.Y = -Vector3.Dot(forward, point.SurfaceNormal) / point.SurfaceNormal.Y;
+            aligned = pose with { Orientation = RacePhysicsMath.FromForwardUp(forward, point.SurfaceNormal) };
+        }
+        return true;
     }
 
     private static Vector3 GridRoadDirection(IReadOnlyList<RaceRoutePoint> route, int index)
@@ -954,12 +1008,19 @@ internal static partial class RacePhysicsAssetBuilder
         foreach (float lateral in lateralSamples)
         {
             float referenceY = pose.Position.Y;
+            float previousDistance = 0, grade = 0;
             foreach (float longitudinal in longitudinalSamples)
             {
                 var sample = pose.Position + forward * longitudinal + right * lateral;
+                float step = longitudinal - previousDistance;
+                // Where a ramp splits from another road, follow the grade of the
+                // previous samples. Keep the height limit relative to the last hit.
                 if (!TryFindSurfaceHeight(sample, referenceY, finalTriangles,
-                        maximumHeightDifferenceMeters: 1.5f, out referenceY))
+                        maximumHeightDifferenceMeters: 1.5f, out float nextY, grade * step))
                     return false;
+                grade = (nextY - referenceY) / step;
+                previousDistance = longitudinal;
+                referenceY = nextY;
             }
         }
         return true;
@@ -967,7 +1028,7 @@ internal static partial class RacePhysicsAssetBuilder
 
     private static bool TryFindSurfaceHeight(Vector3 point, float referenceY,
         IReadOnlyList<Kn5Triangle> triangles, float maximumHeightDifferenceMeters,
-        out float surfaceY)
+        out float surfaceY, float expectedRise = 0)
     {
         surfaceY = 0;
         float bestDifference = float.PositiveInfinity;
@@ -975,8 +1036,9 @@ internal static partial class RacePhysicsAssetBuilder
         {
             if (!TryGetSurfaceHeight(triangle, point.X, point.Z, out float candidateY))
                 continue;
-            float difference = Math.Abs(candidateY - referenceY);
-            if (difference > maximumHeightDifferenceMeters || difference >= bestDifference)
+            float rise = candidateY - referenceY;
+            float difference = Math.Abs(rise - expectedRise);
+            if (Math.Abs(rise) > maximumHeightDifferenceMeters || difference >= bestDifference)
                 continue;
             bestDifference = difference;
             surfaceY = candidateY;

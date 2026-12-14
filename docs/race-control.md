@@ -56,6 +56,20 @@ While the server runs, the Grid's **Driver / bot name** column shows the name of
 
 Race Control writes driver reservations to the entry list's `GUID` field. In **LAN / VPN** mode, Steam IDs reserve a car without verifying the driver's identity. Both internet modes require Steam ticket validation. Content Manager presets keep their driver reservations on import.
 
+## Missing cars and tracks in Content Manager
+
+Turn on **Network → Missing content → Offer mod downloads in Content Manager**, then use **Stage & Start** on the host PC. Sharing starts off. Saving the preset saves the review preference only.
+
+1. Select the track and individual cars you want to offer. The list uses the final grid and shows each car model once. Each ZIP includes the mod's supported game files, including all track layouts or installed car skins. Check the folders for private edits and scripts first.
+2. Check the size and time estimates. Set the upload limit **per download**. At the default 2 MiB/s, four simultaneous transfers can use 8 MiB/s of upstream bandwidth. Leave room for the race and allow disk space and time for packaging. **Continue without downloads** skips sharing for this run.
+3. Confirm you have permission to redistribute every selected file, then choose **Share selected**. Known base-game and DLC items are disabled. The launcher cannot identify every paid or restricted mod. For those, give players the creator's page instead.
+
+Players open the server in Content Manager's Online browser and choose the missing downloads before joining. Content Manager handles installation. Dependencies outside a mod folder, such as a separate base mod, still need to be installed separately.
+
+Downloads use AssettoServer's existing HTTP port. Keep the Web GUI private. **Without a join password, anyone who can reach the game HTTP port can download the ZIPs without joining**, even for an unlisted race. A join password also protects downloads, but HTTP is unencrypted. Use a private VPN for a trusted group.
+
+**Network → Network status** shows the actual ZIP total and upload limit while serving. Stopping the server stops downloads. Restarting the same instance reuses its ZIPs. To change the selection, stop and stage again. The next stage replaces the previous ZIPs. Simulations, FPS events and Content Manager preset exports skip packaging.
+
 ## Internet races
 
 Choose **Network → Server visibility**. New events, older presets, Content Manager imports, FPS matches, accelerated simulations and exported Content Manager presets default to **LAN / VPN**. Saving an internet race remembers its settings. Each internet launch and server restart requires confirmation on the desktop.
@@ -492,7 +506,8 @@ Frag damage falls off across a 7.5 m blast radius; Sticky damage falls off acros
 - Installed mod metadata can be incomplete. Such content remains visible, but validation blocks missing server checksums, AI lines, models, or bot colliders required by the selected mode.
 - The cached background scan preflights race-bot spline closure/readability and physical `MODEL_*` references. Unsupported content is rejected before a server preparation process starts.
 - Race Control caps the staged roster at the number of pit boxes and authored starts. If a missing or unsafe start interrupts the grid, a smaller race can use the consecutive positions before it. A race that needs the unsafe position stops with the marker name and usable count. The saved roster stays intact.
-- For unusually high or slightly buried starts, the server can correct height at the original coordinates when the physical road agrees with the projected AI line. This additional check permits up to 6 m down or 30 cm up. It rejects ambiguous decks and still requires a supported launch path. Installed track files stay unchanged.
+- For unusually high or slightly buried starts, the server can correct a bot's height at the original coordinates when the physical road agrees with the projected AI line. This check permits up to 6 m down or 30 cm up.
+- On bridges such as DiRT 2 Battersea, the server can lift a misplaced bot start by up to 5 m if the marker is clear of the lower road, a single AI route deck matches the physical surface within 10 cm, and the heading agrees within 20 degrees. The launch path must still support the car. Bots slow for sharp crests near the start line. Assetto Corsa still handles human starts using the unchanged track files.
 - The server can straighten sideways or upside-down markers in place when their forward direction agrees with the nearby AI line. If the heading cannot be verified or two grounded starts end up less than two metres apart, the grid stops before that marker.
 - The server derives bounded vehicle-controller values from `ui_car.json`; exact collision geometry does not turn the server into Kunos' proprietary tyre, suspension, aero, or damage simulation.
 - Internet hosting supports racing events only. Firewall setup stays under the host's control. Keep the Web GUI on a private network.

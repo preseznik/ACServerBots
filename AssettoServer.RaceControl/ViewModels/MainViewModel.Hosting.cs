@@ -74,11 +74,12 @@ public sealed partial class MainViewModel
         {
             if (ActiveHosting is not { } host)
                 return "Start a live server to check its ports.";
-            if (!host.Internet) return $"LAN / VPN   ·   {host.Address}";
-            if (NetworkState is not { } status) return $"{host.Label}   ·   Waiting for server telemetry…";
+            string downloads = _lastInstance?.DownloadSummary is { } summary ? $"\n{summary}" : "";
+            if (!host.Internet) return $"LAN / VPN   ·   {host.Address}{downloads}";
+            if (NetworkState is not { } status) return $"{host.Label}   ·   Waiting for server telemetry…{downloads}";
             return $"{host.Label}   ·   {Invite?.Address ?? "Public IPv4 unavailable"}\n"
                 + $"Steam   {status.Steam}     /     Kunos   {status.Lobby}\n"
-                + $"Port forwarding   {status.Mapping}";
+                + $"Port forwarding   {status.Mapping}{downloads}";
         }
     }
 

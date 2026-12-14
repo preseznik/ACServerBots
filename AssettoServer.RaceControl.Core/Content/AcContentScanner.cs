@@ -278,7 +278,7 @@ public sealed partial class AcContentScanner(string? packageRoot = null)
         return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
     }
 
-    private static partial class LooseJson
+    internal static partial class LooseJson
     {
         [GeneratedRegex(@"[-+]?\d+(?:[\.,]\d+)?", RegexOptions.CultureInvariant)]
         private static partial Regex NumberRegex();

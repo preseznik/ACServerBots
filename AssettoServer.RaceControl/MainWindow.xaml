@@ -1303,6 +1303,13 @@
                                 <TextBlock Text="HTTP / Content Manager port (TCP)" Style="{StaticResource FieldLabel}" />
                                 <TextBox x:Name="NetworkHttpPort" Text="{Binding Preset.Network.HttpPort}"
                                          ToolTip="HTTP port used for server details and Content Manager discovery." />
+                                <TextBlock Text="Missing content" Style="{StaticResource SectionTitle}" Margin="0,22,0,8"/>
+                                <CheckBox x:Name="NetworkDownloads" Content="Offer mod downloads in Content Manager"
+                                          IsEnabled="{Binding CanChooseHosting}" IsChecked="{Binding Preset.Network.ReviewDownloads}"/>
+                                <TextBlock Text="Review cars, the track, sizes and upload limits on this PC when staging a race. Players download via the game HTTP port before joining. To change sharing, stop and stage again."
+                                           Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                <TextBlock Text="Large downloads can cause lag and use metered data. Only share mods you have permission to redistribute."
+                                           TextWrapping="Wrap" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
                         <StackPanel Grid.Column="1">

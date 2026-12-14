@@ -68,10 +68,11 @@ public class ContentManagerController : ControllerBase
 
     private bool ValidatePassword(string? input)
     {
-        if (_configuration.Server.Password == null
+        if (string.IsNullOrEmpty(_configuration.Server.Password)
             || _configuration.WrapperParams is { DownloadPasswordOnly: false }) return true;
 
-        return input != null && Convert.FromHexString(input)
-            .SequenceEqual(SHA1.HashData(Encoding.UTF8.GetBytes($"tanidolizedhoatzin{_configuration.Server.Password}")));
+        return input is { Length: 40 } && input.All(Uri.IsHexDigit)
+            && CryptographicOperations.FixedTimeEquals(Convert.FromHexString(input),
+                SHA1.HashData(Encoding.UTF8.GetBytes($"tanidolizedhoatzin{_configuration.Server.Password}")));
     }
 }

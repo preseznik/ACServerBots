@@ -222,6 +222,8 @@ public sealed class ServerConfigurationRenderer
         var invariant = CultureInfo.InvariantCulture;
         var builder = new StringBuilder();
         Line($"NetworkBindAddress: {Yaml(preset.Network.BindAddress)}");
+        if (preset.Mode == EventMode.Racing && preset.Network.ReviewDownloads)
+            Line("EnableServerDetails: true");
         bool internet = preset.Mode == EventMode.Racing && preset.Network.IsInternet;
         Line($"UseSteamAuth: {Lower(internet)}");
         Line($"EnableUPnP: {Lower(internet && preset.Network.EnableUpnp)}");
