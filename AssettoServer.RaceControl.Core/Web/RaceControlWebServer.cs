@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
+using AssettoServer.RaceControl.Core.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -77,6 +78,13 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
+            // A private bind alone still accepts requests forwarded by the router.
+            if (context.Connection.RemoteIpAddress is not { } remote
+                || !RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             using var requestLifetime = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, _shutdown.Token);
             context.RequestAborted = requestLifetime.Token;

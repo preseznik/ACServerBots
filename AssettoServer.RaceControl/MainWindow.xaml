@@ -115,8 +115,8 @@
                 Padding="20,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="14,0,0,0">
-                    <Button Content="Try Night Stint" Tag="NightStint" Click="Interface_Click" Style="{StaticResource PrimaryButton}" />
-                    <Button Content="Pit Wall" Tag="PitWall" Click="Interface_Click" Margin="8,0,0,0"/>
+                    <Button Content="Try Pit Wall" Tag="PitWall" Click="Interface_Click" Style="{StaticResource PrimaryButton}" />
+                    <Button Content="Night Stint" Tag="NightStint" Click="Interface_Click" Margin="8,0,0,0"/>
                     <Button Content="Works" Tag="Works" Click="Interface_Click" Margin="8,0,0,0"/>
                     <Button Content="Keep Legacy" Tag="Legacy" Click="Interface_Click" Margin="8,0,0,0"/>
                 </StackPanel>
@@ -199,9 +199,9 @@
                                     <TextBlock Text="Preset name" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding Preset.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"
                                              ToolTip="Local preset name used when saving this Race Control setup." />
-                                    <TextBlock Text="Server name shown on LAN" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="Server name in Content Manager" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding Preset.ServerName, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Name shown to players browsing Content Manager's Online → LAN list." />
+                                             ToolTip="Name shown in Content Manager, including the public server list if enabled." />
                                 </StackPanel>
                             </Border>
                             <Border>
@@ -1271,15 +1271,25 @@
             <TabItem x:Name="NetworkPage" Header="NETWORK">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <Grid Margin="24">
+                        <Grid.Resources>
+                            <BooleanToVisibilityConverter x:Key="InternetVisibility"/>
+                        </Grid.Resources>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Style="{StaticResource Card}">
+                        <Border Style="{StaticResource Card}" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Text="Private LAN" Style="{StaticResource SectionTitle}" />
-                                <CheckBox Content="LAN-only safety policy" IsChecked="{Binding Preset.Network.LanOnly}" IsEnabled="False"
-                                          ToolTipService.ShowOnDisabled="True"
-                                          ToolTip="This release always disables lobby registration, Steam authentication, UPnP, and port forwarding." />
-                                <TextBlock Text="Lobby registration, Steam authentication, UPnP, and automatic port forwarding are always disabled in this release."
-                                           Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,0,14" />
+                                <TextBlock Text="Server visibility" Style="{StaticResource SectionTitle}" />
+                                <ComboBox x:Name="NetworkHosting" ItemsSource="{Binding HostingModes}" DisplayMemberPath="Label"
+                                          SelectedValuePath="Value" SelectedValue="{Binding SelectedHosting, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChooseHosting}" />
+                                <TextBlock Text="{Binding HostingHint}" Foreground="{DynamicResource MutedTextBrush}"
+                                           TextWrapping="Wrap" Margin="0,7,0,12" />
+                                <StackPanel Visibility="{Binding InternetSelected, Converter={StaticResource InternetVisibility}}">
+                                    <TextBlock Text="Steam authentication required" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                                    <CheckBox Content="Automatically forward game ports with UPnP" IsChecked="{Binding MapRouterPorts}"
+                                              IsEnabled="{Binding CanChooseHosting}" />
+                                    <TextBlock Text="Use the PC’s LAN address. Allow the three ports below through the firewall and forward them on your router. Keep the Web GUI private. If your ISP uses CGNAT, ask for a public IPv4 address."
+                                               Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,0,12"/>
+                                </StackPanel>
                                 <TextBlock Text="Bind address" Style="{StaticResource FieldLabel}" />
                                 <ComboBox x:Name="NetworkBindAddress" ItemsSource="{Binding NetworkAddresses}" SelectedItem="{Binding Preset.Network.BindAddress}"
                                           IsEditable="True" Margin="0,0,0,12"
@@ -1290,9 +1300,9 @@
                                 <TextBlock Text="UDP port" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding Preset.Network.UdpPort}" Margin="0,0,0,12"
                                          ToolTip="UDP port used for real-time vehicle state and race updates." />
-                                <TextBlock Text="HTTP / LAN discovery port" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="HTTP / Content Manager port (TCP)" Style="{StaticResource FieldLabel}" />
                                 <TextBox x:Name="NetworkHttpPort" Text="{Binding Preset.Network.HttpPort}"
-                                         ToolTip="HTTP port used by server status and Content Manager's LAN discovery flow." />
+                                         ToolTip="HTTP port used for server details and Content Manager discovery." />
                             </StackPanel>
                         </Border>
                         <StackPanel Grid.Column="1">
@@ -1302,11 +1312,13 @@
                                     <TextBlock Text="Join password" Style="{StaticResource FieldLabel}" />
                                     <PasswordBox controls:PasswordBinding.Attach="True"
                                                  controls:PasswordBinding.Password="{Binding Preset.Network.JoinPassword, Mode=TwoWay}" Margin="0,0,0,12"
-                                                 ToolTip="Optional password every player must enter to join this server. Leave empty for open LAN access." />
+                                                 ToolTip="Optional password for joining. Leave empty for open access." />
                                     <TextBlock Text="Admin password" Style="{StaticResource FieldLabel}" />
                                     <PasswordBox controls:PasswordBinding.Attach="True"
                                                  controls:PasswordBinding.Password="{Binding Preset.Network.AdminPassword, Mode=TwoWay}"
-                                                 ToolTip="Password used to authenticate Assetto Corsa server administration commands." />
+                                                 ToolTip="Set a separate admin password and join with it to use the in-game Race Control app. This grants full server admin access." />
+                                    <TextBlock Text="For in-game Race Control, join with this password. Keep it separate from the player password."
+                                               Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,5,0,8"/>
                                     <TextBlock Text="Passwords are stored locally with the preset, like Content Manager server presets. Do not reuse an important password."
                                                Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,12,0,0" />
                                 </StackPanel>
@@ -1314,7 +1326,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Joining" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Copy your configured join details before launch, or the active server's details while it runs. Players can also find the running server in Content Manager under Drive → Online → LAN."
+                                    <TextBlock Text="{Binding JoiningHint}"
                                                TextWrapping="Wrap" Margin="0,0,0,12" />
                                     <WrapPanel>
                                         <Button Content="Open Content Manager" Command="{Binding OpenContentManagerCommand}" Margin="0,0,7,7"
@@ -1324,6 +1336,21 @@
                                         <Button Content="Copy address" Command="{Binding CopyJoinAddressCommand}" Margin="0,0,0,7"
                                                 ToolTip="Copy the IP and HTTP port for joining manually in Content Manager." />
                                     </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Test connectivity" Command="{Binding TestConnectivityCommand}"
+                                                ToolTip="Check local TCP, UDP discovery and HTTP. Outside traffic is reported separately." />
+                                        <TextBlock Text="Network status" Style="{StaticResource SectionTitle}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding NetworkSummary}" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                                    <TextBlock Text="{Binding PortSummary}" FontFamily="Consolas" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource MutedTextBrush}"/>
+                                    <TextBlock Text="Only a successful join from another network confirms internet access."
+                                               Visibility="{Binding InternetSelected, Converter={StaticResource InternetVisibility}}"
+                                               Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,7,0,0"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1444,7 +1471,7 @@
             </TabItem>
 
             <TabItem Header="{Binding LiveTabTitle}">
-                <Grid Margin="24">
+                <Grid Margin="24" TextElement.Foreground="{DynamicResource TextBrush}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -1455,7 +1482,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="3*" />
                                 <ColumnDefinition Width="3*" />
-                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="2*" MinWidth="380" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Server" Style="{StaticResource SectionTitle}" />
@@ -1468,6 +1495,8 @@
                                             ToolTip="Restart the current staged server or simulation in the same mode." />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ServerStateText}" FontWeight="Bold" Margin="0,10,0,0" />
+                                <TextBlock Text="{Binding LiveSessionSummary}" FontWeight="SemiBold" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding LiveTimingSummary}" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Margin="20,0">
@@ -1563,6 +1592,7 @@
                         <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,14,0" Padding="0">
                             <Grid>
                                 <controls:LiveRaceViewport Snapshot="{Binding LiveSnapshot}"
+                                                           Margin="{Binding MapInset, ElementName=TimingPanel}"
                                                            Track="{Binding LiveTrack}"
                                                            SelectedSessionId="{Binding SelectedLiveCarSessionId, Mode=TwoWay}"
                                                            FullTrack="{Binding FullTrackView, Mode=TwoWay}"
@@ -1594,57 +1624,6 @@
                                         </Style>
                                     </controls:LiveRace3DViewport.Style>
                                 </controls:LiveRace3DViewport>
-                                <Border VerticalAlignment="Top" HorizontalAlignment="Left" Margin="14"
-                                        Padding="10,7" Background="{DynamicResource PanelBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding LiveSessionSummary}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding LiveTimingSummary}" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
-                                    </StackPanel>
-                                </Border>
-                                <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="14"
-                                        Padding="12,10" Background="{DynamicResource PanelBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsSelectedBotControllable}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <StackPanel>
-                                        <TextBlock Text="SELECTED BOT CONTROL" Style="{StaticResource FieldLabel}" />
-                                        <TextBlock Text="{Binding SelectedLiveCar.Name}" FontWeight="SemiBold" Margin="0,2,0,7" />
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button Content="{Binding StopGoSelectedBotText}" Command="{Binding StopGoSelectedBotCommand}"
-                                                    MinWidth="66" Foreground="White" FontWeight="Bold"
-                                                    ToolTip="STOP freezes the selected server bot at its current position. GO returns it to autonomous race AI.">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                        <Setter Property="Background" Value="#C62828" />
-                                                        <Setter Property="BorderBrush" Value="#C62828" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding SelectedBotIsStopped}" Value="True">
-                                                                <Setter Property="Background" Value="#2E7D32" />
-                                                                <Setter Property="BorderBrush" Value="#2E7D32" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button Content="TELEPORT P1" Command="{Binding TeleportSelectedBotCommand}" Margin="7,0,0,0"
-                                                    ToolTip="Move the selected bot just ahead of the current physical race leader without awarding skipped lap distance." />
-                                        </StackPanel>
-                                        <Button Content="{Binding TakeOverSelectedBotText}" Command="{Binding TakeOverSelectedBotCommand}"
-                                                Style="{StaticResource PrimaryButton}" Margin="0,7,0,0"
-                                                ToolTip="Switch between autonomous AI and manual chase-view control using arrow keys or an Xbox controller." />
-                                        <TextBlock Text="{Binding BotControlStatus}" Foreground="{DynamicResource MutedTextBrush}"
-                                                   FontSize="11" Margin="0,6,0,0" MaxWidth="250" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Border>
                                 <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="18"
                                         Padding="15,10" Background="#DF111820"
                                         BorderBrush="#806E7C8C" BorderThickness="1"
@@ -1691,6 +1670,7 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
+                                <controls:LiveTimingPanel x:Name="TimingPanel" Margin="14"/>
                                 <Border Margin="24" Padding="20" Background="{DynamicResource PanelBrush}"
                                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                                     <Border.Style>
@@ -1793,7 +1773,8 @@
                             </Grid>
                         </Border>
 
-                        <StackPanel Grid.Column="1">
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
                             <Expander Header="{Binding LiveViewSectionTitle}" IsExpanded="True">
                                 <Border Style="{StaticResource Card}" Margin="0,6,0,0">
                                 <StackPanel>
@@ -1812,6 +1793,49 @@
                                 </StackPanel>
                                 </Border>
                             </Expander>
+
+                            <Border Margin="0,12,0,0" Padding="12,10" Background="{DynamicResource PanelBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSelectedBotControllable}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="SELECTED BOT CONTROL" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="{Binding SelectedLiveCar.Name}" FontWeight="SemiBold" Margin="0,2,0,7" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="{Binding StopGoSelectedBotText}" Command="{Binding StopGoSelectedBotCommand}"
+                                                MinWidth="66" Foreground="White" FontWeight="Bold"
+                                                ToolTip="STOP freezes the selected server bot at its current position. GO returns it to autonomous race AI.">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Background" Value="#C62828" />
+                                                    <Setter Property="BorderBrush" Value="#C62828" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SelectedBotIsStopped}" Value="True">
+                                                            <Setter Property="Background" Value="#2E7D32" />
+                                                            <Setter Property="BorderBrush" Value="#2E7D32" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <Button Content="TELEPORT P1" Command="{Binding TeleportSelectedBotCommand}" Margin="7,0,0,0"
+                                                ToolTip="Move the selected bot just ahead of the current physical race leader without awarding skipped lap distance." />
+                                    </StackPanel>
+                                    <Button Content="{Binding TakeOverSelectedBotText}" Command="{Binding TakeOverSelectedBotCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="0,7,0,0"
+                                            ToolTip="Switch between autonomous AI and manual chase-view control using arrow keys or an Xbox controller." />
+                                    <TextBlock Text="{Binding BotControlStatus}" Foreground="{DynamicResource MutedTextBrush}"
+                                               FontSize="11" Margin="0,6,0,0" MaxWidth="250" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
 
                             <Expander Header="{Binding LiveSelectedEntityTitle}" IsExpanded="True" Margin="0,12,0,0">
                                 <Border Style="{StaticResource Card}" Margin="0,6,0,0">
@@ -1911,6 +1935,7 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </TabItem>
@@ -1921,7 +1946,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Margin="0,0,9,0" />
                 <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="2" Text="LAN ONLY  •  NO LOBBY  •  NO GAME FILE CHANGES" Foreground="{DynamicResource DisabledTextBrush}" FontSize="11" />
+                <TextBlock Grid.Column="2" Text="{Binding HostingFooter}" Foreground="{DynamicResource DisabledTextBrush}" FontSize="11" />
             </Grid>
         </Border>
     </Grid>

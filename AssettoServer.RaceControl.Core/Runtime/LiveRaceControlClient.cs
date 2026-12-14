@@ -210,8 +210,12 @@ public sealed class LiveTrackFileCache
     public void Invalidate() => _loadedRevision = null;
 }
 
+public sealed record LiveNetworkStatus(string PublicAddress, string Steam, string Lobby, string Mapping,
+    bool ExternalTcp, bool ExternalUdp, bool ExternalHttp);
+
 public sealed class LiveRaceSnapshot
 {
+    public LiveNetworkStatus? Network { get; set; }
     public int SchemaVersion { get; set; }
     public long Sequence { get; set; }
     public DateTimeOffset CapturedAt { get; set; }
@@ -350,7 +354,11 @@ public sealed class LiveRaceCar
     public byte ProtocolGear { get; set; }
     public int EngineRpm { get; set; }
     public float NormalizedPosition { get; set; }
+    public int? GridPosition { get; set; }
     public uint Lap { get; set; }
+    public long CurrentLapMilliseconds { get; set; }
+    public uint LastLapMilliseconds { get; set; }
+    public uint BestLapMilliseconds { get; set; }
     public int StoppedObstaclePassCommits { get; set; }
     public int StoppedObstaclePassesCompleted { get; set; }
     public int? RacePosition { get; set; }

@@ -42,6 +42,11 @@ public class ACTcpClient : IClient
     public string? Team { get; private set; }
     public string? NationCode { get; private set; }
     public bool IsAdministrator { get; internal set; }
+    private bool _adminPasswordVerified;
+    internal RaceHostCommandPacket? PendingRaceCommand;
+    internal bool CanControlRace => IsConnected && HasSentFirstUpdate && ChecksumStatus == ChecksumStatus.Succeeded
+        && EntryCar.Client == this && IsAdministrator
+        && (_adminPasswordVerified || _configuration.Extra.UseSteamAuth);
     public ulong Guid { get; internal set; }
     public string HashedGuid { get; private set; } = "";
     public ulong? OwnerGuid { get; internal set; }
@@ -449,7 +454,7 @@ public class ACTcpClient : IClient
                         EntryCar.SetAiOverbooking(0);
 
                         if (_configuration.Server.CheckAdminPassword(handshakeRequest.Password))
-                            IsAdministrator = true;
+                            IsAdministrator = _adminPasswordVerified = true;
 
                         Logger.Information("{ClientName} ({ClientSteamId}, {SessionId} ({CarModel}-{CarSkin})) has connected",
                             Name, Guid, SessionId, EntryCar.Model, EntryCar.Skin);
@@ -1001,6 +1006,7 @@ public class ACTcpClient : IClient
 
     internal void LoginAsAdministrator()
     {
+        _adminPasswordVerified = true;
         if (IsAdministrator) return;
         
         IsAdministrator = true;

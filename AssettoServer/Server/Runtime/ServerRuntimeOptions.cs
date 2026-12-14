@@ -51,6 +51,7 @@ public sealed class ManualServerClock : IServerClock
 
 public sealed class ServerRuntimeOptions
 {
+    internal RaceControlNetwork Network { get; } = new();
     private int _simulationStopRequested;
     private double _targetRealTimeFactor;
     public bool IsRaceSimulation { get; init; }

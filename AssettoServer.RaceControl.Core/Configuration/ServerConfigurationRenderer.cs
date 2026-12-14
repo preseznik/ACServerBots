@@ -72,7 +72,7 @@ public sealed class ServerConfigurationRenderer
         return new(
             RenderServerConfiguration(preset, track, grid, cars, weatherGraphics),
             RenderEntryList(preset, grid),
-            RenderExtraConfiguration(preset, track, racingCars, requirement),
+            RenderExtraConfiguration(preset, track, racingCars, requirement, racingGrid),
             grid,
             track,
             cars,
@@ -129,7 +129,8 @@ public sealed class ServerConfigurationRenderer
         Set(ini, "SERVER", "FORCE_VIRTUAL_MIRROR", Bool(preset.Rules.VirtualMirrorAllowed));
         var racingSlotCount = grid.Count(slot => slot.Mode != SlotMode.Spectator);
         Set(ini, "SERVER", "REVERSED_GRID_RACE_POSITIONS", preset.Sessions.ReverseGrid ? racingSlotCount : 0);
-        Set(ini, "SERVER", "REGISTER_TO_LOBBY", 0);
+        Set(ini, "SERVER", "REGISTER_TO_LOBBY",
+            preset.Mode == EventMode.Racing && preset.Network.Hosting == HostingMode.Public ? 1 : 0);
         Set(ini, "SERVER", "MAX_CLIENTS", grid.Count);
         Set(ini, "SERVER", "RACE_OVER_TIME", preset.Sessions.RaceOverTimeSeconds);
         Set(ini, "SERVER", "RESULT_SCREEN_TIME", preset.Sessions.ResultScreenSeconds);
@@ -216,13 +217,31 @@ public sealed class ServerConfigurationRenderer
     }
 
     private static string RenderExtraConfiguration(RaceControlPreset preset, AcTrackLayout track, IReadOnlyList<AcCar> cars,
-        RaceStartRequirement startRequirement)
+        RaceStartRequirement startRequirement, IReadOnlyList<GridSlotPreset> racingGrid)
     {
         var invariant = CultureInfo.InvariantCulture;
         var builder = new StringBuilder();
         Line($"NetworkBindAddress: {Yaml(preset.Network.BindAddress)}");
-        Line("UseSteamAuth: false");
-        Line("EnableUPnP: false");
+        bool internet = preset.Mode == EventMode.Racing && preset.Network.IsInternet;
+        Line($"UseSteamAuth: {Lower(internet)}");
+        Line($"EnableUPnP: {Lower(internet && preset.Network.EnableUpnp)}");
+        if (internet)
+        {
+            Line("RaceControlInternet: true");
+            int fixedBots = preset.Bots.Enabled
+                ? racingGrid.Count(slot => slot.Mode == SlotMode.Fixed && RenderGuids(preset, slot).Length == 0) : 0;
+            int auto = preset.Bots.Enabled
+                ? racingGrid.Count(slot => slot.Mode == SlotMode.Auto && RenderGuids(preset, slot).Length == 0) : 0;
+            if (fixedBots == racingGrid.Count)
+                throw new InvalidOperationException("Internet races need at least one driver slot. Change a fixed bot to Auto or Human.");
+            int drivers = racingGrid.Count - fixedBots;
+            var details = new List<string> { $"{racingGrid.Count}-car grid", drivers == 1 ? "1 driver slot" : $"{drivers} driver slots" };
+            if (fixedBots > 0) details.Add($"{fixedBots} fixed AI");
+            if (auto > 0) details.Add(auto == 1 ? "1 Auto slot" : $"{auto} Auto slots");
+            if (fixedBots + auto > 0) details.Add($"Starting AI skill {Math.Round(preset.Bots.Difficulty * 100)}%");
+            if (auto > 0 && preset.Bots.AllowMidRaceTakeover) details.Add("Mid-race takeover");
+            Line($"ServerDescription: {Yaml(string.Join(" · ", details))}");
+        }
         Line("IgnoreConfigurationErrors:");
         Line("  MissingTrackParams: true");
         Line($"MinimumCSPVersion: {(preset.Mode == EventMode.Fps ? 4053 : 2651)}");

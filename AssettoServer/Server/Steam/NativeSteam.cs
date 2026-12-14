@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AssettoServer.Network.Tcp;
 using AssettoServer.Server.Configuration;
+using AssettoServer.Server.Runtime;
 using Microsoft.Extensions.Hosting;
 using Serilog;
 using Steamworks;
@@ -18,8 +19,11 @@ public class NativeSteam : BackgroundService, ISteam
 
     private bool _firstRun = true;
     
-    public NativeSteam(ACServerConfiguration configuration)
+    private readonly RaceControlNetwork _network;
+
+    public NativeSteam(ACServerConfiguration configuration, RaceControlNetwork network)
     {
+        _network = network;
         _configuration = configuration;
     }
 
@@ -142,13 +146,15 @@ public class NativeSteam : BackgroundService, ISteam
         }
     }
 
-    private static void SteamServer_OnSteamServersConnected()
+    private void SteamServer_OnSteamServersConnected()
     {
+        _network.Steam = "Connected";
         Log.Information("Connected to Steam Servers");
     }
 
     private void SteamServer_OnSteamServersDisconnected(Result result)
     {
+        _network.Steam = "Disconnected · reconnecting";
         Log.Error("Disconnected from Steam Servers ({Reason})", result);
         SteamServer.OnSteamServersConnected -= SteamServer_OnSteamServersConnected;
         SteamServer.OnSteamServersDisconnected -= SteamServer_OnSteamServersDisconnected;
@@ -175,8 +181,9 @@ public class NativeSteam : BackgroundService, ISteam
         Initialize();
     }
 
-    private static void SteamServer_OnSteamServerConnectFailure(Result result, bool stillTrying)
+    private void SteamServer_OnSteamServerConnectFailure(Result result, bool stillTrying)
     {
+        _network.Steam = stillTrying ? "Retrying connection" : "Connection failed";
         Log.Error("Failed to connect to Steam servers ({Reason}), still trying = {StillTrying}", result, stillTrying);
     }
 

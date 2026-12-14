@@ -1,6 +1,6 @@
 {
-  "version": "0.1.13",
-  "baselineCommit": "1832142ff052078721e431825f3fcce050afa7e0",
+  "version": "0.1.14",
+  "baselineCommit": "0d4d0f37aafc1284cf5b769d64a3dd2f4de2c27c",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.12 with launcher themes, searchable circuits, starting grid checks and corrections for misplaced grid markers."
+  "sourceSelection": "Race Control 0.1.13 with optional internet racing, in-game admin controls, movable live timing and Pit Wall as the default theme for new installations."
 }

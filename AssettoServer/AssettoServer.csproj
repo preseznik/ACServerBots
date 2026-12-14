@@ -144,6 +144,8 @@
         <EmbeddedResource Include="Server\Ai\ai_debug.lua" />
         <None Remove="Server\Lua\assettoserver.lua" />
         <EmbeddedResource Include="Server\Lua\assettoserver.lua" />
+        <None Remove="Server\Lua\race_control.lua" />
+        <EmbeddedResource Include="Server\Lua\race_control.lua" />
         <None Remove="Server\Fps\fps.lua" />
         <EmbeddedResource Include="Server\Fps\fps.lua" />
         <EmbeddedResource Include="..\AssettoServer.RaceControl.Core\Assets\Fps\asrc_assault_rifle_viewmodel.kn5"

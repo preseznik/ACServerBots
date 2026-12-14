@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AssettoServer.Network.Tcp;
 using AssettoServer.Server.Admin;
+using AssettoServer.Server.Ai;
 using AssettoServer.Server.Blacklist;
 using AssettoServer.Server.Configuration;
 using AssettoServer.Server.Configuration.Extra;
@@ -22,6 +23,24 @@ public class EntryCarManager
 {
     public EntryCar[] EntryCars { get; private set; } = [];
     public ConcurrentDictionary<int, EntryCar> ConnectedCars { get; } = new();
+
+    // CM capacity is for human drivers. Keep all physical entries for simulation and /JSON.
+    internal int AdvertisedCapacity => _configuration.Extra.RaceControlInternet
+        ? DriverCapacity(EntryCars, _configuration.Extra.AiParams.MaxPlayerCount)
+        : _configuration.Server.MaxClients;
+    internal int AdvertisedClients => _configuration.Extra.RaceControlInternet
+        ? ConnectedCars.Values.Count(car => !car.IsSpectator) : ConnectedCars.Count;
+
+    internal bool CanBypassSlotFilter(EntryCar car) =>
+        !_sessionManager.Value.IsMidRaceBotTakeoverSession
+        && !(_configuration.Extra.RaceControlInternet && car.AiMode == AiMode.Fixed)
+        && !(_configuration.Extra.Fps.Enabled && car.FpsRole == FpsSlotRole.Bot);
+
+    internal static int DriverCapacity(EntryCar[] entries, int limit)
+    {
+        int drivers = entries.Count(car => !car.IsSpectator && car.AiMode != AiMode.Fixed);
+        return limit > 0 ? Math.Min(limit, drivers) : drivers;
+    }
 
     private readonly ACServerConfiguration _configuration;
     private readonly IBlacklistService _blacklist;
@@ -234,8 +253,7 @@ public class EntryCarManager
                 if (entryCar.IsSpectator && !client.SupportsCSPSpectating)
                     continue;
                 var slotOpen = await _openSlotFilterChain.Value.IsSlotOpen(entryCar, handshakeRequest.Guid);
-                var adminBypassAllowed = isAdmin && !_sessionManager.Value.IsMidRaceBotTakeoverSession
-                    && !(_configuration.Extra.Fps.Enabled && entryCar.FpsRole == FpsSlotRole.Bot);
+                var adminBypassAllowed = isAdmin && CanBypassSlotFilter(entryCar);
                 if (entryCar.Client == null && (slotOpen || adminBypassAllowed))
                 {
                     if (entryCar.AiControlled)
@@ -306,7 +324,7 @@ public class EntryCarManager
             car.ConfigureSpectatorMode(entry.SpectatorMode);
             car.Ballast = entry.Ballast;
             car.Restrictor = entry.Restrictor;
-            car.ConfigureRacecraft(entry.AiDifficulty, entry.AiAggression);
+            car.ConfigureRacecraft(RacecraftSettings.From(_configuration.Extra.AiParams.Race));
             car.FixedSetup = entry.FixedSetup;
             car.DriverOptionsFlags = driverOptions;
             car.AiMode = car.IsSpectator ? AiMode.None : aiMode;

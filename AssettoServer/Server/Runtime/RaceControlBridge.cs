@@ -39,6 +39,7 @@ public sealed class RaceControlBridge : IHostedService
     private readonly RaceBotPhysicsWorld? _physicsWorld;
     private readonly FpsWorld? _fpsWorld;
     private readonly WeatherManager _weatherManager;
+    private readonly RaceHostControl? _hostControl;
     private readonly Stopwatch _wallClock = new();
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
     private string _controlDirectory = null!;
@@ -84,6 +85,8 @@ public sealed class RaceControlBridge : IHostedService
         _physicsWorld = physicsWorld;
         _fpsWorld = fpsWorld;
         _weatherManager = weatherManager;
+        if (!runtimeOptions.IsRaceSimulation && !configuration.Extra.Fps.Enabled && configuration.Extra.EnableClientMessages)
+            _hostControl = new RaceHostControl(configuration.Extra, sessionManager, entryCarManager);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -123,6 +126,7 @@ public sealed class RaceControlBridge : IHostedService
                 ProcessManualInput();
                 _nextManualInputAt = _wallClock.ElapsedMilliseconds + 16;
             }
+            _hostControl?.Update(_wallClock.ElapsedMilliseconds);
             bool commandProcessed = ProcessCommands();
             if (commandProcessed || _wallClock.ElapsedMilliseconds >= _nextSnapshotAt)
             {
@@ -381,6 +385,8 @@ public sealed class RaceControlBridge : IHostedService
         if (serverRunning && !_runtimeOptions.IsRaceSimulation)
             RecordRaceResults(session, now, phase);
         var driverChanges = _sessionManager.GetDriverChangeRemainingMilliseconds();
+        var grid = phase == "countdown" ? session.Grid?.Select((car, index) => (car.SessionId, Position: index + 1))
+            .ToDictionary(slot => slot.SessionId, slot => slot.Position) : null;
         var cars = _entryCarManager.EntryCars.Where(car => !car.IsSpectator).Select(car =>
         {
             EntryCarResult? result = null;
@@ -400,9 +406,7 @@ public sealed class RaceControlBridge : IHostedService
             RaceBotVehicleTelemetry drivetrain = ResolveTelemetryDrivetrain(ai,
                 car.Status.Gear, car.Status.EngineRpm);
             Vector3 forward = Vector3.Transform(Vector3.UnitZ, orientation);
-            double normalizedPosition = ai != null && _spline is { Points.Length: > 1 }
-                ? ai.Value.SplinePointId / (double)(_spline.Points.Length - 1)
-                : car.Status.NormalizedPosition;
+            double normalizedPosition = ai?.LapProgress ?? car.Status.NormalizedPosition;
             var manualInput = car.GetRaceControlInput();
             return new
             {
@@ -439,7 +443,12 @@ public sealed class RaceControlBridge : IHostedService
                 courseBoundaryErrorMeters = physicsTelemetry?.CourseBoundaryErrorMeters ?? 0,
                 courseDriveScale = physicsTelemetry?.CourseDriveScale ?? 1,
                 normalizedPosition,
+                gridPosition = grid?.GetValueOrDefault(car.SessionId),
                 lap = result?.NumLaps ?? 0,
+                lastLapMilliseconds = result?.LastLap is > 0 and < 999_999_999 ? result.LastLap : 0,
+                bestLapMilliseconds = result?.BestLap is > 0 and < 999_999_999 ? result.BestLap : 0,
+                currentLapMilliseconds = phase == "racing" && result is { HasCompletedLastLap: false, IsDnf: false }
+                    ? Math.Max(0, now - session.StartTimeMilliseconds - result.TotalTime) : 0,
                 stoppedObstaclePassCommits = ai?.StoppedObstaclePassCommitCount ?? 0,
                 stoppedObstaclePassesCompleted = ai?.StoppedObstaclePassCompletedCount ?? 0,
                 racePosition = result == null ? null : (int?)result.RacePos + 1,
@@ -461,6 +470,16 @@ public sealed class RaceControlBridge : IHostedService
             capturedAt = DateTimeOffset.UtcNow,
             serverRunning,
             isSimulation = _runtimeOptions.IsRaceSimulation,
+            network = _runtimeOptions.Network.Internet ? new
+            {
+                _runtimeOptions.Network.PublicAddress,
+                _runtimeOptions.Network.Steam,
+                _runtimeOptions.Network.Lobby,
+                _runtimeOptions.Network.Mapping,
+                _runtimeOptions.Network.ExternalTcp,
+                _runtimeOptions.Network.ExternalUdp,
+                _runtimeOptions.Network.ExternalHttp,
+            } : null,
             simulatedMilliseconds = now,
             realTimeFactor,
             maximumSimulatedMilliseconds = _runtimeOptions.MaximumSimulatedMilliseconds,

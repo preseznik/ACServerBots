@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using AssettoServer.Server.Configuration;
+using AssettoServer.Server.Runtime;
 using AssettoServer.Utils;
 using Microsoft.Extensions.Hosting;
 using Polly;
@@ -18,9 +19,12 @@ public class KunosLobbyRegistration : BackgroundService
     private readonly SessionManager _sessionManager;
     private readonly EntryCarManager _entryCarManager;
     private readonly HttpClient _httpClient;
+    private readonly RaceControlNetwork _network;
 
-    public KunosLobbyRegistration(ACServerConfiguration configuration, SessionManager sessionManager, EntryCarManager entryCarManager, HttpClient httpClient)
+    public KunosLobbyRegistration(ACServerConfiguration configuration, SessionManager sessionManager,
+        EntryCarManager entryCarManager, HttpClient httpClient, RaceControlNetwork network)
     {
+        _network = network;
         _configuration = configuration;
         _sessionManager = sessionManager;
         _entryCarManager = entryCarManager;
@@ -32,48 +36,50 @@ public class KunosLobbyRegistration : BackgroundService
         if (!_configuration.Server.RegisterToLobby)
             return;
 
-        try
-        {
-            await RegisterToLobbyWithRetryAsync(stoppingToken);
-        }
-        catch (TaskCanceledException) { }
-        catch (KunosLobbyException ex) when (ex.Message == "ERROR,INVALID SERVER,CHECK YOUR PORT FORWARDING SETTINGS")
-        {
-            PrintPortForwardingHelp();
-            return;
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Error during Kunos lobby registration");
-            return;
-        }
+        bool registered = false;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
-                await Policy
-                    .Handle<KunosLobbyException>()
-                    .Or<HttpRequestException>()
-                    .WaitAndRetryAsync(3, attempt => TimeSpan.FromSeconds(attempt * 10))
-                    .ExecuteAsync(PingLobbyWithRetryAsync, stoppingToken);
+                if (!registered)
+                    await RegisterToLobbyWithRetryAsync(stoppingToken);
+                else
+                    await Policy
+                        .Handle<KunosLobbyException>()
+                        .Or<HttpRequestException>()
+                        .WaitAndRetryAsync(3, attempt => TimeSpan.FromSeconds(attempt * 10))
+                        .ExecuteAsync(PingLobbyWithRetryAsync, stoppingToken);
+                registered = true;
+                _network.Lobby = "Registered";
             }
-            catch (TaskCanceledException) { }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (KunosLobbyException ex) when (ex.Message == "ERROR,INVALID SERVER,CHECK YOUR PORT FORWARDING SETTINGS")
+            {
+                _network.Lobby = "Rejected · check forwarding and firewall";
+                PrintPortForwardingHelp();
+                if (!registered && !_network.Internet) return;
+                registered = false;
+            }
             catch (Exception ex)
             {
-                Log.Error(ex, "Error during Kunos lobby update");
+                _network.Lobby = "Unavailable · retrying";
+                Log.Error(ex, "Error during Kunos lobby registration or update");
+                if (!registered && !_network.Internet) return;
+                registered = false;
             }
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
         }
     }
 
     private void PrintPortForwardingHelp()
     {
-        var localIp = NetworkUtils.GetPrimaryIpAddress();
+        var localIp = _network.Internet ? System.Net.IPAddress.Parse(_configuration.Extra.NetworkBindAddress)
+            : NetworkUtils.GetPrimaryIpAddress();
         var routerIp = NetworkUtils.GetGatewayAddressForInterfaceWithIpAddress(localIp);
         Log.Error("""
                   Your ports are not forwarded correctly or your firewall is blocking the connection.
-                  The server will continue to run, but players outside of your network won't be able to join.
+                  The server will continue to run. The lobby could not verify internet access.
                   To fix this, check your firewall settings or go into your router settings and create Port Forwards for these ports:
                   Port {UdpPort} UDP
                   Port {TcpPort} TCP
@@ -118,7 +124,7 @@ public class KunosLobbyRegistration : BackgroundService
         queryParams["name"] = cfg.Name + (_configuration.Extra.EnableServerDetails ? $" ℹ{_configuration.Server.HttpPort}" : "");
         queryParams["port"] = cfg.UdpPort.ToString();
         queryParams["tcp_port"] = cfg.TcpPort.ToString();
-        queryParams["max_clients"] = cfg.MaxClients.ToString();
+        queryParams["max_clients"] = _entryCarManager.AdvertisedCapacity.ToString();
         queryParams["track"] = _configuration.FullTrackName;
         queryParams["cars"] = cars;
         queryParams["timeofday"] = ((int)cfg.SunAngle).ToString();
@@ -176,7 +182,7 @@ public class KunosLobbyRegistration : BackgroundService
         queryParams["session"] = ((int)_sessionManager.CurrentSession.Configuration.Type).ToString();
         queryParams["timeleft"] = (_sessionManager.CurrentSession.TimeLeftMilliseconds / 1000).ToString();
         queryParams["port"] = _configuration.Server.UdpPort.ToString();
-        queryParams["clients"] = _entryCarManager.ConnectedCars.Count.ToString();
+        queryParams["clients"] = _entryCarManager.AdvertisedClients.ToString();
         queryParams["track"] = _configuration.FullTrackName;
         queryParams["pickup"] = "1";
         builder.Query = queryParams.ToString();

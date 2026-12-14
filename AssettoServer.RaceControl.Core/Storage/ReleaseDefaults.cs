@@ -21,7 +21,7 @@ public sealed class ReleaseDefaults(RaceControlPaths paths)
         return File.Exists(file)
             ? SanitizeSettings(JsonSerializer.Deserialize<ApplicationSettings>(File.ReadAllText(file), JsonOptions)
                                ?? new ApplicationSettings())
-            : new ApplicationSettings { InterfaceTheme = LauncherTheme.NightStint };
+            : new ApplicationSettings { InterfaceTheme = LauncherTheme.PitWall };
     }
 
     public RaceControlPreset? CreatePreset(EventMode mode, string acRoot, string serverPayload)
@@ -57,7 +57,7 @@ public sealed class ReleaseDefaults(RaceControlPaths paths)
     public static ApplicationSettings SanitizeSettings(ApplicationSettings source) => new()
     {
         Theme = source.Theme,
-        InterfaceTheme = LauncherTheme.NightStint,
+        InterfaceTheme = LauncherTheme.PitWall,
         CompactGridRows = source.CompactGridRows,
         LoadMostRecentPresetOnStartup = source.LoadMostRecentPresetOnStartup,
         RememberLastPage = source.RememberLastPage,

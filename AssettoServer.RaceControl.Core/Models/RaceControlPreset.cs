@@ -24,6 +24,16 @@ public sealed class RaceControlPreset
     public NetworkOptions Network { get; set; } = new();
     public RegistrationOptions Registration { get; set; } = new();
 
+    // Freeze networking before asynchronous staging. Simulations and CM exports stay private.
+    public RaceControlPreset ForStaging(bool forceLan = false)
+    {
+        var copy = (RaceControlPreset)MemberwiseClone();
+        copy.Network = forceLan || Mode != EventMode.Racing
+            ? Network with { Hosting = HostingMode.Lan, EnableUpnp = false }
+            : Network with { };
+        return copy;
+    }
+
     public static RaceControlPreset CreateDefault(string acRoot, string serverPayloadPath)
     {
         return new RaceControlPreset
@@ -328,7 +338,9 @@ public sealed class FpsPoint
     public double Z { get; set; }
 }
 
-public sealed class NetworkOptions
+public enum HostingMode { Lan, Unlisted, Public }
+
+public sealed record NetworkOptions
 {
     public string BindAddress { get; set; } = "127.0.0.1";
     public ushort TcpPort { get; set; } = 9600;
@@ -336,5 +348,8 @@ public sealed class NetworkOptions
     public ushort HttpPort { get; set; } = 8081;
     public string JoinPassword { get; set; } = string.Empty;
     public string AdminPassword { get; set; } = string.Empty;
-    public bool LanOnly { get; set; } = true;
+    // Older files only had a disabled LanOnly checkbox. Never infer consent from its value.
+    public HostingMode Hosting { get; set; } = HostingMode.Lan;
+    public bool EnableUpnp { get; set; }
+    [JsonIgnore] public bool IsInternet => Hosting is HostingMode.Unlisted or HostingMode.Public;
 }

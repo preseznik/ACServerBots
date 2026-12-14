@@ -7,6 +7,20 @@ namespace AssettoServer.RaceControl.Tests;
 public sealed class RaceControlValidatorTests
 {
     [Test]
+    public void SharedAdminAndJoinPasswordWarnsWithoutExposingThePassword()
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(2, true, "car_one");
+        var preset = factory.CreatePreset(2);
+        preset.Network.JoinPassword = preset.Network.AdminPassword = "shared-password";
+        var result = new RaceControlValidator().Validate(preset, factory.Scan());
+
+        Assert.That(result.Messages.Any(m => m.Severity == ValidationSeverity.Warning
+            && m.Message.Contains("admin and join passwords match")), Is.True);
+        Assert.That(result.Messages.Any(m => m.Message.Contains("shared-password")), Is.False);
+    }
+
+    [Test]
     public void Validate_GridAbovePitCapacityIsWarningNotBlocker()
     {
         using var factory = new TestContentFactory();

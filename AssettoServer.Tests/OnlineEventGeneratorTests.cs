@@ -40,6 +40,23 @@ public class OnlineEventGeneratorTests
         });
     }
 
+    [TestCase(typeof(RaceHostCommandPacket))]
+    [TestCase(typeof(RaceHostStatePacket))]
+    public void RaceHostEventsMatchTheEmbeddedCompanion(Type packet)
+    {
+        var definition = OnlineEventGenerator.ParseClientMessage(packet);
+        using var script = new StreamReader(packet.Assembly.GetManifestResourceStream(
+            "AssettoServer.Server.Lua.race_control.lua")!);
+        var layout = script.ReadToEnd().Split($"ac.StructItem.key('{definition.Key}')")[1].Split('}')[0];
+        Assert.That(definition.Udp, Is.False);
+        Assert.That(layout.Split("ac.StructItem.").Length - 1, Is.EqualTo(definition.Fields.Count));
+        foreach (var field in definition.Fields)
+        {
+            string kind = field.Type == typeof(uint) ? "uint32" : "byte";
+            Assert.That(layout, Does.Contain($"{field.Name} = ac.StructItem.{kind}()"));
+        }
+    }
+
     [Test]
     public void OperatorSelectionAndRosterUseReliableMatchingModelFields()
     {

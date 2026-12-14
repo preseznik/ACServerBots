@@ -7,6 +7,18 @@ using AssettoServer.Utils;
 
 namespace AssettoServer.Server.Ai;
 
+internal readonly record struct RacecraftSettings(float Skill, float SkillVariance, float Aggression, float AggressionVariance)
+{
+    public static RacecraftSettings From(RaceAiParams race) => new(race.Difficulty, race.DifficultyVariancePercent,
+        race.Aggression, race.AggressionVariancePercent);
+
+    public (float Skill, float Aggression) Resolve(int slot, float skillOverride, float aggressionOverride) => (
+        skillOverride is >= 0 and <= 1 ? skillOverride
+            : Skill == 1 ? 1 : RaceBotMath.RacecraftValue(Skill, SkillVariance, slot, 0x51ED, limitToHeadroom: true),
+        aggressionOverride is >= 0 and <= 1 ? aggressionOverride
+            : RaceBotMath.RacecraftValue(Aggression, AggressionVariance, slot, 0xA663));
+}
+
 public static class RaceBotMath
 {
     public const int RaceLaunchGraceMilliseconds = 500;

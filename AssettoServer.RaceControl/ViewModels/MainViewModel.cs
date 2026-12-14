@@ -168,6 +168,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OpenInstanceCommand = new RelayCommand(OpenInstance, () => _lastInstance is not null || SelectedRecentInstance is not null);
         OpenContentManagerCommand = new RelayCommand(() => OpenContentManager());
         CopyJoinAddressCommand = new RelayCommand(() => CopyJoinText(asLink: false));
+        TestConnectivityCommand = new AsyncRelayCommand(TestConnectivityAsync, () => ActiveHosting != null);
         CopyJoinLinkCommand = new RelayCommand(() => CopyJoinText(asLink: true));
         JoinFromThisPcCommand = new RelayCommand(JoinFromThisPc, () => HasJoinInfo);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
@@ -180,6 +181,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ActiveFpsVisualTheme));
             OnPropertyChanged(nameof(JoinInfo));
             OnPropertyChanged(nameof(HasJoinInfo));
+            _localPorts = null;
+            NotifyHosting();
             if (!IsServerRunning)
                 ClearLiveDriverNames();
             OnPropertyChanged(nameof(JoinSummary));
@@ -198,6 +201,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(EventTitle));
                 NotifyModeProperties();
+                NotifyHosting();
             }
         }
     }
@@ -219,6 +223,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new(ExpectedPlayersMode.Registered, "Event registrations"),
     ];
     public ObservableCollection<LiveRaceCar> LiveCars { get; } = [];
+    public LiveTimingBoard LiveTiming { get; } = new();
     public IReadOnlyList<EventMode> EventModes { get; } = Enum.GetValues<EventMode>();
     public IReadOnlyList<SlotModeOption> SlotModeOptions => IsFpsMode
         ?
@@ -590,6 +595,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _isBusy, value))
             {
+                OnPropertyChanged(nameof(CanChooseHosting));
                 RaiseCommandStates();
             }
         }
@@ -600,8 +606,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get => _liveSnapshot;
         private set
         {
+            LiveTiming.Update(value);
+            bool hostingChanged = _liveSnapshot?.Network != value?.Network || _liveSnapshot?.ServerRunning != value?.ServerRunning;
             if (!SetProperty(ref _liveSnapshot, value))
                 return;
+            if (hostingChanged) NotifyHosting();
             OnPropertyChanged(nameof(LiveSessionSummary));
             OnPropertyChanged(nameof(LiveTimingSummary));
             OnPropertyChanged(nameof(IsSimulationProgressVisible));
@@ -966,14 +975,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public ServerJoinInfo? JoinInfo => IsServerRunning && !_processController.IsSimulation ? _lastInstance?.Join : null;
     public bool HasJoinInfo => JoinInfo is not null;
-    public string JoinSummary => JoinInfo?.Summary ?? string.Empty;
+    public string JoinSummary => ActiveHosting?.Internet == true
+        ? $"{ActiveHosting.Label}   ·   {Invite?.Endpoint ?? "Waiting for public address"}   ·   {NetworkState?.Lobby ?? "Starting"}"
+        : JoinInfo?.Summary ?? string.Empty;
 
     private bool UseConfiguredJoinInfo => _processController.State == ServerProcessState.Stopped
         || _processController.IsSimulation;
 
     private ServerJoinInfo? ShareableJoinInfo => UseConfiguredJoinInfo
-        ? ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort)
-        : _lastInstance?.Join;
+        ? InternetSelected ? null : ServerJoinInfo.Create(Preset.Network.BindAddress, Preset.Network.HttpPort)
+        : Invite;
 
     internal bool AdvancedDiagnosticsEnabled => _diagnosticLog.Enabled;
 
@@ -999,7 +1010,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : staged is null ? "staged-endpoint-missing" : "ready";
         return $"serverState={_processController.State} simulation={_processController.IsSimulation} "
             + $"configuredEndpoint={status} shareableSource={(UseConfiguredJoinInfo ? "configured" : "staged")} "
-            + $"shareableAvailable={(UseConfiguredJoinInfo ? configured : staged) is not null} liveJoin={liveJoin}";
+            + $"shareableAvailable={ShareableJoinInfo is not null} liveJoin={liveJoin}";
     }
 
     internal void LogJoinDiagnostic(string entry)
@@ -1113,9 +1124,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ServerState: ServerStateText,
         Status: StatusText,
         IsBusy: IsBusy,
-        CanLaunchServer: LaunchCommand.CanExecute(null),
+        CanLaunchServer: !InternetSelected && LaunchCommand.CanExecute(null),
         CanStopServer: StopCommand.CanExecute(null),
-        CanRestartServer: RestartCommand.CanExecute(null),
+        CanRestartServer: ActiveHosting?.Internet != true && RestartCommand.CanExecute(null),
         CanStartSession: StartRaceCommand.CanExecute(null),
         CanStopSession: StopRaceCommand.CanExecute(null),
         CanRestartSession: RestartRaceCommand.CanExecute(null),
@@ -1125,8 +1136,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? "Bots can start immediately"
             : "Wait for first human",
         JoinSummary: JoinSummary,
-        JoinAddress: JoinInfo?.Endpoint ?? string.Empty,
-        JoinLink: JoinInfo?.ContentManagerLink ?? string.Empty);
+        JoinAddress: Invite?.Endpoint ?? string.Empty,
+        JoinLink: Invite?.ContentManagerLink ?? string.Empty);
 
     private static string FormatFpsMutators(FpsOptions options)
     {
@@ -1144,6 +1155,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (action)
         {
             case RaceControlWebAction.LaunchServer:
+                if (InternetSelected)
+                    return RaceControlWebActionResult.Rejected("Confirm internet hosting in the desktop launcher.");
                 if (!LaunchCommand.CanExecute(null))
                     return RaceControlWebActionResult.Rejected("The current event cannot be launched yet.");
                 await StageAndLaunchAsync();
@@ -1156,6 +1169,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await StopServerAsync();
                 return RaceControlWebActionResult.Success("Server stopped.");
             case RaceControlWebAction.RestartServer:
+                if (ActiveHosting?.Internet == true)
+                    return RaceControlWebActionResult.Rejected("Restart an internet server from the desktop launcher.");
                 if (!RestartCommand.CanExecute(null))
                     return RaceControlWebActionResult.Rejected("The server cannot be restarted right now.");
                 await RestartServerAsync();
@@ -1589,7 +1604,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 BindAddress = source.Network.BindAddress, TcpPort = source.Network.TcpPort,
                 UdpPort = source.Network.UdpPort, HttpPort = source.Network.HttpPort,
                 JoinPassword = source.Network.JoinPassword, AdminPassword = source.Network.AdminPassword,
-                LanOnly = source.Network.LanOnly,
             };
             return defaults;
         }
@@ -1621,7 +1635,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             HttpPort = source.Network.HttpPort,
             JoinPassword = source.Network.JoinPassword,
             AdminPassword = source.Network.AdminPassword,
-            LanOnly = source.Network.LanOnly,
         };
         if (mode == EventMode.Fps)
         {
@@ -2274,11 +2287,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             IsBusy = true;
+            var confirmed = ServerHosting.From(Preset.Network);
+            if (!ConfirmHosting(confirmed)) return;
             int recoveredServers = await _processController.StopOrphanedServersAsync(
                 _paths.InstancesDirectory);
             if (recoveredServers > 0)
                 StatusText = $"Stopped {recoveredServers} previous server process(es); staging the new race…";
             _lastInstance = await StageAsync();
+            if (_lastInstance.Hosting != confirmed)
+                throw new InvalidOperationException("Network settings changed during staging. Review them and start again.");
             OnPropertyChanged(nameof(LastInstanceSummary));
             OnPropertyChanged(nameof(ActiveFpsVisualTheme));
             InvalidateLiveTrackCache();
@@ -2289,7 +2306,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _processController.Start(_lastInstance.ExecutablePath, _lastInstance.RootPath,
                 _lastInstance.PresetName, _lastInstance.ShutdownFilePath,
                 liveClient.ControlDirectory);
-            StatusText = $"Server is running on {Preset.Network.BindAddress}:{Preset.Network.HttpPort}.";
+            StatusText = confirmed.Internet
+                ? "Server started. Check Network for Steam, lobby and port status."
+                : $"Server is running on {confirmed.Address}:{confirmed.HttpPort}.";
             LiveControlStatus = "Waiting for authoritative server telemetry…";
             SelectedPageIndex = 6;
         }
@@ -2317,7 +2336,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         SyncGridToPreset();
         var requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
-        var result = _validator.Validate(Preset, _catalog, requirement);
+        var staging = Preset.ForStaging(isSimulation);
+        var result = _validator.Validate(staging, _catalog, requirement);
         Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
         if (!result.IsValid)
         {
@@ -2338,7 +2358,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AppendLog($"[{update.Stage}] {update.Message}");
         });
         var stager = new ServerInstanceStager(_paths, _validator, _renderer);
-        var instance = await stager.StageAsync(Preset, _catalog, progress, startRequirement: requirement);
+        var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement);
         CaptureLiveSlotRows(instance);
         RefreshRecentInstances();
         SelectedRecentInstance = RecentInstances.FirstOrDefault(summary =>
@@ -2375,6 +2395,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             bool restartSimulation = _processController.IsSimulation;
+            if (!restartSimulation && !ConfirmHosting(_lastInstance.Hosting)) return;
             if (restartSimulation)
                 SimulationResults = null;
             InvalidateLiveTrackCache();
@@ -2750,7 +2771,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         Replace(LiveCars, snapshot.Cars);
         UpdateLiveDriverNames(snapshot);
-        SelectedLiveCar = LiveCars.FirstOrDefault(car => car.SessionId == selectedSessionId)
+        SelectedLiveCar = LiveCars.FirstOrDefault(car => car.SessionId == selectedSessionId && (snapshot.IsFps || car.IsActive))
                           ?? LiveCars.FirstOrDefault(car => car.IsActive)
                           ?? LiveCars.FirstOrDefault();
         if (_pendingLiveCommandId.HasValue
@@ -2886,7 +2907,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (AdvancedDiagnosticsEnabled)
                 LogJoinDiagnostic($"{action} result=unavailable {DescribeJoinState()}");
-            StatusText = "Choose a specific bind address and a valid HTTP port on the Network tab to copy join details.";
+            StatusText = (ActiveHosting?.Internet ?? InternetSelected)
+                ? "Start an internet race and wait for its public IPv4 address before copying an invite."
+                : "Choose a specific bind address and a valid HTTP port on the Network tab to copy join details.";
             return;
         }
 

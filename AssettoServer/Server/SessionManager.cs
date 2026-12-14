@@ -923,6 +923,21 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
             result.IsDnf = true;
     }
 
+    internal bool TryHostTransition(SessionState expected, bool restart)
+    {
+        lock (_sessionTransitionLock)
+        {
+            if (CurrentSession != expected || IsWaitingForRacePlayers)
+                return false;
+            if (restart)
+                return expected.Configuration.Type == SessionType.Race && RestartRaceFromControl();
+
+            // NextSession may loop or shut down at the end of a schedule. Never do that on Skip.
+            return expected.Configuration.Type is SessionType.Practice or SessionType.Qualifying
+                   && CurrentSessionIndex + 1 < _configuration.Sessions.Count && NextSession();
+        }
+    }
+
     public bool NextSession()
     {
         lock (_sessionTransitionLock)

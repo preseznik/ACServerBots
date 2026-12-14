@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using AssettoServer.Network.Tcp;
 using AssettoServer.Server;
 using AssettoServer.Server.Configuration;
+using AssettoServer.Server.Runtime;
 using AssettoServer.Shared.Model;
 using AssettoServer.Shared.Network.Packets;
 using AssettoServer.Shared.Network.Packets.Incoming;
@@ -29,12 +30,14 @@ public class ACUdpServer : BackgroundService
     private readonly ConcurrentDictionary<SocketAddress, EntryCar> _endpointCars = new();
     private static readonly byte[] CarConnectResponse = [(byte)ACServerProtocol.CarConnect];
     private readonly byte[] _lobbyCheckResponse;
+    private readonly RaceControlNetwork _network;
 
     public ACUdpServer(SessionManager sessionManager,
         ACServerConfiguration configuration,
         EntryCarManager entryCarManager,
-        CSPClientMessageHandler clientMessageHandler)
+        CSPClientMessageHandler clientMessageHandler, RaceControlNetwork network)
     {
+        _network = network;
         _sessionManager = sessionManager;
         _configuration = configuration;
         _entryCarManager = entryCarManager;
@@ -68,6 +71,12 @@ public class ACUdpServer : BackgroundService
             try
             {
                 var bytesRead = _socket.ReceiveFrom(buffer, SocketFlags.None, address);
+                if ((_network.LanOnly || (_network.Internet && !_network.ExternalUdp))
+                    && !PrivateNetworkAddress.IsLanOrVpn(address))
+                {
+                    if (_network.LanOnly) continue;
+                    _network.ExternalUdp = true;
+                }
                 OnReceived(address, buffer, bytesRead);
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut) { }

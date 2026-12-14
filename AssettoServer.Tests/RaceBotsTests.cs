@@ -14,6 +14,20 @@ namespace AssettoServer.Tests;
 public class RaceBotsTests
 {
     [Test]
+    public void LiveRacecraftRetainsOverridesAndReusesEachSlotsPaceRoll()
+    {
+        var initial = new RacecraftSettings(0.75f, 10, 0.5f, 15);
+        var live = initial with { Skill = 1, Aggression = 0.8f, AggressionVariance = 0 };
+        var baseline = initial.Resolve(4, -1, -1);
+        Assert.That(baseline.Skill, Is.EqualTo(RaceBotMath.RacecraftValue(0.75f, 10, 4, 0x51ED, true)));
+        Assert.That(baseline.Aggression, Is.EqualTo(RaceBotMath.RacecraftValue(0.5f, 15, 4, 0xA663)));
+        Assert.That(live.Resolve(4, -1, -1), Is.EqualTo((1f, 0.8f)));
+        Assert.That(live.Resolve(4, 0, -1), Is.EqualTo((0f, 0.8f)));
+        Assert.That(live.Resolve(4, -1, 0.35f), Is.EqualTo((1f, 0.35f)));
+        Assert.That(initial.Resolve(4, -1, -1), Is.EqualTo(baseline));
+    }
+
+    [Test]
     public void ParodyDriverNamesAreStableAndUniqueForEverySessionSlot()
     {
         string[] firstPass = Enumerable.Range(0, 256)

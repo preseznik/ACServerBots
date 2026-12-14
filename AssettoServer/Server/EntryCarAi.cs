@@ -39,7 +39,7 @@ public readonly record struct RaceAiStateSnapshot(int SplinePointId, Vector3 Pos
     bool IsStoppedForObstacle, bool IsOvertaking, byte? OvertakeTargetSessionId, bool PassingLeft,
     int PassCommitCount, int SeparatedPassCount, int CompletedPassCount,
     int StoppedObstaclePassCommitCount, int StoppedObstaclePassCompletedCount,
-    byte ProtocolGear, ushort EngineRpm);
+    byte ProtocolGear, ushort EngineRpm, double? LapProgress = null);
 
 public partial class EntryCar
 {
@@ -74,7 +74,7 @@ public partial class EntryCar
     public float TyreDiameterMeters { get; set; }
     public RaceBotVehicleProfile? RaceVehicleProfile { get; private set; }
     public float RaceDifficulty { get; private set; }
-    internal bool RaceUsesFullPace { get; private set; }
+    internal bool RaceUsesFullPace => RaceDifficulty == 1;
     public float RaceAggression { get; private set; }
     
     // Theoretically, this list should never include null values. Since we access it as a Span later, we might catch a null anyway
@@ -111,31 +111,21 @@ public partial class EntryCar
             _configuration.Extra.AiParams.UseParodyNames,
             _configuration.Extra.AiParams.NamePrefix,
             SessionId);
-        var race = _configuration.Extra.AiParams.Race;
-        RaceUsesFullPace = race.Difficulty == 1;
-        RaceDifficulty = RaceUsesFullPace
-            ? 1
-            : RaceBotMath.RacecraftValue(race.Difficulty, race.DifficultyVariancePercent, SessionId, 0x51ED,
-                limitToHeadroom: true);
-        RaceAggression = RaceBotMath.RacecraftValue(
-            _configuration.Extra.AiParams.Race.Aggression,
-            _configuration.Extra.AiParams.Race.AggressionVariancePercent,
-            SessionId, 0xA663);
         SetAiOverbooking(0);
 
         _configuration.Extra.AiParams.PropertyChanged += OnConfigReload;
         OnConfigReload(_configuration, new PropertyChangedEventArgs(string.Empty));
     }
 
-    internal void ConfigureRacecraft(float difficulty, float aggression)
+    internal void ConfigureRacecraft(RacecraftSettings settings)
     {
-        if (difficulty is >= 0 and <= 1)
+        var entry = _configuration.EntryList.Cars[SessionId];
+        lock (_aiControlLock)
         {
-            RaceDifficulty = difficulty;
-            RaceUsesFullPace = difficulty == 1;
+            (RaceDifficulty, RaceAggression) = settings.Resolve(SessionId, entry.AiDifficulty, entry.AiAggression);
+            foreach (var state in AiStatesSpan)
+                state?.RefreshRacePace();
         }
-        if (aggression is >= 0 and <= 1)
-            RaceAggression = aggression;
         Logger.Debug("Racecraft resolved to skill {Difficulty:F3}, aggression {Aggression:F3}",
             RaceDifficulty, RaceAggression);
     }
@@ -528,7 +518,7 @@ public partial class EntryCar
                 state.PassingLeft, state.PassCommitCount, state.SeparatedPassCount,
                 state.CompletedPassCount, state.StoppedObstaclePassCommitCount,
                 state.StoppedObstaclePassCompletedCount, state.Status.Gear,
-                state.Status.EngineRpm);
+                state.Status.EngineRpm, state.RaceLapProgress);
         }
     }
 

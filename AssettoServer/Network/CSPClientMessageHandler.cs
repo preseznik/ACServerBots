@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using AssettoServer.Network.ClientMessages;
 using AssettoServer.Network.Tcp;
 using AssettoServer.Server;
@@ -124,6 +125,16 @@ public class CSPClientMessageHandler
         float? range = IsRanged(type) ? (float)reader.Read<Half>() : null;
         byte? sessionId = IsTargeted(type) ? reader.Read<byte>() : null;
         uint luaPacketType = reader.Read<uint>();
+
+        // Host messages never relay to other clients. Only the authenticated TCP connection
+        // can submit a command. Keep at most one per connection for the server update loop.
+        if (luaPacketType == RaceHostStatePacket.PacketType) return;
+        if (luaPacketType == RaceHostCommandPacket.PacketType)
+        {
+            if (!udp && sender.CanControlRace)
+                Interlocked.CompareExchange(ref sender.PendingRaceCommand, reader.ReadPacket<RaceHostCommandPacket>(), null);
+            return;
+        }
 
         if (_cspClientMessageTypeManager.MessageTypes.TryGetValue(luaPacketType, out var handler))
         {

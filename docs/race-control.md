@@ -1,6 +1,6 @@
 # AssettoServer Race Control
 
-Race Control is the native Windows event editor and launcher for this fork's LAN race bots. It reads cars, skins, tracks, layouts, weather, previews, pit capacity, AI lines, checksum data, and collision inputs from the local Assetto Corsa installation. It never edits installed game content.
+Race Control is the native Windows event editor and launcher for this fork’s race bots. It reads cars, skins, tracks, layouts, weather, previews, pit capacity, AI lines, checksum data, and collision inputs from the local Assetto Corsa installation. It never edits installed game content.
 
 The installed-content catalog is cached per Assetto Corsa installation under `%LocalAppData%\AssettoServer Race Control\Cache`. After the first scan, startup loads that cache immediately and checks for added, removed, or changed cars and track layouts in the background. The refreshed catalog replaces the cache atomically and preserves any grid edits made while scanning. Use **Refresh content** to force an immediate foreground rescan.
 
@@ -15,8 +15,9 @@ The application targets .NET 10 WPF and opens in Visual Studio 2026 through `Ass
 1. Race Control detects the standard Steam installation and bundled standalone server. To use different locations, open the cog menu and select **Local Installations**.
 2. Choose a track layout. The UI reports its pit capacity and whether a usable `fast_lane.ai` exists.
 3. Build the **Grid**. Every entry can select any installed car and skin. `Auto` means a bot occupies the slot until a human claims it, `Fixed` is bot-only, `None` is a human-only racing slot, and `Spectator` reserves a camera-only connection. New and default entries are `Auto`.
-4. Set sessions, rules, weather, bots, rigid-body fidelity, and LAN ports. Clear **Enable server-authoritative race bots** to stage every entry as human-only without losing the saved per-slot modes.
-5. Open **Launch & Live**, validate, then use **Start new**. Content Manager clients discover the event under `Drive -> Online -> LAN`. **Network → Joining** has **Copy address** and **Copy CM link** before launch and while the server runs. If **Open Content Manager** cannot find the executable, it lets you browse to it. **Launch & Live** and the Web GUI's **JOIN** section show the running server's details. **Join from this PC** opens the join dialog on the host. The `acmanager://` link opens the join dialog and never includes the join password. For friends outside your network, see [Racing over a VPN](#racing-over-a-vpn-tailscale).
+4. Set sessions, rules, weather, bots, rigid-body fidelity, and network ports. Clear **Enable server-authoritative race bots** to stage every entry as human-only without losing the saved per-slot modes.
+5. Open **Launch & Live**, validate, then use **Start new**. The default **LAN / VPN** mode supports local discovery in Content Manager under **Drive → Online → LAN** and direct connections over a [private VPN](#racing-over-a-vpn-tailscale). To host outside your network, see [Internet races](#internet-races).
+6. In **Network → Joining**, use **Copy address** or **Copy CM link**. LAN details are available before launch. Internet invites use the running server's public address. **Join from this PC** uses the local address. Invite links omit passwords.
 
 If the join buttons are missing or Content Manager fails to open, go to **Settings → General → Diagnostics**, enable **Advanced diagnostic log**, and save. Visit **Network** and **Launch & Live** and reproduce the issue. Return to Diagnostics, choose **Open log folder**, and share `race-control-diagnostics.log`. Race Control records the button states, endpoint validation results, and Content Manager launch outcomes locally. The log excludes IP addresses, join links, passwords, and local paths. You can turn logging off after reproducing the issue.
 
@@ -53,11 +54,31 @@ With driver changes on, a team is the drivers sharing one car, so each team name
 
 While the server runs, the Grid's **Driver / bot name** column shows the name of the player connected in each row in green. It's display only: the name you entered for the entry list stays as it was.
 
-Race Control writes the IDs to the entry list's `GUID` field, which the server already uses to reserve a car. Steam authentication is off in this LAN release, so the IDs reserve a car but do not prove who is connecting; that is fine between friends. Content Manager presets with `GUID` entries keep them on import.
+Race Control writes driver reservations to the entry list's `GUID` field. In **LAN / VPN** mode, Steam IDs reserve a car without verifying the driver's identity. Both internet modes require Steam ticket validation. Content Manager presets keep their driver reservations on import.
+
+## Internet races
+
+Choose **Network → Server visibility**. New events, older presets, Content Manager imports, FPS matches, accelerated simulations and exported Content Manager presets default to **LAN / VPN**. Saving an internet race remembers its settings. Each internet launch and server restart requires confirmation on the desktop.
+
+| Hosting mode | Discovery | Player access |
+|---|---|---|
+| LAN / VPN | LAN discovery or a private invite | Local and VPN addresses only |
+| Internet — Unlisted | Direct invite | Anyone who knows the address can try to join |
+| Internet — Public | Kunos lobby and direct invite | Search by the server name in Content Manager’s Online list |
+
+1. Select the host PC's private LAN address. Give the event a recognizable server name. Leave at least one driver slot available. Fixed bots and spectator slots are excluded from the advertised driver capacity. Auto slots count because a human can replace the bot. Reservations and session rules still apply.
+2. Use a join password for a private race, including unlisted races. Choose a separate admin password if you need in-game control. Use Steam with a current Content Manager and CSP, and install matching cars and track content.
+3. Allow the game ports through the host firewall. Forward TCP **9600**, UDP **9600** and TCP **8081** (HTTP) on the router to the same ports on that PC, or substitute your configured ports. Keep the Web GUI port (default **8772**) private. Race Control never changes firewall rules.
+4. Instead of manual forwarding you can enable **Automatically forward game ports with UPnP** on a trusted router. The launcher leaves this off by default. The server requests the three game mappings and attempts to remove the mappings it created when stopped. Check the router after a crash or forced shutdown.
+5. Start the server and confirm the warning. Check **Network → Network status** for the public IPv4 address, Steam connection, port mapping and lobby response. Use **Copy CM link** to invite drivers. Public servers can still require a password.
+
+**Test connectivity** checks the local TCP listener, UDP discovery response and HTTP server details. Outside traffic is reported separately for each port. A registered listing or a local check alone cannot confirm a successful remote join. Verify by connecting from another network. If your router is behind another router, both need forwarding. With carrier-grade NAT, ask the ISP for a public IPv4 address or use **LAN / VPN** with Tailscale.
+
+If Kunos rejects registration, the race can keep running while the server retries. Check the port numbers, selected adapter, firewall and forwarding. For a public race, clear filters that hide empty, locked or missing-content servers. Bots do not count as connected players.
 
 ## Racing over a VPN (Tailscale)
 
-Friends who aren't on your LAN can join without port forwarding through a VPN overlay such as [Tailscale](https://tailscale.com). The greyed-out **LAN-only safety policy** on the Network tab stays on and doesn't need changing: VPN addresses count as private, so nothing has to be turned off.
+Friends outside your LAN can join without port forwarding through a VPN overlay such as [Tailscale](https://tailscale.com). Keep **Network → Server visibility** on **LAN / VPN**.
 
 1. Everyone installs Tailscale and joins the same tailnet (or the host shares their machine with the others). Connect Tailscale on the host before starting the server, because the server listens on that one address.
 2. On the **Network** tab, pick the host's Tailscale address (`100.x.y.z`) as the **Bind address**. VPN addresses are listed after the LAN addresses.
@@ -188,7 +209,7 @@ The native menu bar groups event actions under **File**, appearance under **View
 
 **View → Theme** switches the launcher immediately. **Night Stint** opens a dark circuit gallery with orange accents. **Pit Wall** pairs a list with a large preview. **Works** uses a light timing table and a navy sidebar. **Legacy** retains the original navigation and dropdown, including System, Light and Dark under **View → Legacy colors**. System follows Windows at startup.
 
-New installations start in Night Stint. Existing installations keep their previous colors and start in Legacy. On the first launch of each update, Legacy users can try a new theme or choose **Keep Legacy**. The invitation does not block the launcher. Switching themes leaves the active event and server alone.
+New installations start in **Pit Wall**. Updates keep your saved theme. Installations from before the theme selector keep their colors in **Legacy**. On the first launch of each update, Legacy users can try Pit Wall, Night Stint or Works, or choose **Keep Legacy**. Switching themes leaves the active event and server alone.
 
 On the racing Event page, choose **Change circuit** (**Search…** in Legacy) or press **Ctrl+F**. Type any combination of track, layout, city, country and folder ID. Search ignores accents and recognizes both spellings of C1. Use the arrow keys to preview a layout, then press **Enter**, double-click a result or choose **Use circuit**. **Esc** clears a search, then closes the picker without changing the event.
 
@@ -234,11 +255,28 @@ Players can sign up for a planned racing event on the Web GUI's **Players** page
 
 Registrations are stored per event in the `Registrations` folder of Race Control's data folder. Closing registration keeps them. Registration applies to racing events; FPS slots can't be reserved by Steam ID.
 
+## In-game Race Control
+
+1. In **Network → Access**, set an **Admin password** that differs from the player join password. Anyone who knows it has full server administrator access. Use a unique password for this server.
+2. Stage and start a racing server. Join with the admin password or use the existing `/admin <password>` command after joining. Use the private admin password only with your own trusted server.
+3. Open **Race Control** in CSP's online tools once the car is connected and loaded. The server delivers the app automatically. No car, track or client app installation is required.
+
+The server checks the connected administrator on each command. A Steam admin on a server with Steam authentication enabled can also use the controls. Race Control's LAN presets use password authentication. Event registration, Web GUI access and a claimed Steam ID alone give no in-game privileges.
+
+- Release a **Skill**, **Skill variance**, **Aggression** or **Aggression variance** slider to apply the change to the running race bots. Aggression of 50% is 0.50 in the launcher. Explicit settings on individual grid rows keep priority. The changes survive session transitions and race restarts. Restarting the server reloads the preset.
+- **Skip practice** and **Skip qualifying** advance one session at a time. **Restart race** starts the current race again. Confirm the action within four seconds. The configured wait for human drivers still applies.
+
+The app is available on live racing servers started by Race Control. It stays hidden in FPS matches and accelerated simulations.
+
 ## Live Race view
 
 `LIVE RACE` provides a server-authoritative top-down view of every active bot and connected human. Click a car marker or use the car list to select it, then clear **Full track view** to follow it. Adjust the follow-view width with its slider or the mouse wheel. Scrolling inward from the full-track camera enters the selected-car view; scrolling outward past the maximum returns to fit-to-track.
 
-Selecting an active server bot opens a compact control panel in the map's upper-right corner:
+**Live timing** starts at the top right of the map. Drag its heading to move it. The chevron collapses or restores the table. The diagonal arrows expand it to show more rows and the current race lap clock. The compact view shows position, driver, completed laps and last and best lap times. Click a row to select that driver. Empty slots and spectators are excluded.
+
+Practice and qualifying use best valid laps. During a race, completed laps and progress around the circuit determine live positions. Finishers keep their classified order. A dash means a time is unavailable.
+
+Selecting an active server bot opens its controls in the scrollable sidebar below Camera.
 
 - **STOP** removes its horizontal and angular velocity every physics tick, stopping it at its current location; the button becomes green **GO**, which returns the bot to autonomous AI.
 - **TELEPORT P1** relocates it about 12 metres ahead of the current physical leader on the racing spline. Teleported distance is not added to its lap tracker, so this does not award a skipped lap.
@@ -300,7 +338,7 @@ The current working instance contains the published server, generated configurat
 
 This storage model applies to newly staged runs. Legacy timestamped instance directories created by older builds are left untouched so an update never deletes user data implicitly; **Settings -> General -> Old instance folders** lists them with their size and moves the ones you select to the Windows Recycle Bin. It never lists `Instances\Current` or `History`.
 
-V1 accepts only loopback, RFC1918, or VPN overlay (`100.64.0.0/10`, e.g. Tailscale) IPv4 listeners. Lobby registration, Steam authentication, UPnP, and automatic port forwarding are forced off. Stopping from the GUI creates a per-instance control file; the server observes it and shuts its host down gracefully. A process-tree termination is used only if graceful shutdown exceeds ten seconds.
+The game server listens on one private IPv4 interface. **LAN / VPN** also accepts loopback and VPN overlay addresses (`100.64.0.0/10`). Internet races require a private LAN address and Steam authentication. Only public races register with Kunos. The Web GUI stays private in every mode. Stopping from the GUI requests a graceful shutdown before falling back to process termination after ten seconds.
 
 ## Build and publish
 
@@ -445,4 +483,4 @@ Frag damage falls off across a 7.5 m blast radius; Sticky damage falls off acros
 - For unusually high or slightly buried starts, the server can correct height at the original coordinates when the physical road agrees with the projected AI line. This additional check permits up to 6 m down or 30 cm up. It rejects ambiguous decks and still requires a supported launch path. Installed track files stay unchanged.
 - The server can straighten sideways or upside-down markers in place when their forward direction agrees with the nearby AI line. If the heading cannot be verified or two grounded starts end up less than two metres apart, the grid stops before that marker.
 - The server derives bounded vehicle-controller values from `ui_car.json`; exact collision geometry does not turn the server into Kunos' proprietary tyre, suspension, aero, or damage simulation.
-- Public hosting, automatic firewall rule changes, port forwarding, remote spectator administration, and remote server management are intentionally out of scope for this LAN release.
+- Internet hosting supports racing events only. Firewall setup stays under the host's control. Keep the Web GUI on a private network.

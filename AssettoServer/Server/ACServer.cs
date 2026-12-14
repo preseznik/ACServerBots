@@ -100,6 +100,10 @@ public class ACServer : BackgroundService, IHostedLifecycleService
         }
         
         cspServerScriptProvider.AddScript(Assembly.GetExecutingAssembly().GetManifestResourceStream("AssettoServer.Server.Lua.assettoserver.lua")!, "assettoserver.lua");
+        if (runtimeOptions.RaceControlDirectory != null && !runtimeOptions.IsRaceSimulation
+            && configuration.Extra.EnableClientMessages && !configuration.Extra.Fps.Enabled)
+            cspServerScriptProvider.AddScript(Assembly.GetExecutingAssembly().GetManifestResourceStream(
+                "AssettoServer.Server.Lua.race_control.lua")!, "race_control.lua");
 
         if (_configuration.Extra.EnableCarReset)
         {
@@ -402,6 +406,8 @@ public class ACServer : BackgroundService, IHostedLifecycleService
             return;
         _checksumManager.Initialize();
         await _geoParamsManager.InitializeAsync();
+        if (_runtimeOptions.Network.Internet)
+            _runtimeOptions.Network.PublicAddress = _geoParamsManager.GeoParams.Ip;
     }
 
     public Task StoppingAsync(CancellationToken cancellationToken)

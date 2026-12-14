@@ -172,11 +172,25 @@ public sealed class RaceControlValidator
 
         ErrorIf(messages, !TryHostAddress(preset.Network.BindAddress, out var isLoopback, out var isVpnOverlay), "Network",
             "Use a loopback, private LAN, or VPN (100.64.0.0/10, e.g. Tailscale) IPv4 address.");
-        if (isLoopback)
+        var network = preset.Network;
+        ErrorIf(messages, !Enum.IsDefined(network.Hosting) || (isFps && network.IsInternet), "Network",
+            "Choose a supported hosting mode. FPS matches support LAN / VPN only.");
+        if (network.IsInternet)
+        {
+            ErrorIf(messages, isLoopback || isVpnOverlay, "Network",
+                "Choose the PC's private LAN address for internet hosting. Forward ports to that address.");
+            ErrorIf(messages, network.TcpPort == 0 || network.UdpPort == 0 || network.HttpPort == 0, "Network",
+                "Internet hosting requires nonzero TCP, UDP and HTTP ports.");
+            ErrorIf(messages, string.IsNullOrWhiteSpace(preset.ServerName), "Network", "Enter a server name.");
+            ErrorIf(messages, preset.Bots.Enabled && !preset.Grid.Any(slot => slot.Mode != SlotMode.Spectator
+                && (slot.Mode != SlotMode.Fixed || slot.DriverSteamIds.Count > 0)), "Grid",
+                "Internet races need at least one driver slot. Change a fixed bot to Auto or Human.");
+        }
+        else if (isLoopback)
         {
             messages.Add(new(ValidationSeverity.Warning, "Network", "Loopback only allows clients on this PC. Select the host's LAN address for other computers."));
         }
-        if (isVpnOverlay)
+        else if (isVpnOverlay)
         {
             messages.Add(new(ValidationSeverity.Information, "Network",
                 "VPN address: only devices on the same VPN (e.g. your Tailscale network) can join. They won't see the server under Online -> LAN; they join by this address and the HTTP port."));
@@ -184,6 +198,12 @@ public sealed class RaceControlValidator
         if (preset.Network.HttpPort == preset.Network.TcpPort)
         {
             messages.Add(new(ValidationSeverity.Error, "Network", "HTTP and TCP ports cannot be the same."));
+        }
+        if (!isFps && !string.IsNullOrWhiteSpace(preset.Network.AdminPassword)
+            && preset.Network.AdminPassword.Trim() == preset.Network.JoinPassword.Trim())
+        {
+            messages.Add(new(network.IsInternet ? ValidationSeverity.Error : ValidationSeverity.Warning, "Network",
+                "The admin and join passwords match. Everyone joining with this password gets server admin and in-game Race Control access."));
         }
 
         if (!isFps && !preset.Bots.Enabled)

@@ -44,6 +44,10 @@ public class AiState : IDisposable
     public float CurrentSpeed { get; private set; }
     public float TargetSpeed { get; private set; }
     public float InitialMaxSpeed { get; private set; }
+    internal double? RaceLapProgress => _raceLayout is { LengthMeters: > 0 }
+        ? _raceLayout.DistanceFromStart(CurrentSplinePointId,
+            _currentVecLength > 1e-5f ? _currentVecProgress / _currentVecLength : 0, _spline.Points) / _raceLayout.LengthMeters
+        : null;
     public float MaxSpeed { get; private set; }
     public Color Color { get; private set; }
     public byte SpawnCounter { get; private set; }
@@ -218,27 +222,25 @@ public class AiState : IDisposable
             _racePhysicsWorld?.RemoveBody(EntryCar.SessionId);
     }
 
+    // The next planning step consumes the new ceiling. Never reset a moving car's velocity.
+    internal void RefreshRacePace()
+    {
+        var ai = _configuration.Extra.AiParams;
+        InitialMaxSpeed = (EntryCar.RaceVehicleProfile?.TopSpeedMs ?? ai.MaxSpeedMs)
+            * RaceBotMath.GridPaceFactor(ai.MaxSpeedVariationPercent, _racePersonalitySeed, EntryCar.RaceUsesFullPace)
+            * RaceBotMath.PaceFactor(EntryCar.RaceDifficulty);
+    }
+
     private void SetRandomSpeed()
     {
-        float configuredMaxSpeed = _configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race
-                                   && EntryCar.RaceVehicleProfile != null
-            ? EntryCar.RaceVehicleProfile.TopSpeedMs
-            : _configuration.Extra.AiParams.MaxSpeedMs;
-        float variation = configuredMaxSpeed * _configuration.Extra.AiParams.MaxSpeedVariationPercent;
-
-        float fastLaneOffset = 0;
-        if (_configuration.Extra.AiParams.Behavior != AiBehaviorMode.Race
-            && _spline.Points[CurrentSplinePointId].LeftId >= 0)
+        var ai = _configuration.Extra.AiParams;
+        if (ai.Behavior == AiBehaviorMode.Race)
+            RefreshRacePace();
+        else
         {
-            fastLaneOffset = _configuration.Extra.AiParams.RightLaneOffsetMs;
-        }
-        InitialMaxSpeed = _configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race
-            ? configuredMaxSpeed * RaceBotMath.GridPaceFactor(
-                _configuration.Extra.AiParams.MaxSpeedVariationPercent, _racePersonalitySeed, EntryCar.RaceUsesFullPace)
-            : configuredMaxSpeed + fastLaneOffset - (variation / 2) + (float)_random.NextDouble() * variation;
-        if (_configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race)
-        {
-            InitialMaxSpeed *= RaceBotMath.PaceFactor(EntryCar.RaceDifficulty);
+            float variation = ai.MaxSpeedMs * ai.MaxSpeedVariationPercent;
+            float offset = _spline.Points[CurrentSplinePointId].LeftId >= 0 ? ai.RightLaneOffsetMs : 0;
+            InitialMaxSpeed = ai.MaxSpeedMs + offset - variation / 2 + (float)_random.NextDouble() * variation;
         }
         CurrentSpeed = InitialMaxSpeed;
         TargetSpeed = InitialMaxSpeed;

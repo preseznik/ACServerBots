@@ -4,6 +4,12 @@ namespace AssettoServer.Server.Configuration;
 
 public static class PrivateNetworkAddress
 {
+    // IPv4 sockaddr_in stores the source address at offset 4. Avoid allocations per datagram.
+    internal static bool IsLanOrVpn(SocketAddress source) =>
+        source.Family == System.Net.Sockets.AddressFamily.InterNetwork && source.Size >= 8
+        && (source[4] is 10 or 127 || (source[4] == 172 && source[5] is >= 16 and <= 31)
+            || (source[4] == 192 && source[5] == 168) || (source[4] == 100 && source[5] is >= 64 and <= 127));
+
     public static bool IsValid(string value) => IPAddress.TryParse(value, out var address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
 
     public static bool IsPrivateIpv4(string value)

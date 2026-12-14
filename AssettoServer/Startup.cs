@@ -52,6 +52,8 @@ public class Startup
     {
         _configuration = configuration;
         _runtimeOptions = runtimeOptions ?? new ServerRuntimeOptions();
+        if (_runtimeOptions.RaceControlDirectory != null && !_runtimeOptions.IsRaceSimulation)
+            _runtimeOptions.Network.Configure(configuration.Server, configuration.Extra);
         _loader = new ACPluginLoader(configuration.LoadPluginsFromWorkdir,
             scanApplicationDirectory: !_runtimeOptions.IsRaceSimulation);
     }
@@ -62,6 +64,7 @@ public class Startup
         builder.RegisterInstance(_configuration);
         builder.RegisterInstance(_loader);
         builder.RegisterInstance(_runtimeOptions);
+        builder.RegisterInstance(_runtimeOptions.Network);
         builder.RegisterInstance(_runtimeOptions.Clock).As<IServerClock>();
         builder.RegisterType<RaceRandomSource>().As<IRaceRandomSource>().SingleInstance();
         
@@ -239,6 +242,16 @@ public class Startup
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
     {
+        if (_runtimeOptions.RaceControlDirectory != null)
+            app.Use(async (context, next) =>
+            {
+                if (!_runtimeOptions.Network.AllowHttp(context.Connection.RemoteIpAddress, context.Request.Path.Value ?? ""))
+                {
+                    context.Response.StatusCode = 403;
+                    return;
+                }
+                await next();
+            });
         if (env.IsDevelopment())
         {
             app.UseDeveloperExceptionPage();

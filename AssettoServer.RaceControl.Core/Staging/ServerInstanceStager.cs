@@ -20,7 +20,8 @@ public sealed record StagedInstance(
     bool PhysicsCacheHit,
     FpsVisualTheme FpsVisualTheme,
     ServerJoinInfo? Join = null,
-    IReadOnlyList<int>? SourceSlotIndexes = null);
+    IReadOnlyList<int>? SourceSlotIndexes = null,
+    ServerHosting? Hosting = null);
 
 public sealed class ServerInstanceStager
 {
@@ -182,6 +183,7 @@ public sealed class ServerInstanceStager
             physicsFidelity = preset.Mode == EventMode.Racing ? preset.Bots.PhysicsFidelity.ToString() : null,
             physicsCacheHit = cacheHit,
             bindAddress = preset.Network.BindAddress,
+            hosting = preset.Network.Hosting.ToString(),
             ports = new { preset.Network.TcpPort, preset.Network.UdpPort, preset.Network.HttpPort },
         };
         await File.WriteAllTextAsync(
@@ -200,7 +202,7 @@ public sealed class ServerInstanceStager
             cacheHit,
             preset.Fps.Theme,
             ServerJoinInfo.Create(preset.Network.BindAddress, preset.Network.HttpPort),
-            rendered.SourceSlotIndexes);
+            rendered.SourceSlotIndexes, ServerHosting.From(preset.Network));
     }
 
     private static async Task WriteRenderedConfigurationAsync(string presetRoot,

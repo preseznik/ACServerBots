@@ -96,7 +96,7 @@ Save-Json (Join-Path $launcher 'release-build.json') $release
 $buildModeArgument = if ($LocalReview) { ' -LocalReview' } else { '' }
 $reviewNotice = if ($LocalReview) { 'Local review package. This build does not confirm asset redistribution rights.' } else { '' }
 $readme = @"
-AssettoServer Race Control $version - Windows x64, LAN-focused preview
+AssettoServer Race Control $version - Windows x64 preview
 ==================================================================
 This is the ACServerBots fork, not an upstream AssettoServer release.
 $reviewNotice
@@ -137,6 +137,11 @@ includes the release-specific redistribution record in docs/release-packaging.md
 The server delivers its versioned online Lua/model archives when an FPS session
 runs; the local client ZIP supplies the HUD, audio, and shared visual assets.
 Racing works without the optional FPS pack.
+
+Racing defaults to LAN / VPN. Internet hosting is experimental. Under Network,
+choose Unlisted for direct invites or Public to request a lobby listing.
+Keep the Web GUI private. See the internet hosting guide before going online.
+https://github.com/preseznik/ACServerBots/blob/race-control-v$version/docs/race-control.md#internet-races
 
 Download buttons fetch this exact compatible fork release, not upstream/latest.
 You can import the ZIPs offline or download the published assets at:

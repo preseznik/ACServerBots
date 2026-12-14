@@ -63,14 +63,14 @@ public class HttpController : ControllerBase
         InfoResponse responseObj = new InfoResponse
         {
             Cars = _cache.Cars,
-            Clients = _entryCarManager.ConnectedCars.Count,
+            Clients = _entryCarManager.AdvertisedClients,
             Country = _cache.Country,
             CPort = _configuration.Server.HttpPort,
             Durations = _cache.Durations,
             Extra = _configuration.Server.HasExtraLap,
             Inverted = _configuration.Server.InvertedGridPositions,
             Ip = _geoParamsManager.GeoParams.Ip,
-            MaxClients = _configuration.Server.MaxClients,
+            MaxClients = _entryCarManager.AdvertisedCapacity,
             Name = _cache.ServerName,
             Pass = !string.IsNullOrEmpty(_configuration.Server.Password),
             Pickup = true,
@@ -101,7 +101,7 @@ public class HttpController : ControllerBase
         var cars = new List<EntryListResponseCar>(_entryCarManager.EntryCars.Length);
         foreach (var ec in _entryCarManager.EntryCars)
         {
-            var adminBypassAllowed = isAdmin && !_sessionManager.IsMidRaceBotTakeoverSession;
+            var adminBypassAllowed = isAdmin && _entryCarManager.CanBypassSlotFilter(ec);
             cars.Add(new EntryListResponseCar
             {
                 Model = ec.Model,
@@ -131,7 +131,7 @@ public class HttpController : ControllerBase
         var cars = new List<DetailResponseCar>(_entryCarManager.EntryCars.Length);
         foreach (var ec in _entryCarManager.EntryCars)
         {
-            var adminBypassAllowed = isAdmin && !_sessionManager.IsMidRaceBotTakeoverSession;
+            var adminBypassAllowed = isAdmin && _entryCarManager.CanBypassSlotFilter(ec);
             cars.Add(new DetailResponseCar
             {
                 Model = ec.Model,
@@ -148,14 +148,14 @@ public class HttpController : ControllerBase
         DetailResponse responseObj = new DetailResponse
         {
             Cars = _cache.Cars,
-            Clients = _entryCarManager.ConnectedCars.Count,
+            Clients = _entryCarManager.AdvertisedClients,
             Country = _cache.Country,
             CPort = _configuration.Server.HttpPort,
             Durations = _cache.Durations,
             Extra = _configuration.Server.HasExtraLap,
             Inverted = _configuration.Server.InvertedGridPositions,
             Ip = _geoParamsManager.GeoParams.Ip,
-            MaxClients = _configuration.Server.MaxClients,
+            MaxClients = _entryCarManager.AdvertisedCapacity,
             Name = _configuration.Server.Name,
             Pass = !string.IsNullOrEmpty(_configuration.Server.Password),
             Pickup = true,

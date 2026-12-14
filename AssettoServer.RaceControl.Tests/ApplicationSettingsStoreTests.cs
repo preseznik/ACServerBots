@@ -36,15 +36,19 @@ public sealed class ApplicationSettingsStoreTests
         using var factory = new TestContentFactory();
         var paths = new RaceControlPaths(factory.DataRoot, factory.Root);
         var settings = new ApplicationSettingsStore(paths).Load();
-        Assert.That(settings.InterfaceTheme, Is.EqualTo(LauncherTheme.NightStint));
+        Assert.That(settings.InterfaceTheme, Is.EqualTo(LauncherTheme.PitWall));
         Assert.That(settings.RecordInterfaceLaunch("0.1.13"), Is.False);
+        settings.InterfaceTheme = LauncherTheme.NightStint;
+        var store = new ApplicationSettingsStore(paths);
+        store.Save(settings);
+        Assert.That(store.Load().InterfaceTheme, Is.EqualTo(LauncherTheme.NightStint));
         settings.FavoriteCircuits.Add("imola");
         settings.RememberCircuit("spa");
         var defaults = ReleaseDefaults.SanitizeSettings(settings);
         Assert.That(defaults.LastInterfaceVersion, Is.Empty);
         Assert.That(defaults.RecentCircuits, Is.Empty);
         Assert.That(defaults.FavoriteCircuits, Is.Empty);
-        Assert.That(defaults.InterfaceTheme, Is.EqualTo(LauncherTheme.NightStint));
+        Assert.That(defaults.InterfaceTheme, Is.EqualTo(LauncherTheme.PitWall));
     }
 
     [Test]
