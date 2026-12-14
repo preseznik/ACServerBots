@@ -1,6 +1,6 @@
 {
-  "version": "0.1.16",
-  "baselineCommit": "7a5578fdfca023d0004ac8efae9d71920250c21d",
+  "version": "0.1.17",
+  "baselineCommit": "5dd4d0809fa918b88707c91e95cce976f61db842",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.15 with optional Content Manager downloads for event cars and tracks, verified bot starts on bridges and braking for sharp crests near the grid."
+  "sourceSelection": "Race Control 0.1.16 with live Content Manager download progress and persistent per-file transfer statistics in Status."
 }

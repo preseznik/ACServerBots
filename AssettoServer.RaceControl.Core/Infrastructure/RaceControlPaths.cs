@@ -18,6 +18,7 @@ public sealed class RaceControlPaths
     public string TempDirectory => Path.Combine(DataRoot, "Temp");
     public string ExportsDirectory => Path.Combine(DataRoot, "Exports");
     public string DownloadsDirectory => Path.Combine(DataRoot, "Downloads");
+    public string DownloadStatsDirectory => Path.Combine(DataRoot, "DownloadStats");
     public string ServersDirectory => Path.Combine(DataRoot, "Servers");
     public string FpsAssetsDirectory => Path.Combine(DataRoot, "Packs", "Fps");
     public string FpsMapsDirectory => Path.Combine(DataRoot, "Packs", "FpsMaps");
@@ -69,7 +70,7 @@ public sealed class RaceControlPaths
     {
         foreach (string directory in new[] { DataRoot, TempDirectory, ExportsDirectory,
                      PresetsDirectory, GridsDirectory, FpsArenasDirectory, FpsClientPacksDirectory,
-                     InstancesDirectory, WorkingInstanceDirectory, HistoryDirectory, CacheDirectory, LogsDirectory })
+                     InstancesDirectory, WorkingInstanceDirectory, HistoryDirectory, CacheDirectory, LogsDirectory, DownloadStatsDirectory })
             RequireInsidePackage(directory);
         Directory.CreateDirectory(TempDirectory);
         Directory.CreateDirectory(ExportsDirectory);

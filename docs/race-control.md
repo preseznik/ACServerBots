@@ -66,6 +66,12 @@ Turn on **Network → Missing content → Offer mod downloads in Content Manager
 
 Players open the server in Content Manager's Online browser and choose the missing downloads before joining. Content Manager handles installation. Dependencies outside a mod folder, such as a separate base mod, still need to be installed separately.
 
+While sharing, **Status → Mod downloads** shows each ZIP, progress, bytes sent and upload speed. Active downloads appear first, followed by the last eight transfers. **Sent** means the server finished sending the ZIP. Only Content Manager can confirm installation. Downloads happen before joining, so the launcher uses temporary client numbers. Restarting the server clears the live list.
+
+Open **Status → Download stats** beside the live server log, even when the server is stopped. Choose all time, the last 24 hours, 7 days or 30 days. **Refresh** picks up new results. Each ZIP request counts once when it ends, including retries. The table groups files by ZIP name across events. Data sent includes partial transfers and uses decimal units (1 GB = 1,000,000,000 bytes). File-size checks, rejected requests and missing files are excluded.
+
+Client counts estimate distinct IP addresses in the selected period. A client downloading two files counts once in the overall total. Drivers sharing an address count as one, and changing addresses can count the same driver twice. Race Control keeps monthly records in **DownloadStats** under the launcher's data folder. The records contain a timestamp, ZIP name, outcome, byte count and a client code derived using a private local key. Keep this folder private. Staging and restarting preserve the records. To clear all statistics, stop the server and remove the **DownloadStats** folder.
+
 Downloads use AssettoServer's existing HTTP port. Keep the Web GUI private. **Without a join password, anyone who can reach the game HTTP port can download the ZIPs without joining**, even for an unlisted race. A join password also protects downloads, but HTTP is unencrypted. Use a private VPN for a trusted group.
 
 **Network → Network status** shows the actual ZIP total and upload limit while serving. Stopping the server stops downloads. Restarting the same instance reuses its ZIPs. To change the selection, stop and stage again. The next stage replaces the previous ZIPs. Simulations, FPS events and Content Manager preset exports skip packaging.

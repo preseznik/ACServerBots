@@ -38,7 +38,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly RaceControlValidator _validator = new();
     private readonly ServerConfigurationRenderer _renderer = new();
     private readonly CmPresetService _cmPresetService = new();
-    private readonly ServerProcessController _processController = new();
+    private readonly ServerProcessController _processController;
     private readonly CancellationTokenSource _liveMonitorCancellation = new();
     private readonly FpsArenaStore _fpsArenaStore;
     private PresetStore? _presetStore;
@@ -108,6 +108,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
+        _processController = new ServerProcessController(_paths.DownloadStatsDirectory);
         _diagnosticLog = new AdvancedDiagnosticLog(_paths);
         _selectedGridPopulationCategory = GridPopulationCategories[0];
         _catalogCache = new AcContentCatalogCache(_paths.CacheDirectory);
@@ -186,7 +187,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _localPorts = null;
             NotifyHosting();
             if (!IsServerRunning)
+            {
                 ClearLiveDriverNames();
+                Downloads = null;
+            }
             OnPropertyChanged(nameof(JoinSummary));
             JoinFromThisPcCommand.RaiseCanExecuteChanged();
             RaiseCommandStates();
@@ -2665,6 +2669,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         int observedTrackGeneration = -1;
         var trackCache = new LiveTrackFileCache();
         LiveRaceActivity? activity = null;
+        LiveDownloads? downloads = null;
         DateTimeOffset? observedResultsAt = null;
         string? observedRaceResultsPath = null;
         DateTime observedRaceResultsWrite = default;
@@ -2684,11 +2689,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         observedTrackGeneration = trackGeneration;
                         trackCache.Invalidate();
                         activity = null;
+                        downloads = null;
                         observedResultsAt = null;
                         RunOnUi(() =>
                         {
                             LiveSnapshot = null;
                             LiveActivity = null;
+                            Downloads = null;
                             LiveTrack = null;
                             LiveCars.Clear();
                             SelectedLiveCar = null;
@@ -2700,8 +2707,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
                     var client = new LiveRaceControlClient(instance.RootPath);
                     var snapshot = client.TryReadSnapshot();
-                    if (snapshot != null) activity = client.ReadActivity(snapshot, activity);
+                    if (snapshot != null)
+                    {
+                        activity = client.ReadActivity(snapshot, activity);
+                        downloads = client.ReadDownloads(snapshot, downloads);
+                    }
                     var currentActivity = activity;
+                    var currentDownloads = downloads;
                     LiveTrackMap? track = trackCache.TryReadChanged(client);
                     SimulationRaceSummary? results = null;
                     if (snapshot is { IsSimulation: true, ServerRunning: false })
@@ -2745,7 +2757,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         RunOnUi(() =>
                         {
                             ApplyLiveUpdate(snapshot, track);
-                            if (snapshot != null) LiveActivity = currentActivity;
+                            if (snapshot != null)
+                            {
+                                LiveActivity = currentActivity;
+                                Downloads = IsServerRunning ? currentDownloads : null;
+                            }
                             if (track != null)
                                 AppendLog($"[Live] Loaded {track.Track}/{track.Layout} track map with {track.Points.Count} points.");
                             if (results != null)

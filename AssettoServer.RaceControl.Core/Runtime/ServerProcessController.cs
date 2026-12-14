@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.ComponentModel;
 using System.Globalization;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Runtime;
 
-public sealed class ServerProcessController : IDisposable
+public sealed class ServerProcessController(string? downloadStatsDirectory = null) : IDisposable
 {
     private Process? _process;
 
@@ -37,6 +38,8 @@ public sealed class ServerProcessController : IDisposable
 
         var startInfo = CreateStartInfo(executablePath, workingDirectory, presetName,
             shutdownFilePath, raceControlDirectory, simulation);
+        if (downloadStatsDirectory != null && raceControlDirectory != null && simulation == null)
+            startInfo.Environment[DownloadReceipt.DirectoryVariable] = downloadStatsDirectory;
 
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         _process.OutputDataReceived += OnOutput;
@@ -163,7 +166,7 @@ public sealed class ServerProcessController : IDisposable
         Directory.CreateDirectory(commandsDirectory);
         foreach (string command in Directory.EnumerateFiles(commandsDirectory, "*.json"))
             File.Delete(command);
-        foreach (string liveFile in new[] { "state.json", "track.json", "manual-input.json" })
+        foreach (string liveFile in new[] { "state.json", "track.json", "manual-input.json", "downloads.json" })
         {
             string path = Path.Combine(directory, liveFile);
             if (File.Exists(path))

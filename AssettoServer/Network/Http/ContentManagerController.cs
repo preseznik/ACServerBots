@@ -3,8 +3,11 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using AssettoServer.Server.Configuration;
+using AssettoServer.Server.Runtime;
 using AssettoServer.Utils;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AssettoServer.Network.Http;
@@ -13,10 +16,12 @@ namespace AssettoServer.Network.Http;
 public class ContentManagerController : ControllerBase
 {
     private readonly ACServerConfiguration _configuration;
+    private readonly ContentDownloadMonitor? _downloads;
 
-    public ContentManagerController(ACServerConfiguration configuration)
+    public ContentManagerController(ACServerConfiguration configuration, ContentDownloadMonitor? downloads = null)
     {
         _configuration = configuration;
+        _downloads = downloads;
     }
 
     [HttpGet("/content/car/{carId}")]
@@ -55,15 +60,28 @@ public class ContentManagerController : ControllerBase
         return CreateFileDownload(_configuration.ContentConfiguration.Track.File);
     }
 
-    private FileStreamResult CreateFileDownload(string path)
+    private IActionResult CreateFileDownload(string path)
     {
         var fileName = Path.GetFileName(path);
-        Stream fileOpen = System.IO.File.OpenRead(path);
-        if (_configuration.WrapperParams is not { DownloadSpeedLimit: > 0 })
-            return File(fileOpen, "application/zip", fileName);
-        
-        Stream fileStream = new BandwidthLimitedStream(fileOpen, _configuration.WrapperParams.DownloadSpeedLimit);
-        return File(fileStream, "application/zip", fileName);
+        Stream source = System.IO.File.OpenRead(path);
+        if (_configuration.WrapperParams is { DownloadSpeedLimit: > 0 } limits)
+            source = new BandwidthLimitedStream(source, limits.DownloadSpeedLimit);
+
+        return _downloads != null && HttpMethods.IsGet(Request.Method)
+            ? new TrackedZip(source, fileName, _downloads)
+            : File(source, "application/zip", fileName);
+    }
+
+    private sealed class TrackedZip(Stream source, string fileName, ContentDownloadMonitor downloads) : IActionResult
+    {
+        public async Task ExecuteResultAsync(ActionContext context)
+        {
+            await using var input = source;
+            var http = context.HttpContext;
+            http.Response.ContentLength = input.Length;
+            await Results.Stream(output => downloads.SendAsync(http.Connection.RemoteIpAddress,
+                fileName, input, output, http.RequestAborted), "application/zip", fileName).ExecuteAsync(http);
+        }
     }
 
     private bool ValidatePassword(string? input)

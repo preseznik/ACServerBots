@@ -23,6 +23,7 @@ public sealed class LiveRaceControlClient
     public string CommandsDirectory => Path.Combine(ControlDirectory, "commands");
     public string SnapshotPath => Path.Combine(ControlDirectory, "state.json");
     public string ActivityPath => Path.Combine(ControlDirectory, "activity.json");
+    public string DownloadsPath => Path.Combine(ControlDirectory, "downloads.json");
     public string TrackPath => Path.Combine(ControlDirectory, "track.json");
     public string ManualInputPath => Path.Combine(ControlDirectory, "manual-input.json");
     public string ResultsDirectory => Path.Combine(ControlDirectory, "results");
@@ -48,6 +49,16 @@ public sealed class LiveRaceControlClient
         if (previous != null && previous.Version >= snapshot.ActivityVersion) return previous;
         var activity = TryRead<LiveRaceActivity>(ActivityPath);
         return activity?.RunId == id && activity.Version >= snapshot.ActivityVersion ? activity : previous;
+    }
+
+    public LiveDownloads? ReadDownloads(LiveRaceSnapshot snapshot, LiveDownloads? previous)
+    {
+        if (!snapshot.ServerRunning || snapshot.IsSimulation || snapshot.IsFps
+            || snapshot.ActivityId is not { } id || snapshot.DownloadsVersion is not { } version) return null;
+        if (previous?.RunId != id) previous = null;
+        if (previous != null && previous.Version >= version) return previous;
+        var downloads = TryRead<LiveDownloads>(DownloadsPath);
+        return downloads?.RunId == id && downloads.Version >= version ? downloads : previous;
     }
 
     public LiveTrackMap? TryReadTrack() => TryRead<LiveTrackMap>(TrackPath);
@@ -238,6 +249,7 @@ public sealed class LiveRaceSnapshot
 {
     public Guid? ActivityId { get; set; }
     public long ActivityVersion { get; set; }
+    public long? DownloadsVersion { get; set; }
     public LiveNetworkStatus? Network { get; set; }
     public int SchemaVersion { get; set; }
     public long Sequence { get; set; }

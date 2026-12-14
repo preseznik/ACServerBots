@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <RaceControlReleaseVersion>0.1.16</RaceControlReleaseVersion>
+    <RaceControlReleaseVersion>0.1.17</RaceControlReleaseVersion>
     <Version>$(RaceControlReleaseVersion)</Version>
     <MinVerVersionOverride>$(RaceControlReleaseVersion)</MinVerVersionOverride>
   </PropertyGroup>

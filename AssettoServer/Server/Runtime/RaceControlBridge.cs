@@ -41,6 +41,8 @@ public sealed class RaceControlBridge : IHostedService
     private readonly WeatherManager _weatherManager;
     private readonly RaceHostControl? _hostControl;
     private readonly RaceActivityLog? _activity;
+    private readonly ContentDownloadMonitor? _downloads;
+    private long? _publishedDownloadsVersion;
     private long _publishedActivityVersion = -1;
     private readonly Stopwatch _wallClock = new();
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
@@ -75,7 +77,8 @@ public sealed class RaceControlBridge : IHostedService
         AiSpline? spline = null,
         RaceSimulationTelemetry? simulationTelemetry = null,
         RaceBotPhysicsWorld? physicsWorld = null,
-        FpsWorld? fpsWorld = null)
+        FpsWorld? fpsWorld = null,
+        ContentDownloadMonitor? downloads = null)
     {
         _configuration = configuration;
         _runtimeOptions = runtimeOptions;
@@ -90,6 +93,7 @@ public sealed class RaceControlBridge : IHostedService
         if (!runtimeOptions.IsRaceSimulation && !configuration.Extra.Fps.Enabled)
         {
             _activity = new RaceActivityLog();
+            _downloads = downloads;
             if (configuration.Extra.EnableClientMessages)
                 _hostControl = new RaceHostControl(configuration, sessionManager, entryCarManager, physicsWorld?.Hillclimb != null);
         }
@@ -490,6 +494,10 @@ public sealed class RaceControlBridge : IHostedService
             && AtomicWrite(Path.Combine(_controlDirectory, "activity.json"), activity))
             _publishedActivityVersion = activity.Version;
 
+        if (_activity != null && _downloads?.Capture(_activity.RunId, _publishedDownloadsVersion, Environment.TickCount64) is { } downloads
+            && AtomicWrite(Path.Combine(_controlDirectory, "downloads.json"), downloads))
+            _publishedDownloadsVersion = downloads.Version;
+
         AtomicWrite(_snapshotPath, new
         {
             schemaVersion = 1,
@@ -498,6 +506,7 @@ public sealed class RaceControlBridge : IHostedService
             serverRunning,
             activityId = _activity?.RunId,
             activityVersion = _publishedActivityVersion,
+            downloadsVersion = _publishedDownloadsVersion,
             isSimulation = _runtimeOptions.IsRaceSimulation,
             network = _runtimeOptions.Network.Internet ? new
             {

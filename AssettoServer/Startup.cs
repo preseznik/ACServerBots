@@ -27,6 +27,7 @@ using AssettoServer.Server.Plugin;
 using AssettoServer.Server.Steam;
 using AssettoServer.Server.TrackParams;
 using AssettoServer.Server.UserGroup;
+using AssettoServer.Shared.Model;
 using AssettoServer.Server.Weather;
 using AssettoServer.Server.Whitelist;
 using Autofac;
@@ -87,7 +88,12 @@ public class Startup
             builder.RegisterType<SignalHandler>().AsSelf().As<IHostedService>().SingleInstance();
         builder.RegisterType<HttpInfoCache>().AsSelf().As<IHostedService>().SingleInstance();
         if (_runtimeOptions.RaceControlDirectory != null)
+        {
             builder.RegisterType<RaceControlBridge>().AsSelf().As<IHostedService>().SingleInstance();
+            if (!_runtimeOptions.IsRaceSimulation && !_configuration.Extra.Fps.Enabled && _configuration.ContentConfiguration != null)
+                builder.RegisterInstance(new ContentDownloadMonitor(
+                    Environment.GetEnvironmentVariable(DownloadReceipt.DirectoryVariable)));
+        }
         if (_runtimeOptions.IsRaceSimulation)
             builder.RegisterType<RaceSimulationTelemetry>().AsSelf().As<IHostedService>().SingleInstance();
         if (!_runtimeOptions.IsRaceSimulation)

@@ -81,6 +81,30 @@ public sealed class LiveRaceControlClientTests
     }
 
     [Test]
+    public void DownloadsOnlyAppearForTheCurrentSharingServer()
+    {
+        var client = new LiveRaceControlClient(_root);
+        Directory.CreateDirectory(client.ControlDirectory);
+        var run = Guid.NewGuid();
+        var snapshot = new LiveRaceSnapshot { ServerRunning = true, ActivityId = run, DownloadsVersion = 2 };
+        var progress = new LiveDownloads(run, 2, [new(1, "car.zip", 100, 200, 50, DownloadState.Sending)]);
+        File.WriteAllText(client.DownloadsPath, JsonSerializer.Serialize(progress, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var first = client.ReadDownloads(snapshot, null)!;
+        Assert.That(first.Transfers.Single(), Is.EqualTo(progress.Transfers.Single()));
+        Assert.That(client.ReadDownloads(snapshot, first), Is.SameAs(first));
+        snapshot.DownloadsVersion++;
+        Assert.That(client.ReadDownloads(snapshot, first), Is.SameAs(first));
+        snapshot.ActivityId = Guid.NewGuid();
+        Assert.That(client.ReadDownloads(snapshot, first), Is.Null);
+        snapshot.ActivityId = run;
+        snapshot.ServerRunning = false;
+        Assert.That(client.ReadDownloads(snapshot, first), Is.Null);
+        snapshot.ServerRunning = true;
+        snapshot.DownloadsVersion = null;
+        Assert.That(client.ReadDownloads(snapshot, first), Is.Null);
+    }
+
+    [Test]
     public async Task ReadsSnapshotsAndWritesAtomicCommands()
     {
         var client = new LiveRaceControlClient(_root);

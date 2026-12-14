@@ -90,6 +90,17 @@ public partial class MainWindow : Window
 
     private void Updates_Click(object sender, RoutedEventArgs e) => new UpdatesWindow { Owner = this }.ShowDialog();
 
+    private void DownloadStats_Click(object sender, RoutedEventArgs e)
+    {
+        if (OwnedWindows.OfType<DownloadStatisticsWindow>().FirstOrDefault() is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+        new DownloadStatisticsWindow(_viewModel.DownloadStatsDirectory) { Owner = this }.Show();
+    }
+
     private async Task CheckForUpdatesAtStartupAsync()
     {
         try

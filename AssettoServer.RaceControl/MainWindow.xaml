@@ -1459,21 +1459,73 @@
                             </Grid>
                         </Border>
                     </Grid>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="1">
+                        <Border DockPanel.Dock="Right" Width="398" Margin="14,0,0,0">
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Downloads}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12"
+                                           ToolTip="Content Manager downloads before joining. Clients sharing an IP can have the same number. Sent means the server finished sending the ZIP.">
+                                    <TextBlock Text="Mod downloads" Style="{StaticResource SectionTitle}" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding DownloadSummary}" Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Right" />
+                                </DockPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding DownloadRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,6,9,10">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Client}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding FileName}" ToolTip="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                    <ProgressBar Height="5" Margin="0,6" Value="{Binding Percent, Mode=OneWay}">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding State}" Value="Sent"><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding State}" Value="Interrupted"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding State}" Value="Failed"><Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" />
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Percent, StringFormat={}{0:0}%}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding Progress}" Foreground="{DynamicResource MutedTextBrush}" />
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0">
                             <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock Text="Live server log" Style="{StaticResource SectionTitle}" />
-                                <Button Grid.Column="1" Content="Clear" Command="{Binding ClearLogCommand}" Margin="0,-5,0,10"
-                                        ToolTip="Clear the log text displayed in this window; server files and logs on disk are unchanged." />
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Live server log" Style="{StaticResource SectionTitle}" />
+                                    <Button Grid.Column="1" Content="Download stats…" Click="DownloadStats_Click" Margin="0,-5,8,10"
+                                            ToolTip="See requests, clients and data sent for each shared car and track, including past events." />
+                                    <Button Grid.Column="2" Content="Clear" Command="{Binding ClearLogCommand}" Margin="0,-5,0,10"
+                                            ToolTip="Clear the log text displayed in this window; server files and logs on disk are unchanged." />
+                                </Grid>
+                                <TextBox x:Name="LogTextBox" Grid.Row="1" Text="{Binding LogText, Mode=OneWay}" TextChanged="LogTextBox_TextChanged"
+                                         Style="{StaticResource ConsoleTextBox}"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="12" IsReadOnly="True" AcceptsReturn="True"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
                             </Grid>
-                            <TextBox x:Name="LogTextBox" Grid.Row="1" Text="{Binding LogText, Mode=OneWay}" TextChanged="LogTextBox_TextChanged"
-                                     Style="{StaticResource ConsoleTextBox}"
-                                     FontFamily="Cascadia Mono, Consolas" FontSize="12" IsReadOnly="True" AcceptsReturn="True"
-                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
-                        </Grid>
-                    </Border>
+                        </Border>
+                    </DockPanel>
                 </Grid>
             </TabItem>
 
