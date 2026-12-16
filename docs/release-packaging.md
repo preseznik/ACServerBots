@@ -1,6 +1,6 @@
 # Release packaging
 
-Version **0.1.17** builds from the published 0.1.16 baseline.
+Version **0.1.18** builds from the published 0.1.17 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
 The launcher and server share version
 metadata in `Release/Release.props`.
@@ -11,13 +11,15 @@ Build all Windows x64 artifacts with:
 pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
 ```
 
-Output directory for this build is `dist/v0.1.17/`. An existing version directory is never overwritten.
+Output directory for this build is `dist/v0.1.18/`. An existing version directory is never overwritten.
 `-LocalReview` produces a local-only package. The default public build checks the
 Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
 the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
+
+Race Control 0.1.18 applies grid edits when the host chooses **Status → Restart** or **Live → Restart server**. The launcher prepares the updated grid before disconnecting drivers. If validation fails or the host cancels the download review, the current server stays online.
 
 Race Control 0.1.17 adds [live download progress and download statistics](race-control.md#missing-cars-and-tracks-in-content-manager) to Status. The matching server records transfers in the launcher's local data folder, so hosts can review earlier events after restarting or staging a new server.
 
@@ -73,14 +75,14 @@ players install the separate FPS overlay deliberately.
 Launcher-only users can import this release's Server ZIP and optional FPS ZIP in
 Settings > Local Installations. Server execution checks the release manifest,
 payload hashes and executable capability output. Downloads target the exact
-matching fork version, using HTTPS and SHA-256. Releases use tags such as `race-control-v0.1.17`.
+matching fork version, using HTTPS and SHA-256. Releases use tags such as `race-control-v0.1.18`.
 Offline ZIP import is also supported. No GitHub tag or release is created by the local builder.
 Do not reuse the inherited upstream `v0.0.55-pre35` tag for the modified fork.
 
 Validate an artifact set with:
 
 ```powershell
-pwsh -NoProfile -File tools/Test-RaceControlRelease.ps1 -ReleaseDirectory dist/v0.1.17 -EvidenceDirectory .artifacts/release-verification-0.1.17/packages
+pwsh -NoProfile -File tools/Test-RaceControlRelease.ps1 -ReleaseDirectory dist/v0.1.18 -EvidenceDirectory .artifacts/release-verification-0.1.18/packages
 ```
 
 Use tools/Test-RaceControlLocal.ps1 against an extracted Full directory for
