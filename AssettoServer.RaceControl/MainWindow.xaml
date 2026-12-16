@@ -1427,7 +1427,7 @@
                                     <Button Content="Stop" Command="{Binding StopCommand}"
                                             ToolTip="Request a graceful shutdown of the running server." />
                                     <Button Content="Restart" Command="{Binding RestartCommand}" Margin="7,0,0,0"
-                                            ToolTip="Stop and relaunch the current staged instance without rebuilding its configuration." />
+                                            ToolTip="Apply grid changes to the running event and restart it. Use Start new for other event settings." />
                                     <ComboBox ItemsSource="{Binding RecentInstances}" SelectedItem="{Binding SelectedRecentInstance}"
                                               DisplayMemberPath="DisplayName" Width="340" Margin="14,0,0,0"
                                               ToolTip="Select the current working server or compact artifacts from an earlier run." />
@@ -1551,7 +1551,7 @@
                                     <Button Content="Stop server" Command="{Binding StopCommand}" Margin="7,0,0,0"
                                             ToolTip="{Binding StopServerToolTip}" />
                                     <Button Content="Restart server" Command="{Binding RestartCommand}" Margin="7,0,0,0"
-                                            ToolTip="Restart the current staged server or simulation in the same mode." />
+                                            ToolTip="Apply grid changes and restart the current server or simulation in the same mode." />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ServerStateText}" FontWeight="Bold" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding LiveSessionSummary}" FontWeight="SemiBold" Margin="0,7,0,0" TextWrapping="Wrap"/>

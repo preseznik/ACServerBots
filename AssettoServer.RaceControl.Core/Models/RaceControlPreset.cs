@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AssettoServer.RaceControl.Core.Models;
@@ -24,13 +25,32 @@ public sealed class RaceControlPreset
     public NetworkOptions Network { get; set; } = new();
     public RegistrationOptions Registration { get; set; } = new();
 
-    // Freeze networking before asynchronous staging. Simulations and CM exports stay private.
+    // Keep an independent snapshot of the event that actually launched. The editor stays mutable.
     public RaceControlPreset ForStaging(bool forceLan = false)
     {
-        var copy = (RaceControlPreset)MemberwiseClone();
-        copy.Network = forceLan || Mode != EventMode.Racing
-            ? Network with { Hosting = HostingMode.Lan, EnableUpnp = false, ReviewDownloads = false }
-            : Network with { };
+        var copy = JsonSerializer.SerializeToElement(this).Deserialize<RaceControlPreset>()!;
+        if (forceLan || Mode != EventMode.Racing)
+            copy.Network = Network with { Hosting = HostingMode.Lan, EnableUpnp = false, ReviewDownloads = false };
+        return copy;
+    }
+
+    // Only the active event's Grid page participates in Restart. Keep the staged track,
+    // hosting permissions and other settings, even if a different event is being edited.
+    public RaceControlPreset? ForGridRestart(RaceControlPreset editor)
+    {
+        if (Id != editor.Id || Mode != editor.Mode)
+            return null;
+
+        var rows = JsonSerializer.SerializeToElement(editor.Grid);
+        if (JsonElement.DeepEquals(JsonSerializer.SerializeToElement(Grid), rows)
+            && Sessions.ExpectedPlayers == editor.Sessions.ExpectedPlayers
+            && Sessions.ManualPlayerCount == editor.Sessions.ManualPlayerCount)
+            return null;
+
+        var copy = ForStaging();
+        copy.Grid = rows.Deserialize<List<GridSlotPreset>>()!;
+        copy.Sessions.ExpectedPlayers = editor.Sessions.ExpectedPlayers;
+        copy.Sessions.ManualPlayerCount = editor.Sessions.ManualPlayerCount;
         return copy;
     }
 

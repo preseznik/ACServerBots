@@ -18,6 +18,7 @@ The application targets .NET 10 WPF and opens in Visual Studio 2026 through `Ass
 4. Set sessions, rules, weather, bots, rigid-body fidelity, and network ports. Clear **Enable server-authoritative race bots** to stage every entry as human-only without losing the saved per-slot modes.
 5. Open **Status**, validate, then use **Start new**. The default **LAN / VPN** mode supports local discovery in Content Manager under **Drive → Online → LAN** and direct connections over a [private VPN](#racing-over-a-vpn-tailscale). To host outside your network, see [Internet races](#internet-races).
 6. In **Network → Joining**, use **Copy address** or **Copy CM link**. LAN details are available before launch. Internet invites use the running server's public address. **Join from this PC** uses the local address. Invite links omit passwords.
+7. After editing the running event's **Grid**, choose **Status → Restart** or **Live → Restart server**. Race Control prepares the new cars, skins, driver assignments and **Wait for players** settings before disconnecting drivers. They can then reconnect. **Restart race** only resets the session. For a different event, track or network settings, stop the server and use **Start new**.
 
 If the join buttons are missing or Content Manager fails to open, go to **Settings → General → Diagnostics**, enable **Advanced diagnostic log**, and save. Visit **Network** and **Status** and reproduce the issue. Return to Diagnostics, choose **Open log folder**, and share `race-control-diagnostics.log`. Race Control records the button states, endpoint validation results, and Content Manager launch outcomes locally. The log excludes IP addresses, join links, passwords, and local paths. You can turn logging off after reproducing the issue.
 
@@ -74,7 +75,7 @@ Client counts estimate distinct IP addresses in the selected period. A client do
 
 Downloads use AssettoServer's existing HTTP port. Keep the Web GUI private. **Without a join password, anyone who can reach the game HTTP port can download the ZIPs without joining**, even for an unlisted race. A join password also protects downloads, but HTTP is unencrypted. Use a private VPN for a trusted group.
 
-**Network → Network status** shows the actual ZIP total and upload limit while serving. Stopping the server stops downloads. Restarting the same instance reuses its ZIPs. To change the selection, stop and stage again. The next stage replaces the previous ZIPs. Simulations, FPS events and Content Manager preset exports skip packaging.
+**Network → Network status** shows the actual ZIP total and upload limit while serving. Stopping the server stops downloads. Restarting with an unchanged grid reuses its ZIPs. If the grid changed, restart from the desktop to review the new file selection before the server stops. Cancelling leaves the current server running. Simulations, FPS events and Content Manager preset exports skip packaging.
 
 ## Internet races
 

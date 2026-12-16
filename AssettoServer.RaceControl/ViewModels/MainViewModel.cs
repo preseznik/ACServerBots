@@ -72,6 +72,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private double _gridPopulationMaximumPowerToWeight = 350;
     private InstanceSummary? _selectedRecentInstance;
     private StagedInstance? _lastInstance;
+    private RaceControlPreset? _stagedPreset;
     private string? _selectedContentManagerExecutable;
     private bool _isBusy;
     private int _selectedPageIndex;
@@ -141,7 +142,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             () => _catalog is not null && !IsBusy && _processController.State == ServerProcessState.Stopped);
         LaunchCommand = new AsyncRelayCommand(StageAndLaunchAsync, () => _catalog is not null && !IsBusy && _processController.State == ServerProcessState.Stopped);
         StopCommand = new AsyncRelayCommand(StopServerAsync, () => _processController.State != ServerProcessState.Stopped);
-        RestartCommand = new AsyncRelayCommand(RestartServerAsync, () => _lastInstance is not null && _processController.State == ServerProcessState.Running);
+        RestartCommand = new AsyncRelayCommand(() => RestartServerAsync(), () => !IsBusy && _lastInstance is not null && IsServerRunning);
         SimulateRaceCommand = new AsyncRelayCommand(SimulateRaceAsync,
             () => !IsFpsMode && _catalog is not null && !IsBusy && _processController.State == ServerProcessState.Stopped);
         PrepareFpsArenaCommand = new AsyncRelayCommand(PrepareFpsArenaAsync,
@@ -1182,8 +1183,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     return RaceControlWebActionResult.Rejected("Restart an internet server from the desktop launcher.");
                 if (!RestartCommand.CanExecute(null))
                     return RaceControlWebActionResult.Rejected("The server cannot be restarted right now.");
-                await RestartServerAsync();
-                return IsServerRunning
+                return await RestartServerAsync(fromWeb: true)
                     ? RaceControlWebActionResult.Success("Server restarted.")
                     : RaceControlWebActionResult.Rejected(StatusText);
             case RaceControlWebAction.StartSession:
@@ -2344,16 +2344,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? _registrationStore?.List(Preset.Id).Select(registration => registration.SteamId)
             : null);
 
-    private async Task<StagedInstance> StageAsync(bool isSimulation = false)
+    private async Task<StagedInstance> StageAsync(bool isSimulation = false, RaceControlPreset? restart = null)
     {
         if (_catalog is null)
         {
             throw new InvalidOperationException("Assetto Corsa content has not been scanned.");
         }
 
-        SyncGridToPreset();
+        if (restart is null)
+            SyncGridToPreset();
         var requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
-        var staging = Preset.ForStaging(isSimulation);
+        var staging = restart ?? Preset.ForStaging(isSimulation);
+        if (isSimulation && staging.Grid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed) < 2)
+            throw new InvalidOperationException("Accelerated simulation requires at least two bot-capable grid slots.");
         var result = _validator.Validate(staging, _catalog, requirement);
         Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
         if (!result.IsValid)
@@ -2365,7 +2368,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             throw new InvalidOperationException($"Fix {result.ErrorCount} validation error(s) first.{Environment.NewLine}{errors}");
         }
 
-        SavePreset();
+        if (restart is null)
+            SavePreset();
         ProgressValue = 0;
         ProgressText = "Starting…";
         var progress = new Progress<StagingProgress>(update =>
@@ -2375,8 +2379,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AppendLog($"[{update.Stage}] {update.Message}");
         });
         var stager = new ServerInstanceStager(_paths, _validator, _renderer);
+        async Task StopForRestartAsync()
+        {
+            // A manual stop while the replacement was being prepared must stay stopped.
+            if (!IsServerRunning || _lastInstance is null)
+                throw new OperationCanceledException();
+            await _processController.StopAsync(_lastInstance.ShutdownFilePath);
+        }
+
         var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement,
-            reviewDownloads: items => DownloadReviewWindow.Review(items, ServerHosting.From(staging.Network)));
+            reviewDownloads: items => DownloadReviewWindow.Review(items, ServerHosting.From(staging.Network)),
+            stopBeforeReplace: restart is null ? null : StopForRestartAsync);
+        _stagedPreset = staging;
         CaptureLiveSlotRows(instance);
         RefreshRecentInstances();
         SelectedRecentInstance = RecentInstances.FirstOrDefault(summary =>
@@ -2403,24 +2417,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RestartServerAsync()
+    private async Task<bool> RestartServerAsync(bool fromWeb = false)
     {
         if (_lastInstance is null)
-        {
-            return;
-        }
+            return false;
 
         try
         {
+            IsBusy = true;
             bool restartSimulation = _processController.IsSimulation;
-            if (!restartSimulation && !ConfirmHosting(_lastInstance.Hosting)) return;
+            if (!restartSimulation && !ConfirmHosting(_lastInstance.Hosting)) return false;
+            SyncGridToPreset();
+            var restart = _stagedPreset?.ForGridRestart(Preset);
+            if (restart is not null)
+            {
+                if (fromWeb && restart.Network.ReviewDownloads)
+                {
+                    StatusText = "Restart from the desktop launcher to review downloads for the changed grid.";
+                    return false;
+                }
+                StatusText = "Preparing the updated grid before restarting…";
+                _lastInstance = await StageAsync(restartSimulation, restart);
+                OnPropertyChanged(nameof(LastInstanceSummary));
+            }
+            else
+            {
+                await _processController.StopAsync(_lastInstance.ShutdownFilePath);
+            }
             if (restartSimulation)
                 SimulationResults = null;
             InvalidateLiveTrackCache();
             // Keep the last race's results on screen; only races saved after the restart are new.
             MarkRaceResultsBaseline();
             var liveClient = new LiveRaceControlClient(_lastInstance.RootPath);
-            await _processController.RestartAsync(
+            _processController.Start(
                 _lastInstance.ExecutablePath,
                 _lastInstance.RootPath,
                 _lastInstance.PresetName,
@@ -2430,10 +2460,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StatusText = restartSimulation ? "Race simulation restarted." : "Server restarted.";
             LiveControlStatus = "Waiting for restarted server telemetry…";
             SelectedPageIndex = 6;
+            return IsServerRunning;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Restart cancelled.";
+            return false;
         }
         catch (Exception exception)
         {
             HandleException("Could not restart server", exception);
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -2442,11 +2483,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             IsBusy = true;
-            SyncGridToPreset();
             if (!Preset.Bots.Enabled)
                 throw new InvalidOperationException("Enable race bots before starting an accelerated simulation.");
-            if (Preset.Grid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed) < 2)
-                throw new InvalidOperationException("Accelerated simulation requires at least two bot-capable grid slots.");
 
             int recoveredServers = await _processController.StopOrphanedServersAsync(
                 _paths.InstancesDirectory);

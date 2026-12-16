@@ -45,7 +45,54 @@ public sealed class ServerInstanceStager
         IProgress<StagingProgress>? progress = null,
         CancellationToken cancellationToken = default,
         RaceStartRequirement? startRequirement = null,
-        Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads = null)
+        Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads = null,
+        Func<Task>? stopBeforeReplace = null)
+    {
+        // Build beside Current so failed physics preparation or cancelled download review
+        // leaves both the running server and its files intact.
+        string? pending = stopBeforeReplace is null ? null
+            : Path.Combine(_paths.InstancesDirectory, $".restart-{Guid.NewGuid():N}");
+        try
+        {
+            var ready = await StageCoreAsync(pending, preset, catalog, progress, cancellationToken,
+                startRequirement, reviewDownloads);
+            if (pending is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await stopBeforeReplace!();
+                await new InstanceStorageManager(_paths).PrepareWorkingDirectoryAsync(progress);
+                await MovePreparedServerAsync(pending, ready.RootPath);
+            }
+            progress?.Report(new("Ready", $"Staged {ready.SlotCount} slots at {ready.RootPath}", 1));
+            return ready;
+        }
+        finally
+        {
+            if (Directory.Exists(pending)) Directory.Delete(pending, true);
+        }
+    }
+
+    private static async Task MovePreparedServerAsync(string pending, string current)
+    {
+        // Windows can briefly deny a directory rename after the physics process exits.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(pending, current);
+                return;
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && attempt < 6
+                && (error.HResult & 0xffff) is 5 or 32 or 33 && !Directory.Exists(current))
+            {
+                await Task.Delay(100 * (attempt + 1));
+            }
+        }
+    }
+
+    private async Task<StagedInstance> StageCoreAsync(string? pending, RaceControlPreset preset,
+        AcContentCatalog catalog, IProgress<StagingProgress>? progress, CancellationToken cancellationToken,
+        RaceStartRequirement? startRequirement, Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads)
     {
         var validation = _validator.Validate(preset, catalog, startRequirement);
         if (!validation.IsValid)
@@ -65,9 +112,9 @@ public sealed class ServerInstanceStager
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild)
             await ComponentInstaller.ValidateServerBinaryAsync(preset.ServerPayloadPath, cancellationToken);
         _paths.EnsureCreated();
-        await new InstanceStorageManager(_paths).PrepareWorkingDirectoryAsync(progress,
-            cancellationToken);
-        var root = _paths.WorkingInstanceDirectory;
+        if (pending is null)
+            await new InstanceStorageManager(_paths).PrepareWorkingDirectoryAsync(progress, cancellationToken);
+        var root = pending ?? _paths.WorkingInstanceDirectory;
         Directory.CreateDirectory(root);
         progress?.Report(new("Copy", "Copying the standalone server payload…", 0));
         await CopyDirectoryAsync(preset.ServerPayloadPath, root, progress, cancellationToken);
@@ -174,7 +221,6 @@ public sealed class ServerInstanceStager
                     items, selection, progress, cancellationToken), cancellationToken);
         }
 
-        var shutdownPath = Path.Combine(root, "shutdown.signal");
         var botSlots = preset.Mode == EventMode.Fps
             ? rendered.EffectiveGrid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed)
             : preset.Bots.Enabled
@@ -205,12 +251,12 @@ public sealed class ServerInstanceStager
             JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
             cancellationToken);
 
-        progress?.Report(new("Ready", $"Staged {rendered.EffectiveGrid.Count} slots at {root}", 1));
+        string current = _paths.WorkingInstanceDirectory;
         return new StagedInstance(
-            root,
-            Path.Combine(root, "AssettoServer.exe"),
+            current,
+            Path.Combine(current, "AssettoServer.exe"),
             PresetName,
-            shutdownPath,
+            Path.Combine(current, "shutdown.signal"),
             rendered.EffectiveGrid.Count,
             botSlots,
             cacheHit,
