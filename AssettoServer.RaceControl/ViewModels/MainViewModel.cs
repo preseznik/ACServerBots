@@ -119,7 +119,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         LoadPresetCommand = new AsyncRelayCommand(LoadSelectedPresetAsync, () => SelectedSavedPreset is not null && !IsBusy);
         ImportCmPresetCommand = new AsyncRelayCommand(ImportLatestCmPresetAsync, () => !IsFpsMode && !IsBusy);
         ExportCmPresetCommand = new RelayCommand(ExportCmPreset, () => !IsFpsMode && _catalog is not null && !IsBusy);
-        AddSlotCommand = new RelayCommand(AddSlot, () => Cars.Count > 0 && Grid.Count < (IsFpsMode ? 32 : 254) && !IsBusy);
+        AddSlotCommand = new RelayCommand(() => AddSlot(), CanAddSlot);
+        AddGridCarCommand = new RelayCommand(AddGridCar, () => !IsFpsMode && SelectedGridCar is not null && CanAddSlot());
         RemoveSlotCommand = new RelayCommand(RemoveSelectedSlot, CanRemoveSelectedSlot);
         MoveSlotUpCommand = new RelayCommand(() => MoveSelectedSlot(-1), () => CanMoveSelectedSlot(-1));
         MoveSlotDownCommand = new RelayCommand(() => MoveSelectedSlot(1), () => CanMoveSelectedSlot(1));
@@ -460,6 +461,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (!SetProperty(ref _selectedGridCar, value))
                 return;
+            AddGridCarCommand.RaiseCanExecuteChanged();
             ApplyGridCarToSelectedCommand.RaiseCanExecuteChanged();
             ApplyGridCarToAllCommand.RaiseCanExecuteChanged();
         }
@@ -937,6 +939,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ImportCmPresetCommand { get; }
     public RelayCommand ExportCmPresetCommand { get; }
     public RelayCommand AddSlotCommand { get; }
+    public RelayCommand AddGridCarCommand { get; }
     public RelayCommand RemoveSlotCommand { get; }
     public RelayCommand MoveSlotUpCommand { get; }
     public RelayCommand MoveSlotDownCommand { get; }
@@ -1897,9 +1900,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void AddSlot()
+    private bool CanAddSlot() => Cars.Count > 0 && Grid.Count < (IsFpsMode ? 32 : 254) && !IsBusy;
+
+    private void AddGridCar()
     {
-        var source = SelectedGridSlot?.ToPreset() ?? Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset();
+        if (SelectedGridCar is { } car)
+            AddSlot(new GridSlotPreset { CarId = car.Id });
+    }
+
+    private void AddSlot(GridSlotPreset? source = null)
+    {
+        source ??= SelectedGridSlot?.ToPreset() ?? Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset();
         SelectedGridSlot = AppendGridSlot(source);
         OnGridChanged();
     }
@@ -3091,10 +3102,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void RefreshGridCarMatches()
     {
-        var terms = GridCarSearch.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         string? selectedId = SelectedGridCar?.Id;
-        GridCarMatches = Cars.Where(car => terms.All(term =>
-            car.PickerLabel.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+        GridCarMatches = CarSearch.Filter(Cars, GridCarSearch);
         OnPropertyChanged(nameof(GridCarMatches));
         OnPropertyChanged(nameof(GridCarMatchHint));
         SelectedGridCar = GridCarMatches.FirstOrDefault(car => car.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase))
@@ -3138,6 +3147,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ImportCmPresetCommand.RaiseCanExecuteChanged();
         ExportCmPresetCommand.RaiseCanExecuteChanged();
         AddSlotCommand.RaiseCanExecuteChanged();
+        AddGridCarCommand.RaiseCanExecuteChanged();
         RemoveSlotCommand.RaiseCanExecuteChanged();
         MoveSlotUpCommand.RaiseCanExecuteChanged();
         MoveSlotDownCommand.RaiseCanExecuteChanged();

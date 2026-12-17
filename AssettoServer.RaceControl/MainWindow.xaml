@@ -533,6 +533,7 @@
                             <ColumnDefinition Width="2*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Search cars" Style="{StaticResource FieldLabel}" Margin="0,0,8,0" />
                         <TextBox x:Name="GridCarSearchBox" Grid.Column="1" Margin="0,0,8,0"
@@ -556,12 +557,15 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                        <Button Grid.Column="3" Content="Apply to selected" Command="{Binding ApplyGridCarToSelectedCommand}"
+                        <Button Grid.Column="3" Content="Add" Command="{Binding AddGridCarCommand}"
+                                Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                                ToolTip="Add one new grid entry with this car." />
+                        <Button Grid.Column="4" Content="Apply to selected" Command="{Binding ApplyGridCarToSelectedCommand}"
                                 Margin="8,0,0,0" ToolTip="Set this car on the selected grid row." />
-                        <Button Grid.Column="4" Content="Apply to all slots" Command="{Binding ApplyGridCarToAllCommand}"
+                        <Button Grid.Column="5" Content="Apply to all slots" Command="{Binding ApplyGridCarToAllCommand}"
                                 Margin="8,0,0,0" ToolTip="Set this car on every grid row, including spectator slots." />
                     </Grid>
-                    <DataGrid Grid.Row="3" ItemsSource="{Binding Grid}" SelectedItem="{Binding SelectedGridSlot}"
+                    <DataGrid x:Name="GridEntries" Grid.Row="3" ItemsSource="{Binding Grid}" SelectedItem="{Binding SelectedGridSlot}"
                               AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single" AlternationCount="2"
                               HorizontalScrollBarVisibility="Auto">
                         <DataGrid.Columns>
@@ -608,13 +612,16 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellEditingTemplate>
                             </DataGridTemplateColumn>
+                            <!-- Restart reads the grid without committing a DataGrid row edit.
+                                 Each dropdown must update its slot as soon as the choice changes. -->
                             <DataGridTemplateColumn Header="Car" Width="2*" MinWidth="200">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid>
-                                            <ComboBox ItemsSource="{Binding Cars}" SelectedItem="{Binding SelectedCar}" DisplayMemberPath="PickerLabel"
-                                                      IsTextSearchEnabled="True" MinWidth="210"
-                                                      ToolTip="Installed car with data.acd. Changing it reloads the available skins." />
+                                            <controls:GridCarPicker ItemsSource="{Binding Cars}" SelectedItem="{Binding SelectedCar, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Style="{StaticResource {x:Type ComboBox}}" DisplayMemberPath="PickerLabel"
+                                                                    IsTextSearchEnabled="False" IsSynchronizedWithCurrentItem="False" MinWidth="210"
+                                                                    ToolTip="Search by name, brand, version or car folder ID. Changing cars reloads the available skins." />
                                             <TextBlock Text="{Binding UnavailableCarLabel}" Margin="8,0,24,0" TextTrimming="CharacterEllipsis"
                                                        IsHitTestVisible="False" Foreground="{DynamicResource MutedTextBrush}" />
                                         </Grid>
@@ -635,7 +642,7 @@
                                     <DataTemplate>
                                         <ComboBox ItemsSource="{Binding DataContext.SlotModeOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                                                   SelectedValuePath="Value" DisplayMemberPath="Label"
-                                                  SelectedValue="{Binding Mode}"
+                                                  SelectedValue="{Binding Mode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   ToolTip="Auto starts as a replaceable bot; Fixed is always a bot; None reserves a racing slot for a human; Spectator reserves a CSP camera-only connection and is excluded from the race." />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -679,7 +686,7 @@
                                             </TextBox>
                                             <ComboBox ItemsSource="{Binding DataContext.FpsTeams, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       SelectedValuePath="Value" DisplayMemberPath="Label"
-                                                      SelectedValue="{Binding FpsTeam}"
+                                                      SelectedValue="{Binding FpsTeam, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       ToolTip="Choose Team 1 or Team 2, or let the server auto-balance this slot.">
                                                 <ComboBox.Style>
                                                     <Style TargetType="ComboBox">

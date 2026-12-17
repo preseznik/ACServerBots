@@ -210,10 +210,13 @@
                                             Background="{DynamicResource PanelRaisedBrush}"
                                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                             CornerRadius="4">
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                                      CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
-                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
-                                        </ScrollViewer>
+                                        <DockPanel>
+                                            <ContentPresenter x:Name="PART_DropDownHeader" DockPanel.Dock="Top" />
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+                                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                            </ScrollViewer>
+                                        </DockPanel>
                                     </Border>
                                 </Popup>
                             </Grid>

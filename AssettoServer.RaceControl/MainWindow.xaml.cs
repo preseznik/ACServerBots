@@ -36,6 +36,8 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         _viewModel.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(MainViewModel.SelectedGridSlot) && _viewModel.SelectedGridSlot is { } slot)
+                GridEntries.ScrollIntoView(slot);
             if (e.PropertyName is nameof(MainViewModel.IsFpsMode) or nameof(MainViewModel.SelectedTrack)
                 or nameof(MainViewModel.EffectiveGridSummary))
                 UpdateCircuit();

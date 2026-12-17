@@ -79,7 +79,15 @@ matching fork version, using HTTPS and SHA-256. Releases use tags such as `race-
 Offline ZIP import is also supported. No GitHub tag or release is created by the local builder.
 Do not reuse the inherited upstream `v0.0.55-pre35` tag for the modified fork.
 
-Validate an artifact set with:
+On Windows, run the launcher grid test before packaging. It changes the dropdowns
+in a real WPF row and reads the slot immediately, just as Restart does. Use
+`--no-cache` so edits to the referenced launcher are rebuilt.
+
+```powershell
+dotnet run --no-cache --file tools/Test-RaceControlGrid.cs -c Release -p:ExternalFpsAssets=true
+```
+
+Validate the packaged artifacts with the release test.
 
 ```powershell
 pwsh -NoProfile -File tools/Test-RaceControlRelease.ps1 -ReleaseDirectory dist/v0.1.18 -EvidenceDirectory .artifacts/release-verification-0.1.18/packages
