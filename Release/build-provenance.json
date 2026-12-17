@@ -1,6 +1,6 @@
 {
-  "version": "0.1.18",
-  "baselineCommit": "9b9fb33b2a62b9766a6efbf126bb8874eacdf241",
+  "version": "0.1.19",
+  "baselineCommit": "398295690080d4a1f79ee965324c9f6d067f1dcc",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.17 with the fix for applying the running event's grid edits on server restart."
+  "sourceSelection": "Race Control 0.1.18 with immediate grid dropdown updates on restart, single-car additions and searchable car dropdowns."
 }
