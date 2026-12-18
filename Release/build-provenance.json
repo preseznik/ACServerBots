@@ -1,6 +1,6 @@
 {
-  "version": "0.1.19",
-  "baselineCommit": "398295690080d4a1f79ee965324c9f6d067f1dcc",
+  "version": "0.1.20",
+  "baselineCommit": "2035f05c4d88f53f78836fa09f98fbfa9d72e0d3",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.18 with immediate grid dropdown updates on restart, single-car additions and searchable car dropdowns."
+  "sourceSelection": "Race Control 0.1.19 with opt-in grid diagnostics and experimental Learned Racecraft for the Mazda MX-5 Cup at Magione."
 }

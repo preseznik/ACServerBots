@@ -24,11 +24,11 @@ The focused race starts and corner exercises draw on [Sony AI's published traini
 
 ## Reproduce the simulations
 
-Use PowerShell 7 from the repository root with a local Assetto Corsa installation, a matching portable Race Control build, the .NET SDKs for this repository and Python 3.11. The matrix runner stages a copy of the installed content for eight fixed bots. Use a fresh output directory for each run. Keep both standalone server builds outside the portable launcher folder.
+Use PowerShell 7 from the repository root with a local Assetto Corsa installation, a matching portable Race Control build, the .NET SDKs for this repository and Python 3.11. The matrix runner stages a copy of the installed content for eight fixed bots. Use a fresh output directory for each run. Extract the Full ZIP to `out-race-control` or set `$launcher` below to an existing extracted Full folder. Keep both standalone server builds outside the portable launcher folder.
 
 ```powershell
 $work = '.artifacts/racecraft-repro'
-$launcher = '.artifacts/racecraft/precision/magione/Review'
+$launcher = 'out-race-control'
 & ./tools/Test-RaceBotsMatrix.ps1 -RaceControlBuild (Resolve-Path $launcher).Path `
     -TrackKeys magione -CarModels ks_mazda_mx5_cup -Slots 8 -RaceLaps 3 `
     -BotDifficulty 1 -Seeds 31 -PhysicsFidelity Balanced -OutputRoot "$work/fixture"
