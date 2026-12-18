@@ -34,6 +34,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _viewModel;
+        // Record the picker itself, separately from the value the grid binding commits.
+        GridEntries.AddHandler(ComboBox.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) =>
+        {
+            // Filtering can remove the old selection without choosing a new one.
+            if (_viewModel.AdvancedDiagnosticsEnabled && e.AddedItems is [AcCar car]
+                && e.OriginalSource is Controls.GridCarPicker { IsDropDownOpen: true, DataContext: GridSlotViewModel row })
+                _viewModel.LogCarSelection(car, row.Index);
+        }), handledEventsToo: true);
         _viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.SelectedGridSlot) && _viewModel.SelectedGridSlot is { } slot)
@@ -263,7 +271,7 @@ public partial class MainWindow : Window
                 return;
 
             _lastJoinDiagnosticSnapshot = snapshot;
-            _viewModel.LogJoinDiagnostic($"join-controls {snapshot}");
+            _viewModel.LogDiagnostic($"join-controls {snapshot}");
         }, DispatcherPriority.ContextIdle);
     }
 

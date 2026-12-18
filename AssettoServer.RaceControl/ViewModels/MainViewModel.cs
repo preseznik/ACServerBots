@@ -179,8 +179,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
 
         _processController.LogReceived += (_, line) => RunOnUi(() => AppendLog(line));
-        _processController.StateChanged += (_, _) => RunOnUi(() =>
+        _processController.StateChanged += (_, state) => RunOnUi(() =>
         {
+            if (AdvancedDiagnosticsEnabled)
+                LogDiagnostic($"server state={state} simulation={_processController.IsSimulation}");
             OnPropertyChanged(nameof(ServerStateText));
             OnPropertyChanged(nameof(IsServerRunning));
             OnPropertyChanged(nameof(ActiveFpsVisualTheme));
@@ -461,6 +463,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (!SetProperty(ref _selectedGridCar, value))
                 return;
+            if (value is not null)
+                LogCarSelection(value);
             AddGridCarCommand.RaiseCanExecuteChanged();
             ApplyGridCarToSelectedCommand.RaiseCanExecuteChanged();
             ApplyGridCarToAllCommand.RaiseCanExecuteChanged();
@@ -1007,8 +1011,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _diagnosticLog.Enabled = enabled;
         if (enabled)
         {
-            LogJoinDiagnostic($"session-start raceControlVersion={AssettoServer.Release.ReleaseIdentity.Version} "
+            LogDiagnostic($"session-start raceControlVersion={AssettoServer.Release.ReleaseIdentity.Version} "
                 + $"releaseBuild={AssettoServer.Release.ReleaseIdentity.IsReleaseBuild} portable={_paths.IsPortable}");
+            if (Grid.Count > 0) LogGrid("enabled");
+            if (_lastInstance is not null) LogEntryList(_lastInstance, "current");
+            if (IsServerRunning && LiveSnapshot is { ServerRunning: true } live)
+                LogDiagnostic($"live-grid {GridDiagnostics.LiveGrid(live)}");
         }
     }
 
@@ -1024,13 +1032,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             + $"shareableAvailable={ShareableJoinInfo is not null} liveJoin={liveJoin}";
     }
 
-    internal void LogJoinDiagnostic(string entry)
+    internal void LogDiagnostic(string entry)
     {
         if (!_diagnosticLog.TryWrite(entry))
         {
             _diagnosticLog.Enabled = false;
             StatusText = $"Could not write Logs\\{AdvancedDiagnosticLog.FileName}. Advanced diagnostic logging stopped for this session.";
         }
+    }
+
+    internal void LogCarSelection(AcCar car, int? row = null)
+    {
+        if (!AdvancedDiagnosticsEnabled) return;
+        var source = row is null ? "toolbar" : $"dropdown row={row}";
+        LogDiagnostic($"car-selection source={source} car={GridDiagnostics.ContentId(car.Id)}");
+    }
+
+    private void LogGrid(string action)
+    {
+        if (AdvancedDiagnosticsEnabled)
+            LogDiagnostic($"grid action={action} rows={Grid.Count} {GridDiagnostics.Grid(Grid.Select(row => row.ToPreset()))}");
+    }
+
+    private void LogGridChange(string action, GridSlotViewModel row)
+    {
+        if (AdvancedDiagnosticsEnabled && !_applyingCarToAllSlots)
+            LogDiagnostic($"grid-change action={action} rows={Grid.Count} {GridDiagnostics.Row(row.Index, row.ToPreset())}");
+    }
+
+    private void LogEntryList(StagedInstance instance, string source)
+    {
+        if (AdvancedDiagnosticsEnabled)
+            LogDiagnostic($"entry-list source={source} {GridDiagnostics.EntryList(instance)}");
     }
 
     public async Task InitializeAsync(ApplicationSettings? settings = null)
@@ -1183,9 +1216,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return RaceControlWebActionResult.Success("Server stopped.");
             case RaceControlWebAction.RestartServer:
                 if (ActiveHosting?.Internet == true)
+                {
+                    LogDiagnostic("restart source=web result=blocked reason=internet");
                     return RaceControlWebActionResult.Rejected("Restart an internet server from the desktop launcher.");
+                }
                 if (!RestartCommand.CanExecute(null))
+                {
+                    LogDiagnostic("restart source=web result=blocked reason=not-ready");
                     return RaceControlWebActionResult.Rejected("The server cannot be restarted right now.");
+                }
                 return await RestartServerAsync(fromWeb: true)
                     ? RaceControlWebActionResult.Success("Server restarted.")
                     : RaceControlWebActionResult.Rejected(StatusText);
@@ -1469,6 +1508,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         EnsureTwoSlots();
         SelectedGridSlot = Grid.FirstOrDefault();
+        LogGrid("preset");
         OnPropertyChanged(nameof(EventTitle));
         OnPropertyChanged(nameof(EffectiveGridSummary));
         OnPropertyChanged(nameof(SelectedTrackDetails));
@@ -1911,8 +1951,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void AddSlot(GridSlotPreset? source = null)
     {
         source ??= SelectedGridSlot?.ToPreset() ?? Grid.LastOrDefault()?.ToPreset() ?? new GridSlotPreset();
-        SelectedGridSlot = AppendGridSlot(source);
+        var added = AppendGridSlot(source);
+        SelectedGridSlot = added;
         OnGridChanged();
+        LogGridChange("add", added);
     }
 
     private GridSlotViewModel AppendGridSlot(GridSlotPreset source)
@@ -1955,6 +1997,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReindexGrid();
         SelectedGridSlot = Grid[Math.Min(index, Grid.Count - 1)];
         OnGridChanged();
+        LogGridChange("remove", selected);
     }
 
     private bool CanRemoveSelectedSlot()
@@ -1981,6 +2024,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Grid.Move(current, destination);
         ReindexGrid();
+        LogGridChange($"move fromRow={current + 1}", Grid[destination]);
         RaiseCommandStates();
     }
 
@@ -2016,6 +2060,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         ReindexGrid();
         OnGridChanged();
+        LogGrid("fill");
     }
 
     private void RandomizeSkins()
@@ -2046,11 +2091,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _applyingCarToAllSlots = false;
             }
             RefreshRegistrations();
+            LogGrid("apply-all");
             StatusText = $"Set {car.DisplayName} on all {Grid.Count} slots.";
         }
         else if (SelectedGridSlot is { } slot)
         {
             slot.SelectedCar = car;
+            LogGridChange("apply-selected", slot);
             StatusText = $"Set {car.DisplayName} on slot {slot.Index}.";
         }
     }
@@ -2207,6 +2254,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectedGridSlot = Grid.FirstOrDefault(slot => slot.Mode != SlotMode.Spectator)
                            ?? Grid.FirstOrDefault();
         OnGridChanged();
+        LogGrid("replace");
     }
 
     private static GridSlotPreset CloneGridSlot(GridSlotPreset slot) => new()
@@ -2248,6 +2296,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnGridSlotPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        // Replacing the list of skins briefly clears the selection before the new skin is chosen.
+        if (AdvancedDiagnosticsEnabled && sender is GridSlotViewModel row
+            && (args.PropertyName == nameof(GridSlotViewModel.SelectedSkinId) && row.SelectedSkinId is not null
+                || args.PropertyName is nameof(GridSlotViewModel.SelectedCarId) or nameof(GridSlotViewModel.Mode)
+                    or nameof(GridSlotViewModel.FpsTeam) or nameof(GridSlotViewModel.BallastKg)
+                    or nameof(GridSlotViewModel.RestrictorPercent) or nameof(GridSlotViewModel.Difficulty)
+                    or nameof(GridSlotViewModel.Aggression)))
+            LogGridChange(args.PropertyName, row);
         if (args.PropertyName != nameof(GridSlotViewModel.Mode))
             return;
         OnPropertyChanged(nameof(EffectiveGridSummary));
@@ -2366,12 +2422,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SyncGridToPreset();
         var requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
         var staging = restart ?? Preset.ForStaging(isSimulation);
+        if (AdvancedDiagnosticsEnabled)
+            LogDiagnostic($"stage restart={restart is not null} simulation={isSimulation} rows={staging.Grid.Count} {GridDiagnostics.Grid(staging.Grid)}");
         if (isSimulation && staging.Grid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed) < 2)
             throw new InvalidOperationException("Accelerated simulation requires at least two bot-capable grid slots.");
         var result = _validator.Validate(staging, _catalog, requirement);
         Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
         if (!result.IsValid)
         {
+            LogDiagnostic($"stage result=invalid errors={result.ErrorCount}");
             SelectedPageIndex = 5;
             var errors = string.Join(Environment.NewLine, result.Messages
                 .Where(message => message.Severity == ValidationSeverity.Error)
@@ -2401,6 +2460,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement,
             reviewDownloads: items => DownloadReviewWindow.Review(items, ServerHosting.From(staging.Network)),
             stopBeforeReplace: restart is null ? null : StopForRestartAsync);
+        LogEntryList(instance, "generated");
         _stagedPreset = staging;
         CaptureLiveSlotRows(instance);
         RefreshRecentInstances();
@@ -2430,31 +2490,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> RestartServerAsync(bool fromWeb = false)
     {
-        if (_lastInstance is null)
-            return false;
+        string source = fromWeb ? "web" : SelectedPageIndex switch { 5 => "status", 6 => "live-race", _ => "desktop" };
+        void Trace(string detail)
+        {
+            if (AdvancedDiagnosticsEnabled)
+                LogDiagnostic($"restart source={source} {detail} state={_processController.State}");
+        }
 
+        if (_lastInstance is null)
+        {
+            Trace("result=blocked reason=no-instance");
+            return false;
+        }
+
+        string phase = "confirm";
         try
         {
             IsBusy = true;
             bool restartSimulation = _processController.IsSimulation;
-            if (!restartSimulation && !ConfirmHosting(_lastInstance.Hosting)) return false;
+            Trace($"result=attempt simulation={restartSimulation}");
+            if (!restartSimulation && !ConfirmHosting(_lastInstance.Hosting))
+            {
+                Trace("result=cancelled phase=confirm");
+                return false;
+            }
+            phase = "grid";
             SyncGridToPreset();
             var restart = _stagedPreset?.ForGridRestart(Preset);
             if (restart is not null)
             {
+                Trace("plan=restage reason=grid-or-wait-changed");
                 if (fromWeb && restart.Network.ReviewDownloads)
                 {
+                    Trace("result=blocked reason=download-review");
                     StatusText = "Restart from the desktop launcher to review downloads for the changed grid.";
                     return false;
                 }
+                phase = "stage";
                 StatusText = "Preparing the updated grid before restarting…";
                 _lastInstance = await StageAsync(restartSimulation, restart);
                 OnPropertyChanged(nameof(LastInstanceSummary));
             }
             else
             {
+                var reason = _stagedPreset is null ? "no-snapshot"
+                    : _stagedPreset.Id != Preset.Id || _stagedPreset.Mode != Preset.Mode ? "different-event" : "unchanged";
+                Trace($"plan=reuse reason={reason}");
+                LogEntryList(_lastInstance, "reused");
+                phase = "stop";
                 await _processController.StopAsync(_lastInstance.ShutdownFilePath);
             }
+            phase = "start";
             if (restartSimulation)
                 SimulationResults = null;
             InvalidateLiveTrackCache();
@@ -2471,15 +2557,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StatusText = restartSimulation ? "Race simulation restarted." : "Server restarted.";
             LiveControlStatus = "Waiting for restarted server telemetry…";
             SelectedPageIndex = 6;
-            return IsServerRunning;
+            bool running = IsServerRunning;
+            Trace(running ? "result=started" : "result=failed phase=start");
+            return running;
         }
         catch (OperationCanceledException)
         {
+            Trace($"result=cancelled phase={phase}");
             StatusText = "Restart cancelled.";
             return false;
         }
         catch (Exception exception)
         {
+            Trace($"result=failed phase={phase} error={exception.GetType().Name}");
             HandleException("Could not restart server", exception);
             return false;
         }
@@ -2838,6 +2928,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         int selectedSessionId = SelectedLiveCar?.SessionId ?? -1;
+        if (AdvancedDiagnosticsEnabled && IsServerRunning && GridDiagnostics.LiveGridChanged(LiveSnapshot, snapshot))
+            LogDiagnostic($"live-grid {GridDiagnostics.LiveGrid(snapshot)}");
         LiveSnapshot = snapshot;
         if (_lastChatCommand.HasValue && snapshot.LastCommand?.Id == _lastChatCommand)
         {
@@ -2971,19 +3063,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (JoinInfo is not { } join)
         {
             if (AdvancedDiagnosticsEnabled)
-                LogJoinDiagnostic($"join-from-this-pc result=unavailable {DescribeJoinState()}");
+                LogDiagnostic($"join-from-this-pc result=unavailable {DescribeJoinState()}");
             return;
         }
-        LogJoinDiagnostic("join-from-this-pc method=protocol-handler result=attempt");
+        LogDiagnostic("join-from-this-pc method=protocol-handler result=attempt");
         try
         {
             Process.Start(new ProcessStartInfo(join.ContentManagerLink) { UseShellExecute = true });
-            LogJoinDiagnostic("join-from-this-pc method=protocol-handler result=shell-accepted");
+            LogDiagnostic("join-from-this-pc method=protocol-handler result=shell-accepted");
             StatusText = $"Opening Content Manager to join {join.Endpoint}…";
         }
         catch (Win32Exception exception)
         {
-            LogJoinDiagnostic($"join-from-this-pc method=protocol-handler result=failed nativeError={exception.NativeErrorCode}");
+            LogDiagnostic($"join-from-this-pc method=protocol-handler result=failed nativeError={exception.NativeErrorCode}");
             // A portable copy can accept the join link as an argument without Windows registration.
             if (OpenContentManager(join.ContentManagerLink))
                 StatusText = $"Opening Content Manager to join {join.Endpoint}…";
@@ -2996,7 +3088,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ShareableJoinInfo is not { } join)
         {
             if (AdvancedDiagnosticsEnabled)
-                LogJoinDiagnostic($"{action} result=unavailable {DescribeJoinState()}");
+                LogDiagnostic($"{action} result=unavailable {DescribeJoinState()}");
             StatusText = (ActiveHosting?.Internet ?? InternetSelected)
                 ? "Start an internet race and wait for its public IPv4 address before copying an invite."
                 : "Choose a specific bind address and a valid HTTP port on the Network tab to copy join details.";
@@ -3008,14 +3100,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             Clipboard.SetText(text);
-            LogJoinDiagnostic($"{action} result=copied source={(UseConfiguredJoinInfo ? "configured" : "staged")}");
+            LogDiagnostic($"{action} result=copied source={(UseConfiguredJoinInfo ? "configured" : "staged")}");
             StatusText = JoinInfo is not null
                 ? $"{label} copied: {text}"
                 : $"{label} copied for the configured server: {text}. Start the server to accept connections.";
         }
         catch (System.Runtime.InteropServices.ExternalException exception)
         {
-            LogJoinDiagnostic($"{action} result=clipboard-failed hresult=0x{exception.HResult:X8}");
+            LogDiagnostic($"{action} result=clipboard-failed hresult=0x{exception.HResult:X8}");
             // Another app can hold the clipboard open briefly.
             StatusText = $"Could not copy to the clipboard ({exception.Message}). {label}: {text}";
         }
@@ -3023,16 +3115,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool OpenContentManager(string? joinLink = null)
     {
-        LogJoinDiagnostic($"open-content-manager result=attempt mode={(joinLink is null ? "open" : "join-fallback")}");
+        LogDiagnostic($"open-content-manager result=attempt mode={(joinLink is null ? "open" : "join-fallback")}");
         string? executable = _selectedContentManagerExecutable;
         if (File.Exists(executable))
-            LogJoinDiagnostic("content-manager lookup=previously-selected-executable");
+            LogDiagnostic("content-manager lookup=previously-selected-executable");
         else
             executable = InstallationLocator.FindContentManagerExecutable(Preset.AssettoCorsaRoot,
-                AdvancedDiagnosticsEnabled ? result => LogJoinDiagnostic($"content-manager {result}") : null);
+                AdvancedDiagnosticsEnabled ? result => LogDiagnostic($"content-manager {result}") : null);
         if (executable is null)
         {
-            LogJoinDiagnostic("content-manager picker=opened");
+            LogDiagnostic("content-manager picker=opened");
             var dialog = new OpenFileDialog
             {
                 Title = "Locate Content Manager",
@@ -3041,13 +3133,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             };
             if (dialog.ShowDialog() != true)
             {
-                LogJoinDiagnostic("content-manager picker=cancelled");
+                LogDiagnostic("content-manager picker=cancelled");
                 StatusText = "Content Manager location is unknown. Use Copy CM link or Copy address in Network → Joining.";
                 return false;
             }
 
             executable = _selectedContentManagerExecutable = dialog.FileName;
-            LogJoinDiagnostic("content-manager picker=selected");
+            LogDiagnostic("content-manager picker=selected");
         }
 
         try
@@ -3060,12 +3152,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (joinLink is not null)
                 startInfo.ArgumentList.Add(joinLink);
             Process.Start(startInfo);
-            LogJoinDiagnostic("open-content-manager result=shell-accepted");
+            LogDiagnostic("open-content-manager result=shell-accepted");
             return true;
         }
         catch (Win32Exception exception)
         {
-            LogJoinDiagnostic($"open-content-manager result=failed nativeError={exception.NativeErrorCode}");
+            LogDiagnostic($"open-content-manager result=failed nativeError={exception.NativeErrorCode}");
             StatusText = $"Could not open Content Manager ({exception.Message}). Use Copy CM link or Copy address in Network → Joining.";
             return false;
         }

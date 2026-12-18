@@ -123,7 +123,7 @@
                             <StackPanel>
                                 <TextBlock Text="Diagnostics" Style="{DynamicResource SectionTitle}" />
                                 <CheckBox Content="Enable advanced diagnostic log" IsChecked="{Binding Settings.AdvancedDiagnosticLogging}" />
-                                <TextBlock Text="Records join button availability and Content Manager launch results locally. Share race-control-diagnostics.log when reporting an issue."
+                                <TextBlock Text="Records car and skin IDs, grid changes, server entries, restarts, join controls and Content Manager launch results locally. Share race-control-diagnostics.log when reporting an issue."
                                            TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,6,0,8" />
                                 <Button Content="Open log folder" Click="OpenLogFolder_Click" HorizontalAlignment="Left" />
                             </StackPanel>

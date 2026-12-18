@@ -65,6 +65,9 @@ public sealed class GridRestartTests
         Assert.That(updated.ExecutablePath, Is.EqualTo(active.ExecutablePath));
         Assert.That(updated.ShutdownFilePath, Is.EqualTo(active.ShutdownFilePath));
         Assert.That(updated.SourceSlotIndexes, Is.EqualTo(new[] { 1, 2, 0 }));
+        var summary = GridDiagnostics.EntryList(updated);
+        Assert.That(summary, Does.Contain("CAR_0 row=2 model=car_a").And.Contain("CAR_1 row=3 model=car_c")
+            .And.Contain("CAR_2 row=1 model=car_a").And.Not.Contain("car_b"));
         Assert.That(IniDocument.Load(entries).Get("CAR_1", "MODEL"), Is.EqualTo("car_c"));
         Assert.That(IniDocument.Load(entries).Get("CAR_1", "BALLAST"), Is.EqualTo("15"));
         Assert.That(File.Exists(Path.Combine(active.RootPath, "content", "cars", "car_c", "data.acd")), Is.True);

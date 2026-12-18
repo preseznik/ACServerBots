@@ -4,10 +4,12 @@
 #:project ../AssettoServer.RaceControl/AssettoServer.RaceControl.csproj
 
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using AssettoServer.RaceControl;
+using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.ViewModels;
 
@@ -33,8 +35,17 @@ static class GridRestartTest
                 var first = new AcCar("original", "Original", "", "", "", [], "", null,
                     [new("red", "Red", null, null)], true, true, null, null, null, null, null, null);
                 var other = first with { Id = "replacement", Name = "Replacement", Skins = [new("blue", "Blue", null, null)] };
-                var row = new GridSlotViewModel(new GridSlotPreset { CarId = first.Id }, [first, other], 1);
-                vm.Grid.Add(row);
+                var paths = new RaceControlPaths();
+                if (!paths.IsPortable) throw new InvalidOperationException("Expected isolated test storage.");
+                var file = Path.Combine(paths.LogsDirectory, AdvancedDiagnosticLog.FileName);
+                var diagnostics = typeof(MainViewModel).GetMethod("SetAdvancedDiagnostics",
+                    BindingFlags.NonPublic | BindingFlags.Instance)!;
+                diagnostics.Invoke(vm, [true]);
+                vm.Cars.Add(first);
+                vm.Cars.Add(other);
+                vm.GridCarSearch = first.Id;
+                vm.AddGridCarCommand.Execute(null);
+                var row = vm.Grid.Single();
                 grid.Measure(new Size(1900, 400));
                 grid.Arrange(new Rect(0, 0, 1900, 400));
                 grid.UpdateLayout();
@@ -54,6 +65,22 @@ static class GridRestartTest
                 team.SelectedValue = FpsTeamAssignment.Team1;
                 if (row.ToPreset().FpsTeam != FpsTeamAssignment.Team1)
                     throw new InvalidOperationException("The selected FPS team did not reach the grid row.");
+                var log = File.ReadAllText(file);
+                foreach (var expected in new[]
+                {
+                    "car-selection source=toolbar car=original",
+                    "grid-change action=add rows=1 row=1 car=original",
+                    "grid-change action=SelectedCarId rows=1 row=1 car=replacement skin=blue",
+                    "grid-change action=Mode rows=1 row=1 car=replacement skin=blue mode=Fixed"
+                })
+                {
+                    if (!log.Contains(expected)) throw new InvalidOperationException($"Missing diagnostic: {expected}");
+                }
+                diagnostics.Invoke(vm, [false]);
+                car.SelectedItem = first;
+                if (row.SelectedCarId != first.Id || File.ReadAllText(file) != log)
+                    throw new InvalidOperationException("Opting out must stop diagnostics without blocking grid edits.");
+                Console.WriteLine("PASS Grid diagnostics record committed edits only while enabled.");
                 Console.WriteLine("PASS Grid dropdowns apply changes before Restart reads the row.");
                 app.Shutdown(0);
             }
