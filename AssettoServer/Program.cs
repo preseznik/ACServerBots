@@ -156,6 +156,10 @@ public static class Program
             Console.WriteLine(AssettoServer.Release.ReleaseIdentity.CapabilitiesJson);
             return;
         }
+#if RACECRAFT_TRAINING
+        if (Environment.GetEnvironmentVariable("ASRC_TRAINING") == "1")
+            Console.SetOut(Console.Error);
+#endif
         PortableServer.Initialize();
         SetupFluentValidation();
         SetupMetrics();

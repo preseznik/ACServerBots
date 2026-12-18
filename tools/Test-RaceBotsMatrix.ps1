@@ -11,6 +11,8 @@ param(
     [int[]] $Seeds = @(1, 2, 3),
     [ValidateSet('Efficient', 'Balanced', 'High')]
     [string] $PhysicsFidelity = 'Efficient',
+    [ValidateSet('Classic', 'LearnedRacecraft')]
+    [string] $DriverModel = 'Classic',
     [ValidateRange(0, 1)]
     [double] $BotAggression = 0.5,
     [ValidateRange(0, 1)]
@@ -211,6 +213,9 @@ foreach ($track in $tracks) {
         $preset.Sessions.PracticeEnabled = $false
         $preset.Sessions.RaceLaps = $RaceLaps
         $preset.Bots.Enabled = $true
+        if ($DriverModel -ne 'Classic') {
+            $preset.Bots.DriverModel = [Enum]::Parse([AssettoServer.Shared.Model.RaceDriverModel], $DriverModel)
+        }
         $preset.Bots.Aggression = $BotAggression
         $preset.Bots.Difficulty = $skill
         $preset.Bots.PhysicsFidelity = $fidelity
@@ -291,6 +296,7 @@ foreach ($track in $tracks) {
             $inputs = $inputs | ConvertTo-Json -Compress
             [IO.File]::WriteAllText((Join-Path $runOutput 'inputs.json'), $inputs)
             $summary = Get-Content -Raw -LiteralPath $summaryPath | ConvertFrom-Json
+            $recoveries = [int]$summary.physics.totalRecoveries + [int]$summary.racecraft.fieldRecoveries
             $anomalyNames = @($summary.anomalies.PSObject.Properties | Where-Object Value -GT 0 |
                 ForEach-Object Name)
             $hardFailureNames = @($anomalyNames | Where-Object { $_ -in $hardAnomalies })
@@ -314,7 +320,7 @@ foreach ($track in $tracks) {
                     $delta = $pace - $baselinePace
                     if ($delta -ge 0) { $regressions += 'pace' }
                 }
-                if ($summary.physics.totalRecoveries -gt $before.physics.totalRecoveries) { $regressions += 'recoveries' }
+                if ($recoveries -gt $before.physics.totalRecoveries) { $regressions += 'recoveries' }
                 if ($summary.physics.overturnedBots -gt $before.physics.overturnedBots) { $regressions += 'overturns' }
                 if ($summary.contactEpisodesPer100VehicleKilometers -gt $before.contactEpisodesPer100VehicleKilometers) {
                     $regressions += 'contact rate'
@@ -333,6 +339,8 @@ foreach ($track in $tracks) {
                     if ($target -and $null -ne $pace -and $pace -gt $target * 1.03) { $regressions += 'GT3 target' }
                 }
             }
+            if ($DriverModel -eq 'LearnedRacecraft' -and ($summary.driverModel -ne $DriverModel -or
+                $summary.modelDecisions -lt 1 -or $summary.driverFailure)) { $regressions += 'model fallback' }
             $passed = $regressions.Count -eq 0 -and $process.ExitCode -eq 0 -and $summary.status -eq 'completed' -and
                 $completeResults -eq $summary.botCount -and $rejectedAnomalies.Count -eq 0
             $runs.Add([pscustomobject]@{
@@ -347,10 +355,17 @@ foreach ($track in $tracks) {
                 MedianBestMs = $pace
                 BaselineMs = $baselinePace
                 DeltaMs = $delta
-                Recoveries = $summary.physics.totalRecoveries
+                Recoveries = $recoveries
                 Overturns = $summary.physics.overturnedBots
                 MaxCompression = $summary.physics.maximumSuspensionCompression
                 ContactsPer100Km = $summary.contactEpisodesPer100VehicleKilometers
+                DriverModel = $summary.driverModel
+                IncidentsPer100Km = $summary.racecraft.incidentsPer100Km
+                CleanPasses = $summary.racecraft.cleanPasses
+                Attacks = $summary.racecraft.attacks
+                LegalDefences = $summary.racecraft.legalDefences
+                Challenges = $summary.racecraft.challenges
+                ModelP99Us = $summary.modelP99Microseconds
                 Regressions = $regressions -join ', '
                 Bots = $summary.botCount
                 Status = $summary.status
@@ -429,6 +444,15 @@ foreach ($run in $runs) {
     $anomalies = if ([string]::IsNullOrWhiteSpace($run.Anomalies)) { 'none' } else { $run.Anomalies }
     $rate = if ($null -ne $run.ContactsPer100Km) { [Math]::Round($run.ContactsPer100Km, 2) }
     [void]$markdown.AppendLine("| $($run.Track) | $($run.Seed) | $($run.Skill) | $($run.Bots) | $($run.MedianBestMs) | $($run.BaselineMs) | $($run.DeltaMs) | $($run.Recoveries) | $rate | $($run.Status) | $($run.SimulatedSeconds) | $($run.WallSeconds) | $($run.Factor)x | $($run.Passes) | $anomalies | $($run.Regressions) | $result |")
+}
+if ($runs | Where-Object { $null -ne $_.IncidentsPer100Km }) {
+    [void]$markdown.AppendLine()
+    [void]$markdown.AppendLine('| Track | Seed | Skill | AI | Physical incidents/100 km | Clean passes/attacks | Legal defences/challenges | Model p99 (µs) |')
+    [void]$markdown.AppendLine('|---|---|---|---|---|---|---|---|')
+    foreach ($run in $runs | Where-Object { $null -ne $_.IncidentsPer100Km }) {
+        $rate = [Math]::Round($run.IncidentsPer100Km, 2)
+        [void]$markdown.AppendLine("| $($run.Track) | $($run.Seed) | $($run.Skill) | $($run.DriverModel) | $rate | $($run.CleanPasses)/$($run.Attacks) | $($run.LegalDefences)/$($run.Challenges) | $($run.ModelP99Us) |")
+    }
 }
 $failed = @($runs | Where-Object { -not $_.Passed })
 [void]$markdown.AppendLine()

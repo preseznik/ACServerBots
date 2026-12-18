@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:controls="clr-namespace:AssettoServer.RaceControl.Controls"
         xmlns:models="clr-namespace:AssettoServer.RaceControl.Core.Models;assembly=AssettoServer.RaceControl.Core"
+        xmlns:shared="clr-namespace:AssettoServer.Shared.Model;assembly=AssettoServer.RaceControl.Core"
         mc:Ignorable="d"
         Title="AssettoServer Race Control"
         Foreground="{DynamicResource TextBrush}"
@@ -1134,6 +1135,13 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Racecraft" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Opponent AI" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="OpponentAi" SelectedValuePath="Tag" Margin="0,2,0,10"
+                                              SelectedValue="{Binding Preset.Bots.DriverModel, Mode=TwoWay}"
+                                              ToolTip="Applies to the next staged event. Learned Racecraft supports up to eight Mazda MX-5 Cup drivers at Magione with Balanced physics at 60 Hz. Other events use Classic.">
+                                        <ComboBoxItem Tag="{x:Static shared:RaceDriverModel.Classic}" Content="Classic" />
+                                        <ComboBoxItem Tag="{x:Static shared:RaceDriverModel.LearnedRacecraft}" Content="Learned Racecraft (Experimental)" />
+                                    </ComboBox>
                                     <Grid ToolTip="Baseline bot pace from 0 to 1. Higher skill carries more speed through corners and brakes later. A per-car Grid value overrides it.">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="Skill" Style="{StaticResource FieldLabel}" />

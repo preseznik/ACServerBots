@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Players;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Validation;
 
@@ -28,6 +29,13 @@ public sealed class RaceControlValidator
             "Fps", "FPS assets are not installed. Use Local Installations to install the optional FPS client pack.");
         int racingSlotCount = preset.Grid.Count(slot => slot.Mode != SlotMode.Spectator);
         int spectatorSlotCount = preset.Grid.Count - racingSlotCount;
+        if (!isFps && preset.Bots.Enabled)
+        {
+            ErrorIf(messages, !Enum.IsDefined(preset.Bots.DriverModel), "Bots", "Unknown opponent AI.");
+            if (preset.Bots.DriverModel == RaceDriverModel.LearnedRacecraft
+                && ServerConfigurationRenderer.DriverFallbackReason(preset) is { } reason)
+                messages.Add(new(ValidationSeverity.Warning, "Bots", $"{reason} This event will use Classic."));
+        }
         if (racingSlotCount < 2)
         {
             messages.Add(new(ValidationSeverity.Error, "Grid", "At least two racing grid slots are required."));

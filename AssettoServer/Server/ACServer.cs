@@ -333,6 +333,14 @@ public class ACServer : BackgroundService, IHostedLifecycleService
         try
         {
             _runtimeOptions.SimulationReady.Wait(stoppingToken);
+#if RACECRAFT_TRAINING
+            if (Environment.GetEnvironmentVariable("ASRC_TRAINING") == "1")
+            {
+                _aiBehavior.Value.RunTraining(clock, stoppingToken);
+                _applicationLifetime.StopApplication();
+                return;
+            }
+#endif
             var paceClock = Stopwatch.StartNew();
             double paceTarget = _runtimeOptions.TargetRealTimeFactor;
             long paceSimulationAnchor = clock.ElapsedMilliseconds;

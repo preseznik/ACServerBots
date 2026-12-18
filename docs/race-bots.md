@@ -58,6 +58,8 @@ Bots reduce line variation through demanding bends. Before committing to a movin
 
 ## Configuration
 
+The optional [Learned Racecraft driver](learned-racecraft.md) uses `AiParams.Race.DriverModel: LearnedRacecraft`. Set `DriverModel` to `Classic` or omit it to keep the default. The choice applies to all race bots at the next event start. The server checks the circuit, cars, grid size, physics fidelity and update rate before loading the model.
+
 When `RequiredRacePlayers` holds a race start or restart, the server sends the ready and required driver counts through CSP client messages. The in-game driving HUD shows **Waiting for drivers (1/2)** for one ready driver out of two and clears the notice when the gate releases. This display needs `EnableClientMessages`, which Race Control enables for its racing presets.
 
 Race Control also supports `Spectator` grid entries. They render as `SPECTATOR_MODE=1` with `AI=none`, remain available as CSP camera-only network slots, and are excluded from bot simulation, physical grid capacity, timing, classification, DNF handling, and race-over checks. Spectator rows are always staged after racing rows so they cannot displace a valid `AC_START_n` position.
@@ -75,6 +77,7 @@ AiParams:
   UseParodyNames: false
   MaxSpeedKph: 160
   Race:
+    DriverModel: Classic
     Difficulty: 0.75
     Aggression: 0.50
     StartSplinePointId: 0

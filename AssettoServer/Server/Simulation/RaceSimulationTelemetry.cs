@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AssettoServer.Server.Ai;
 using AssettoServer.Server.Ai.Physics;
 using AssettoServer.Server.Configuration;
 using AssettoServer.Server.Runtime;
@@ -25,6 +26,9 @@ public sealed class RaceSimulationTelemetry : IHostedService
     private readonly SessionManager _sessionManager;
     private readonly RaceBotPhysicsWorld _physicsWorld;
     private readonly ACServer _server;
+    private readonly AiBehavior _behavior;
+    private readonly List<AiState> _racers = [];
+    private RacecraftMetrics? _racecraft;
     private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly Stopwatch _wallClock = new();
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web)
@@ -68,6 +72,7 @@ public sealed class RaceSimulationTelemetry : IHostedService
         EntryCarManager entryCarManager,
         SessionManager sessionManager,
         RaceBotPhysicsWorld physicsWorld,
+        AiBehavior behavior,
         ACServer server,
         IHostApplicationLifetime applicationLifetime)
     {
@@ -76,6 +81,7 @@ public sealed class RaceSimulationTelemetry : IHostedService
         _entryCarManager = entryCarManager;
         _sessionManager = sessionManager;
         _physicsWorld = physicsWorld;
+        _behavior = behavior;
         _server = server;
         _applicationLifetime = applicationLifetime;
         _server.Update += OnServerUpdate;
@@ -141,6 +147,8 @@ public sealed class RaceSimulationTelemetry : IHostedService
             }
             CompleteStoppedObstacleEpisode("session_changed");
             _sessionGeneration++;
+            if (args.NextSession.Configuration.Type == SessionType.Race)
+                _racecraft = null;
             _previous.Clear();
             _lastMovingAt.Clear();
             _botStatistics.Clear();
@@ -244,6 +252,7 @@ public sealed class RaceSimulationTelemetry : IHostedService
                 return;
 
             CaptureEvents();
+            ScoreRacecraft();
             CaptureSample(force: false);
 
             if (HasCompletedRace())
@@ -268,6 +277,26 @@ public sealed class RaceSimulationTelemetry : IHostedService
                 return;
             }
         }
+    }
+
+    private void ScoreRacecraft()
+    {
+        var session = _sessionManager.CurrentSession;
+        if (session.Configuration.Type != SessionType.Race
+            || _sessionManager.ServerTimeMilliseconds < session.StartTimeMilliseconds
+            || _physicsWorld.Hillclimb.HasValue
+            || _entryCarManager.EntryCars.Count(c => !c.IsSpectator) > RaceDriverSupport.MaximumParticipants) return;
+        _racers.Clear();
+        foreach (var car in _entryCarManager.EntryCars)
+        {
+            if (!car.AiControlled || car.IsSpectator) continue;
+            if (session.Results?.TryGetValue(car.SessionId, out var result) == true
+                && (result.HasCompletedLastLap || result.IsDnf)) continue;
+            if (car.GetClosestAiState(default).AiState is { Initialized: true } state)
+                _racers.Add(state);
+        }
+        _racecraft ??= new RacecraftMetrics((a, b, gap) => WriteEvent("vehicle_contact", new { a, b, gap }));
+        _racecraft.Update(_sessionManager.ServerTimeMilliseconds, _racers, _physicsWorld);
     }
 
     private bool HasReachedLapLimit()
@@ -511,7 +540,8 @@ public sealed class RaceSimulationTelemetry : IHostedService
     private void TrackAnomalies(EntryCar car, RaceAiStateSnapshot ai, RaceBotPhysicsState physics,
         RaceBotPhysicsTelemetry telemetry, long now)
     {
-        if (ai.CurrentSpeed >= 0.5f)
+        if (ai.CurrentSpeed >= 0.5f || car.GetRaceControlMode() == RaceControlBotControlMode.Stopped
+            || _sessionManager.CurrentSession.IsStoppedByRaceControl)
             _lastMovingAt[car.SessionId] = now;
         else if (!_lastMovingAt.ContainsKey(car.SessionId))
             _lastMovingAt[car.SessionId] = _sessionManager.CurrentSession.StartTimeMilliseconds;
@@ -590,6 +620,13 @@ public sealed class RaceSimulationTelemetry : IHostedService
             passCommits = _totals.Values.Sum(value => value.PassCommits),
             separatedPasses = _totals.Values.Sum(value => value.SeparatedPasses),
             completedPasses = _totals.Values.Sum(value => value.CompletedPasses),
+            driverModel = _behavior.Driver is { Failure: null } ? "LearnedRacecraft" : "Classic",
+            driverFailure = _behavior.DriverFailure,
+            modelDecisions = _behavior.Driver?.Decisions ?? 0,
+            modelFrames = _behavior.Driver?.Frames ?? 0,
+            modelActions = _behavior.Driver?.ActionCounts,
+            modelP99Microseconds = _behavior.Driver?.P99Microseconds() ?? 0,
+            racecraft = _racecraft?.Summary(),
             stoppedObstaclePassCommits = _totals.Values.Sum(value =>
                 value.StoppedObstaclePassCommits),
             stoppedObstaclePassesCompleted = _totals.Values.Sum(value =>

@@ -13,6 +13,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="..\AssettoServer\Server\Ai\Physics\AcCarPhysicsReader.cs" Link="Content\AcCarPhysicsReader.cs" />
     <Compile Include="..\AssettoServer.Shared\Model\LiveRaceActivity.cs" Link="Runtime\LiveRaceActivity.cs" />
+    <Compile Include="..\AssettoServer.Shared\Model\RaceDriverModel.cs" Link="Models\RaceDriverModel.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\Fps\*.kn5" />

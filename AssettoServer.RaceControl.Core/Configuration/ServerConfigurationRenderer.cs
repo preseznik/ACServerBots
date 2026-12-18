@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.Server.Ai.Physics;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Configuration;
 
@@ -17,6 +18,18 @@ public sealed record RenderedServerConfiguration(
 
 public sealed class ServerConfigurationRenderer
 {
+    internal static string? DriverFallbackReason(RaceControlPreset preset)
+    {
+        var reason = RaceDriverSupport.UnsupportedReason(preset.TrackId, preset.TrackLayoutId,
+            preset.Grid.Where(slot => slot.Mode != SlotMode.Spectator).Select(slot => slot.CarId),
+            preset.Bots.UpdateHz, preset.Bots.PhysicsFidelity == PhysicsFidelity.Balanced);
+        if (reason != null) return reason;
+        // A host can point a newer launcher at a pre-model server with the same version.
+        return Release.ReleaseIdentity.IsReleaseBuild || File.Exists(Path.Combine(preset.ServerPayloadPath, "race-control-server.json"))
+            ? Release.ReleaseIdentity.ValidateServer(preset.ServerPayloadPath, requireLearnedRacecraft: true)
+            : null;
+    }
+
     public RenderedServerConfiguration Render(RaceControlPreset preset, AcContentCatalog catalog,
         int? physicalGridSlotLimit = null, RaceStartRequirement? startRequirement = null)
     {
@@ -225,6 +238,9 @@ public sealed class ServerConfigurationRenderer
         if (preset.Mode == EventMode.Racing && preset.Network.ReviewDownloads)
             Line("EnableServerDetails: true");
         bool internet = preset.Mode == EventMode.Racing && preset.Network.IsInternet;
+        // Only a staged AI=auto entry can be taken over. Reserved cars render as AI=none.
+        int auto = preset.Mode == EventMode.Racing && preset.Bots.Enabled
+            ? racingGrid.Count(slot => slot.Mode == SlotMode.Auto && RenderGuids(preset, slot).Length == 0) : 0;
         Line($"UseSteamAuth: {Lower(internet)}");
         Line($"EnableUPnP: {Lower(internet && preset.Network.EnableUpnp)}");
         if (internet)
@@ -232,8 +248,6 @@ public sealed class ServerConfigurationRenderer
             Line("RaceControlInternet: true");
             int fixedBots = preset.Bots.Enabled
                 ? racingGrid.Count(slot => slot.Mode == SlotMode.Fixed && RenderGuids(preset, slot).Length == 0) : 0;
-            int auto = preset.Bots.Enabled
-                ? racingGrid.Count(slot => slot.Mode == SlotMode.Auto && RenderGuids(preset, slot).Length == 0) : 0;
             if (fixedBots == racingGrid.Count)
                 throw new InvalidOperationException("Internet races need at least one driver slot. Change a fixed bot to Auto or Human.");
             int drivers = racingGrid.Count - fixedBots;
@@ -268,6 +282,9 @@ public sealed class ServerConfigurationRenderer
         if (raceBots)
             Line("  MaxSpeedVariationPercent: 0");
         Line("  Race:");
+        if (raceBots && preset.Bots.DriverModel == RaceDriverModel.LearnedRacecraft
+            && DriverFallbackReason(preset) == null)
+            Line($"    DriverModel: {preset.Bots.DriverModel}");
         Line($"    Difficulty: {preset.Bots.Difficulty.ToString("0.00", invariant)}");
         Line($"    DifficultyVariancePercent: {preset.Bots.DifficultyVariancePercent.ToString("0.##", invariant)}");
         Line($"    Aggression: {preset.Bots.Aggression.ToString("0.00", invariant)}");
@@ -279,7 +296,7 @@ public sealed class ServerConfigurationRenderer
         Line($"      Fidelity: {preset.Bots.PhysicsFidelity}");
         Line("      AssetFile: race-physics.bin");
         Line($"      Friction: {preset.Bots.SurfaceFriction.ToString("0.###", invariant)}");
-        Line($"    AllowMidRaceBotTakeover: {Lower(preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.AllowMidRaceTakeover)}");
+        Line($"    AllowMidRaceBotTakeover: {Lower(auto > 0 && preset.Bots.AllowMidRaceTakeover)}");
         Line($"    JoinSlotSelection: {preset.Bots.JoinSlotSelection}");
         Line($"    RestartSessionOnFirstHumanConnect: {Lower(startRequirement.Count == 0 && preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.RestartWhenFirstHumanConnects)}");
         if (raceBots)

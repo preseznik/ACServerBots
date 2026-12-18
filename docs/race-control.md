@@ -230,6 +230,8 @@ Firearm damage uses a server-authoritative effective-range profile evaluated at 
 
 ## Menus and settings
 
+Under **Race Bots → Racecraft → Opponent AI**, choose **Classic** (the default) or **Learned Racecraft (Experimental)** for the next staged event. The experimental driver supports up to eight racing participants, all in the Mazda MX-5 Cup at Magione, with Balanced physics at 60 Hz. Human slots count toward eight. Spectators do not. Unsupported events show a warning and run Classic. The saved choice stays intact. See [Learned Racecraft](learned-racecraft.md) for the test results and limits.
+
 The native menu bar groups event actions under **File**, appearance under **View**, process actions under **Server**, and documentation under **Help**. The cog button in the header and `Ctrl+,` both open application settings. `Ctrl+N` creates a new race and `Ctrl+S` saves the current preset.
 
 **View → Theme** switches the launcher immediately. **Night Stint** opens a dark circuit gallery with orange accents. **Pit Wall** pairs a list with a large preview. **Works** uses a light timing table and a navy sidebar. **Legacy** retains the original navigation and dropdown, including System, Light and Dark under **View → Legacy colors**. System follows Windows at startup.

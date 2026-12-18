@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Models;
 
@@ -178,6 +179,7 @@ public sealed class ConditionOptions
 
 public sealed class BotOptions
 {
+    public RaceDriverModel DriverModel { get; set; } = RaceDriverModel.Classic;
     public bool Enabled { get; set; } = true;
     public double Difficulty { get; set; } = 0.75;
     public double DifficultyVariancePercent { get; set; } = 10;

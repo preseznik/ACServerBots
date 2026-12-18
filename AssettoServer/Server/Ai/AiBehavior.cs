@@ -21,7 +21,7 @@ using Serilog;
 
 namespace AssettoServer.Server.Ai;
 
-public class AiBehavior : BackgroundService
+public partial class AiBehavior : BackgroundService
 {
     private readonly ACServerConfiguration _configuration;
     private readonly SessionManager _sessionManager;
@@ -30,6 +30,9 @@ public class AiBehavior : BackgroundService
     private readonly HttpInfoCache _httpInfoCache;
     private readonly RaceSplineLayout? _raceLayout;
     private readonly RaceBotPhysicsWorld? _racePhysicsWorld;
+    internal RacecraftDriver? Driver { get; }
+    private readonly string? _driverStartupFailure;
+    internal string? DriverFailure => Driver?.Failure ?? _driverStartupFailure;
     private readonly ServerRuntimeOptions _runtimeOptions;
     private readonly IRaceRandomSource _random;
     private readonly HashSet<byte> _frozenBotSessionIds = [];
@@ -69,6 +72,7 @@ public class AiBehavior : BackgroundService
         {
             if (_racePhysicsWorld == null)
                 throw new ConfigurationException("Race bot rigid-body world is not registered");
+            Driver = RacecraftDriver.Create(_configuration, out _driverStartupFailure);
             bool hillclimb = _racePhysicsWorld.Hillclimb.HasValue;
             if (hillclimb && _configuration.Server.Race is { } race && (race.IsTimedRace || race.Laps != 1))
                 throw new ConfigurationException("A hillclimb race must be configured as one point-to-point run");
@@ -150,6 +154,7 @@ public class AiBehavior : BackgroundService
             if (entryCar.AiControlled)
                 entryCar.AiObstacleDetection();
         }
+        Driver?.EndFrame();
 
         if (_configuration.Extra.AiParams.Debug)
             SendDebugPackets();
@@ -600,7 +605,8 @@ public class AiBehavior : BackgroundService
                 Vector3.Transform(Vector3.UnitZ, gridPose.Orientation), pointId, distanceSquared);
             Log.Debug("Race grid position {GridIndex} -> slot {SessionId}, spline point {PointId}",
                 gridIndex, car.SessionId, pointId);
-            car.PrepareSingleAiState(pointId, _raceLayout, gridPose);
+            var state = car.PrepareSingleAiState(pointId, _raceLayout, gridPose);
+            state.Driver = freezeRoster ? Driver : null;
         }
 
         Log.Information("Race bot roster {State}: {BotCount} bots, {HumanSlots} human grid slots",

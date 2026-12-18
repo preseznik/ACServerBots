@@ -43,7 +43,7 @@ public readonly record struct RacePhysicsDiagnostics(int BotCount, float Minimum
     int LaunchedBots, long LaunchStepSpread, long StaticPairTests, long StaticManifolds,
     long VehicleManifolds);
 
-public sealed class RaceBotPhysicsWorld : IDisposable
+public sealed partial class RaceBotPhysicsWorld : IDisposable
 {
     private const float OverturnedUprightDot = 0.25f;
     // Drive authority is already nearly exhausted below this attitude. Start recovery before a
@@ -109,6 +109,7 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         public required float ProtocolReferenceHeight { get; init; }
         public required float WheelbaseMeters { get; init; }
         public required float HalfWidthMeters { get; init; }
+        public required float HalfLengthMeters { get; init; }
         public required RaceWheelCollider[] Wheels { get; init; }
     }
 
@@ -221,6 +222,7 @@ public sealed class RaceBotPhysicsWorld : IDisposable
     }
 
     public float GetVehicleHalfWidthMeters(string model) => GetCollider(model).HalfWidthMeters;
+    internal float GetVehicleHalfLengthMeters(string model) => GetCollider(model).HalfLengthMeters;
 
     public bool IsBotRaceObstacleEligible(byte sessionId)
     {
@@ -232,13 +234,14 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             var chassisOrigin = GetChassisOrigin(record, body);
             return IsRaceObstacleEligible(record.GroundedWheelCount,
                 Math.Abs(chassisOrigin.Y - record.RoadSurfaceHeight),
-                record.RecoveryCooldownRemainingSeconds);
+                record.RecoveryCooldownRemainingSeconds, record.IsHeld && record.Control.Stop);
         }
     }
 
     internal static bool IsRaceObstacleEligible(int groundedWheelCount,
-        float heightErrorMeters, float recoveryCooldownSeconds) =>
-        groundedWheelCount >= MinimumRaceObstacleGroundedWheels
+        float heightErrorMeters, float recoveryCooldownSeconds, bool stoppedByHost = false) =>
+        // STOP before launch holds the body without running the suspension raycasts.
+        (stoppedByHost || groundedWheelCount >= MinimumRaceObstacleGroundedWheels)
         && float.IsFinite(heightErrorMeters)
         && heightErrorMeters <= MaximumRaceObstacleHeightErrorMeters
         && recoveryCooldownSeconds <= 0;
@@ -369,10 +372,8 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             foreach (var record in _bodies.Values.Where(x => x.IsBot))
                 ApplyControl(record, deltaSeconds);
             _simulation.Timestep(deltaSeconds, _dispatcher);
-            foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, IsHeld: true }))
+            foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, Control.Hold: true }))
                 HoldAtGrid(record);
-            foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, Control.Stop: true }))
-                StopBot(record);
             foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, IsHeld: false }))
                 RecoverTransientLaunch(record, deltaSeconds);
             foreach (var record in _bodies.Values.Where(x => x.IsBot))
@@ -511,6 +512,11 @@ public sealed class RaceBotPhysicsWorld : IDisposable
     public long GetVehicleContactManifoldCount(byte firstSessionId, byte secondSessionId) =>
         _contactMetrics.GetVehiclePairCount(firstSessionId, secondSessionId);
 
+    internal long GetTouchingCount(byte a, byte b) =>
+        Volatile.Read(ref _contactMetrics.Touching[(Math.Min(a, b) << 8) | Math.Max(a, b)]);
+
+    internal long TouchingManifolds => Interlocked.Read(ref _contactMetrics.TouchingManifolds);
+
     public bool WasVehicleContactRecent(byte firstSessionId, byte secondSessionId,
         long maximumStepAge = RaceBotMath.RecentVehicleContactStepWindow)
     {
@@ -540,12 +546,19 @@ public sealed class RaceBotPhysicsWorld : IDisposable
     {
         var body = _simulation.Bodies[record.Handle];
         var control = record.Control;
-        if (control.Hold)
+        if (control.Hold || control.Stop)
         {
             if (!record.IsHeld)
             {
                 record.IsHeld = true;
                 body.SetLocalInertia(default);
+            }
+            // STOP freezes the current pose, not the grid pose. A dynamic body
+            // with zero velocity but no suspension sinks one gravity step per tick.
+            if (!control.Hold)
+            {
+                StopBot(record);
+                return;
             }
             HoldAtGrid(record);
             record.LastLongitudinalAcceleration = 0;
@@ -559,12 +572,6 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             record.IsHeld = false;
             body.SetLocalInertia(record.DynamicInertia);
             body.Awake = true;
-        }
-
-        if (control.Stop)
-        {
-            StopBot(record);
-            return;
         }
 
         var orientation = body.Pose.Orientation;
@@ -1413,6 +1420,7 @@ public sealed class RaceBotPhysicsWorld : IDisposable
             ProtocolReferenceHeight = protocolReferenceHeight,
             WheelbaseMeters = GetWheelbaseMeters(wheels),
             HalfWidthMeters = GetVehicleHalfWidthMeters(chassisVertices, wheels),
+            HalfLengthMeters = chassisVertices.Max(vertex => Math.Abs(vertex.Z)),
             Wheels = wheels
         };
     }
@@ -1551,18 +1559,25 @@ public sealed class RaceBotPhysicsWorld : IDisposable
         public long StaticPairTests;
         public long StaticManifolds;
         public long VehicleManifolds;
+        public long TouchingManifolds;
         public readonly long[] VehiclePairManifolds = new long[1 << 16];
+        public readonly int[] Touching = new int[1 << 16];
         private readonly long[] _vehiclePairLastActiveStep = new long[1 << 16];
         private long _currentStep;
 
         public void BeginStep(long step) => Volatile.Write(ref _currentStep, step);
 
-        public void RecordVehiclePair(byte a, byte b)
+        public void RecordVehiclePair(byte a, byte b, bool touching)
         {
             int low = Math.Min(a, b);
             int high = Math.Max(a, b);
             int index = (low << 8) | high;
             Interlocked.Increment(ref VehiclePairManifolds[index]);
+            if (touching)
+            {
+                Interlocked.Increment(ref Touching[index]);
+                Interlocked.Increment(ref TouchingManifolds);
+            }
             Interlocked.Exchange(ref _vehiclePairLastActiveStep[index],
                 Volatile.Read(ref _currentStep));
         }
@@ -1684,7 +1699,14 @@ public sealed class RaceBotPhysicsWorld : IDisposable
                 Interlocked.Increment(ref _metrics.VehicleManifolds);
                 if (_collisionGroups.TryGetVehiclePair(pair.A.BodyHandle, pair.B.BodyHandle,
                         out var groupA, out var groupB))
-                    _metrics.RecordVehiclePair(groupA, groupB);
+                {
+                    // BEPU also reports empty and speculative manifolds between separated cars.
+                    // Keep the original callback counters for Classic and score actual touches separately.
+                    bool touching = false;
+                    for (int i = 0; i < manifold.Count; i++)
+                        touching |= manifold.GetDepth(ref manifold, i) >= -0.01f;
+                    _metrics.RecordVehiclePair(groupA, groupB, touching);
+                }
             }
             // The convex hull is the chassis, not a tyre. Let the race controller supply longitudinal
             // and lateral tyre forces while retaining friction for car-to-car and car-to-human impacts.

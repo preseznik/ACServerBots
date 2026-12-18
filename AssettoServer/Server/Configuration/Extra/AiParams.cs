@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
+using AssettoServer.Shared.Model;
 using JetBrains.Annotations;
 using YamlDotNet.Serialization;
 
@@ -41,6 +42,8 @@ public class RacePhysicsParams
 [UsedImplicitly(ImplicitUseKindFlags.Assign, ImplicitUseTargetFlags.WithMembers)]
 public class RaceAiParams
 {
+    [YamlMember(Description = "Opponent AI for race sessions. LearnedRacecraft is experimental and falls back to Classic on unsupported grids.")]
+    public RaceDriverModel DriverModel { get; init; } = RaceDriverModel.Classic;
     [YamlMember(Description = "Overall race pace from 0 (slowest) to 1 (fastest)")]
     public float Difficulty { get; init; } = 0.75f;
     [YamlMember(Description = "Deterministic per-slot skill variance as a percentage of Difficulty; explicit entry-list overrides take priority")]

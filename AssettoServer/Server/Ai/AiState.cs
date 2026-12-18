@@ -20,7 +20,7 @@ using SunCalcNet.Model;
 
 namespace AssettoServer.Server.Ai;
 
-public class AiState : IDisposable
+public partial class AiState : IDisposable
 {
     public CarStatus Status { get; } = new();
     public bool Initialized { get; private set; }
@@ -151,7 +151,11 @@ public class AiState : IDisposable
     private readonly IRaceRandomSource _random;
 
     private readonly record struct RaceParticipantSnapshot(EntryCar Car, AiState? AiState,
-        CarStatus Status, float Speed, RaceSplineProjection? Projection = null);
+        CarStatus Status, float Speed, RaceSplineProjection? Projection = null)
+    {
+        public bool ExternallyControlled => AiState == null
+            || Car.GetRaceControlMode() != RaceControlBotControlMode.Automatic;
+    }
 
     private readonly record struct RaceObstacleCandidate(RaceParticipantSnapshot Participant,
         float ClearanceMeters, float LongitudinalMeters, float LateralOffsetMeters,
@@ -302,6 +306,9 @@ public class AiState : IDisposable
             : new RaceLapTracker(_configuration.Extra.AiParams.Race.StartSplinePointId, _raceLayout.LengthMeters);
         _raceLapStartedAt = _sessionManager.ServerTimeMilliseconds;
         _hillclimbStartedAt = null;
+        _manualRepositions = 0;
+        FieldRecoveries = 0;
+        ResetRacecraft();
         _holdingForRaceStart = false;
         _gridLineMergePending = false;
         _gridLineMergeStarted = false;
@@ -417,6 +424,8 @@ public class AiState : IDisposable
     {
         if (!Initialized || _racePhysicsWorld == null || (uint)pointId >= _spline.Points.Length)
             throw new InvalidOperationException("Race Control can only teleport an initialized race bot");
+        _manualRepositions++;
+        ResetRacecraft();
         _junctionEvaluator.Clear();
         CurrentSplinePointId = pointId;
         if (!_junctionEvaluator.TryNext(pointId, out var nextPointId))
@@ -471,6 +480,7 @@ public class AiState : IDisposable
                                             + RaceBotMath.StoppedPassRecoveryCooldownMilliseconds;
 
         TeleportForRaceControl(recoveryPointId);
+        FieldRecoveries++;
         ref readonly var recoveryPoint = ref _spline.Points[recoveryPointId];
         _baseLateralOffsetMeters = GetRaceBaseLaneOffset(recoveryPoint);
         _lateralOffsetMeters = 0;
@@ -1116,6 +1126,14 @@ public class AiState : IDisposable
             float participantOffset = PhysicalLateralOffsetMeters
                                       + GetParticipantRelativeLateral(participant,
                                           relative, lateral);
+            // A second parked player can close the only exit from this grid row.
+            if (RacecraftLaunch && participant.ExternallyControlled
+                && RaceBotMath.IsStoppedObstacle(participant.Speed)
+                && Math.Abs(targetOffsetMeters - participantOffset)
+                < RaceBotMath.MinimumPassingSeparationMeters + PlayerSideReserveMeters
+                && RaceBotMath.IsInsidePassLaneReservation(longitudinal, 0,
+                    passTargetLongitudinalMeters, true))
+                return float.PositiveInfinity;
             float participantTargetOffset = participantOffset;
             if (participant.AiState is { Initialized: true } participantAi)
             {
@@ -1228,9 +1246,16 @@ public class AiState : IDisposable
         float minimumRightPassCenter;
         if (obstacle.IsStoppedCluster)
         {
-            float stoppedMargin = ownHalfWidthMeters
-                                  + RaceBotMath.StoppedObstacleSafetyMarginMeters
-                                  + RaceBotMath.StoppedObstacleTargetBufferMeters;
+            float stoppedMargin = (RacecraftLaunch
+                ? RaceBotMath.MinimumPassingSeparationMeters + PlayerSideReserveMeters
+                : ownHalfWidthMeters + RaceBotMath.StoppedObstacleSafetyMarginMeters)
+                + RaceBotMath.StoppedObstacleTargetBufferMeters;
+            // The traffic speed cap needs a full lane. A narrower reservation
+            // leaves the car waiting for clearance it can never achieve.
+            if (UsingRacecraft)
+                stoppedMargin = Math.Max(stoppedMargin, RaceBotMath.MinimumPassingSeparationMeters
+                    + PassingLineReserveMeters - ownHalfWidthMeters
+                    + (obstacle.Participant.AiState == null ? PlayerSideReserveMeters : 0));
             maximumLeftPassCenter = obstacle.EnvelopeMinimumEdgeMeters - stoppedMargin;
             minimumRightPassCenter = obstacle.EnvelopeMaximumEdgeMeters + stoppedMargin;
         }
@@ -1606,6 +1631,7 @@ public class AiState : IDisposable
         var passTarget = obstacle.PassTarget;
         if (_configuration.Extra.AiParams.Behavior != AiBehaviorMode.Race
             || (_gridLineMergePending && !stoppedObstacle)
+            || (UsingRacecraft && stoppedObstacle && !obstacle.Participant.ExternallyControlled)
             || (stoppedObstacle
                 && _sessionManager.ServerTimeMilliseconds < _stoppedPassRecoveryCooldownUntil)
             || (!allowCloseContact && !stoppedObstacle
@@ -1630,6 +1656,8 @@ public class AiState : IDisposable
                 Math.Max(RaceBotMath.StoppedObstaclePassPlanningDistanceMeters,
                     CurrentSpeed * 2f))
             : Math.Max(obstacle.PassTargetLongitudinalMeters + 10, Math.Max(60, PassPlanningSpeed * 4));
+        if (stoppedObstacle && UsingRacecraft)
+            corridorLookahead = obstacle.PassTargetLongitudinalMeters + 10;
         var corridor = GetPassCorridorWidths(corridorLookahead);
         float ownHalfWidth = _racePhysicsWorld?.GetVehicleHalfWidthMeters(EntryCar.Model) ?? 1;
         corridor = (RaceBotMath.LimitPassCorridorWidth(corridor.SideLeft, ownHalfWidth),
@@ -1670,6 +1698,21 @@ public class AiState : IDisposable
                                  || !HasReliablePredictivePassSurface(target, 3, ownHalfWidth)))
             return false;
 
+        CommitPass(obstacle, target, requiredSeparation, alternateTarget);
+        Log.Debug("Race bot {SessionId} committed {PassKind} pass of {TargetSessionId} at {Distance:F1} m: lane {Current:F2} -> {Target:F2} m, obstacle {Obstacle:F2} m, required separation {Required:F2} m, corridor L/R {Left:F2}/{Right:F2} m, cluster {ClusterSize}, planner {Planner}, prediction {PredictionHorizon:F1} s/{PredictionCandidates} candidates, cost {PredictionCost:F2}",
+            EntryCar.SessionId, stoppedObstacle ? "stopped-obstacle" : "racing",
+            passTarget.Car.SessionId, obstacle.ClearanceMeters,
+            _lateralOffsetMeters, target, obstacle.LateralOffsetMeters, requiredSeparation,
+            corridor.SideLeft, corridor.SideRight, obstacle.ClusterSize,
+            predictivePlanner ? "predictive" : "high-speed",
+            predictionHorizon, predictionCandidates, predictionCost);
+        return true;
+    }
+
+    private void CommitPass(RaceObstacle obstacle, float target, float requiredSeparation, float? alternateTarget)
+    {
+        var passTarget = obstacle.PassTarget;
+        bool stoppedObstacle = obstacle.IsStoppedCluster;
         _targetLateralOffsetMeters = target;
         _committedPassLateralOffsetMeters = target;
         _alternatePassLateralOffsetMeters = alternateTarget;
@@ -1681,6 +1724,14 @@ public class AiState : IDisposable
         _currentPassAccelerationClearanceRecorded = false;
         _passAccelerationClearanceSince = 0;
         _stoppedObstaclePass = stoppedObstacle;
+        // The normal straight launch needs 25 m. A parked player can be closer
+        // than that. Leave the launch line only after reserving a clear corridor.
+        _passingGridObstruction = stoppedObstacle && RacecraftLaunch;
+        if (_passingGridObstruction)
+        {
+            _gridLineMergePending = _gridLineMergeBlocked = false;
+            _gridPathBlend = 1;
+        }
         _requiredPassSeparationMeters = requiredSeparation;
         _passAccelerationSeparationMeters = RaceBotMath.PassAccelerationSeparation(
             requiredSeparation, stoppedObstacle);
@@ -1699,14 +1750,6 @@ public class AiState : IDisposable
                          + RaceBotMath.OvertakeCommitMilliseconds(
                              EntryCar.RaceAggression,
                              obstacle.ClearanceMeters);
-        Log.Debug("Race bot {SessionId} committed {PassKind} pass of {TargetSessionId} at {Distance:F1} m: lane {Current:F2} -> {Target:F2} m, obstacle {Obstacle:F2} m, required separation {Required:F2} m, corridor L/R {Left:F2}/{Right:F2} m, cluster {ClusterSize}, planner {Planner}, prediction {PredictionHorizon:F1} s/{PredictionCandidates} candidates, cost {PredictionCost:F2}",
-            EntryCar.SessionId, stoppedObstacle ? "stopped-obstacle" : "racing",
-            passTarget.Car.SessionId, obstacle.ClearanceMeters,
-            _lateralOffsetMeters, target, obstacle.LateralOffsetMeters, requiredSeparation,
-            corridor.SideLeft, corridor.SideRight, obstacle.ClusterSize,
-            predictivePlanner ? "predictive" : "high-speed",
-            predictionHorizon, predictionCandidates, predictionCost);
-        return true;
     }
 
     private bool IsBeingPassed(bool requireSeparation = false)
@@ -1809,6 +1852,7 @@ public class AiState : IDisposable
         _currentPassAccelerationClearanceRecorded = false;
         _passAccelerationClearanceSince = 0;
         _stoppedObstaclePass = false;
+        _passingGridObstruction = false;
         _requiredPassSeparationMeters = RaceBotMath.MinimumPassingSeparationMeters;
         _passAccelerationSeparationMeters = RaceBotMath.MinimumPassAccelerationSeparationMeters;
         _committedPassLateralOffsetMeters = _targetLateralOffsetMeters;
@@ -2029,6 +2073,14 @@ public class AiState : IDisposable
     public void DetectObstacles()
     {
         if (!Initialized) return;
+        if (Driver != null && (_sessionManager.CurrentSession.IsStoppedByRaceControl
+                               || EntryCar.GetRaceControlMode() != RaceControlBotControlMode.Automatic))
+        {
+            if (IsOvertaking) EndRaceOvertake(completed: false);
+            ResetRacecraft();
+            SetTargetSpeed(0);
+            return;
+        }
         if (_configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race
             && RaceBotMath.ShouldHoldForCountdown(_sessionManager.CurrentSession.Configuration.Type,
                 _sessionManager.ServerTimeMilliseconds, _sessionManager.CurrentSession.StartTimeMilliseconds))
@@ -2078,6 +2130,7 @@ public class AiState : IDisposable
         bool hasObstacle = false;
         bool passingWithSeparation = false;
         bool yieldingToPasser = false;
+        bool stoppedQueue = false;
 
         var splineLookahead = SplineLookahead();
         var playerObstacle = FindClosestPlayerObstacle();
@@ -2085,6 +2138,17 @@ public class AiState : IDisposable
         if (_configuration.Extra.AiParams.Behavior == AiBehaviorMode.Race)
         {
             UpdateBaseLaneOffset();
+            if (Driver != null)
+            {
+                if (TryPlanRacecraft(splineLookahead.MaxSpeed)) return;
+                _leavingRoom = false;
+                if (Driver.Failure != null)
+                {
+                    if (IsOvertaking) EndRaceOvertake(completed: false);
+                    ResetRacecraft();
+                    Driver = null;
+                }
+            }
             if (_overtakeTargetSessionId.HasValue && !IsCurrentRacePassTargetEligible())
             {
                 Log.Debug("Race bot {SessionId} abandoned pass of off-surface or recovering bot {TargetSessionId}",
@@ -2150,6 +2214,7 @@ public class AiState : IDisposable
                                          && _sessionManager.ServerTimeMilliseconds
                                          < _raceContactPersistenceUntil;
             bool rootStoppedObstacle = raceObstacle is { IsStoppedCluster: true };
+            stoppedQueue = rootStoppedObstacle || _stoppedObstaclePass;
             if (committedOvertake && UpdateStoppedPassContactRecovery())
                 committedOvertake = false;
             float aggression = EntryCar.RaceAggression;
@@ -2171,6 +2236,18 @@ public class AiState : IDisposable
                     || rootStoppedObstacle))
                 committedOvertake = TryBeginRaceOvertake(raceObstacle.Value,
                     persistThroughContact);
+
+            // Keep turning space if a player or a STOP command holds the row ahead.
+            if (RacecraftLaunch && !committedOvertake && raceObstacle is
+                {
+                    Participant.ExternallyControlled: true,
+                    Participant.Speed: < RaceBotMath.ImmobilizedRaceBotSpeedMetersPerSecond,
+                    ClearanceMeters: < RaceBotMath.RaceGridForwardLaunchDistanceMeters
+                })
+            {
+                SetTargetSpeed(0);
+                return;
+            }
 
             if (raceObstacle.HasValue
                 && raceObstacle.Value.ClearanceMeters <= RaceBotMath.EmergencyObstacleDistanceMeters
@@ -2246,9 +2323,21 @@ public class AiState : IDisposable
                      < RaceBotMath.FollowingDecisionDistance(CurrentSpeed,
                          raceObstacle.Value.Participant.Speed, aggression))
             {
-                targetSpeed = Math.Min(targetSpeed, RaceBotMath.FollowingTargetSpeed(CurrentSpeed,
-                    raceObstacle.Value.Participant.Speed, raceObstacle.Value.ClearanceMeters, aggression,
-                    _gridLineMergePending));
+                float followingSpeed = RacecraftLaunch && raceObstacle.Value.Participant.ExternallyControlled
+                    ? TrafficSpeedLimit()
+                    : RaceBotMath.FollowingTargetSpeed(CurrentSpeed, raceObstacle.Value.Participant.Speed,
+                        raceObstacle.Value.ClearanceMeters, aggression, _gridLineMergePending);
+                targetSpeed = Math.Min(targetSpeed, followingSpeed);
+                hasObstacle = true;
+            }
+
+            // Wait behind the queue with enough distance to turn into a free lane.
+            if (UsingRacecraft && !committedOvertake && !_gridLineMergePending
+                && raceObstacle is { IsStoppedCluster: true,
+                    Participant.Speed: < RaceBotMath.StoppedObstacleSpeedMetersPerSecond } stopped)
+            {
+                float approachSpeed = Math.Max(0, stopped.ClearanceMeters - 15) * 0.6f;
+                targetSpeed = Math.Min(targetSpeed, approachSpeed);
                 hasObstacle = true;
             }
 
@@ -2339,6 +2428,15 @@ public class AiState : IDisposable
             Log.Verbose("AI {SessionId} ignoring obstacles until {IgnoreObstaclesUntil}", EntryCar.SessionId, _ignoreObstaclesUntil);
         }
 
+        if (UsingRacecraft && (stoppedQueue || _gridLineMergePending && _gridPathBlendStarted))
+        {
+            float trafficLimit = TrafficSpeedLimit();
+            if (trafficLimit < targetSpeed)
+            {
+                targetSpeed = trafficLimit;
+                hasObstacle = true;
+            }
+        }
         float deceleration = EntryCar.AiDeceleration;
         if (!hasObstacle)
         {
@@ -2512,7 +2610,7 @@ public class AiState : IDisposable
         if (!holdForRaceControl && RaceBotMath.CanTransitionLane(_sessionManager.CurrentSession.Configuration.Type,
                 currentTime, _sessionManager.CurrentSession.StartTimeMilliseconds))
         {
-            float transitionMultiplier = _overtakeTargetSessionId.HasValue ? 4
+            float transitionMultiplier = _overtakeTargetSessionId.HasValue || _leavingRoom ? 4
                 : _gridLineMergePending ? RaceBotMath.RaceGridMergeTransitionMultiplier : 1;
             _lateralOffsetMeters = _gridLineMergePending
                 ? RaceBotMath.AdvanceLaneOffset(_lateralOffsetMeters,
@@ -2549,7 +2647,8 @@ public class AiState : IDisposable
             ? 0
             : RaceBotMath.CourseBoundaryErrorMeters(PhysicalLateralOffsetMeters,
                 coursePoint.SideLeft, coursePoint.SideRight, vehicleHalfWidth, 0.15f);
-        float steeringLateralOffsetMeters = _lateralOffsetMeters;
+        bool closePass = _passingGridObstruction || (UsingRacecraft && _stoppedObstaclePass && CurrentSpeed < 8);
+        float steeringLateralOffsetMeters = closePass ? _targetLateralOffsetMeters : _lateralOffsetMeters;
         if (courseBoundaryErrorMeters > 0)
         {
             steeringLateralOffsetMeters = RaceBotMath.ClampLaneOffset(
@@ -2562,6 +2661,9 @@ public class AiState : IDisposable
         steeringLateralOffsetMeters = ClampBesidePlayers(steeringLateralOffsetMeters, coursePoint);
         float steeringLookAhead = RaceBotPhysicsWorld.GetSteeringLookAheadMeters(CurrentSpeed,
             courseErrorMeters, courseBoundaryErrorMeters);
+        if (closePass)
+            steeringLookAhead = Math.Min(steeringLookAhead,
+                Math.Max(RaceBotMath.EmergencyObstacleDistanceMeters, CurrentSpeed));
         Vector3 steeringTargetPosition;
         if (!_gridLineMergePending)
         {
@@ -2652,6 +2754,7 @@ public class AiState : IDisposable
         _physicsLastPosition = physicsState.Position;
         if (_physicsRecoveryCount != physicsState.RecoveryCount)
         {
+            ResetRacecraft();
             _sessionManager.CurrentSession.Pace?.Invalidate(EntryCar.SessionId);
             if (_overtakeTargetSessionId.HasValue)
                 EndRaceOvertake(completed: false);

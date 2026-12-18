@@ -12,6 +12,8 @@ param(
     [int] $SmokeSeconds = 8,
     [ValidateSet('Efficient', 'Balanced', 'High')]
     [string] $PhysicsFidelity = 'Efficient',
+    [ValidateSet('Classic', 'LearnedRacecraft')]
+    [string] $DriverModel = 'Classic',
     [ValidateRange(0, 1)]
     [double] $BotAggression = 0.5,
     [ValidateRange(0, 1)]
@@ -95,6 +97,9 @@ $preset.Sessions.PracticeMinutes = 2
 $preset.Sessions.RaceLaps = if ($SimulateRace) { 99 } else { 3 }
 $preset.Sessions.PracticeEnabled = -not $VerifyMovingBots
 $preset.Bots.Enabled = $true
+if ($DriverModel -ne 'Classic') {
+    $preset.Bots.DriverModel = [Enum]::Parse([AssettoServer.Shared.Model.RaceDriverModel], $DriverModel)
+}
 $preset.Bots.Aggression = $BotAggression
 $preset.Bots.Difficulty = $BotDifficulty
 $preset.Bots.PhysicsFidelity = [Enum]::Parse(
@@ -529,6 +534,25 @@ if ($SimulateRace) {
     if ($summary.schemaVersion -lt 2 -or $summary.results.Count -ne $Slots) {
         throw 'Simulation summary is missing its versioned per-car classification.'
     }
+    if ($VerifyStoppedObstaclePassing) {
+        $stop = $summary.stoppedObstacleEpisodes | Where-Object sessionId -EQ $controlledBot.SessionId |
+            Select-Object -First 1
+        if (-not $stop -or $stop.endReason -ne 'bot_go') { throw 'Missing completed STOP episode.' }
+        $held = $null
+        foreach ($line in [IO.File]::ReadLines((Join-Path $simulationOutput 'samples.jsonl'))) {
+            $sample = $line | ConvertFrom-Json
+            if ($sample.simulatedMilliseconds -le $stop.startedAt) { continue }
+            if ($sample.simulatedMilliseconds -ge $stop.endedAt) { break }
+            $bot = $sample.bots | Where-Object sessionId -EQ $stop.sessionId
+            if (-not $bot -or $bot.speedMetersPerSecond -gt 0.01 -or
+                ($held -and (($bot.position -join ',') -ne ($held.position -join ',') -or
+                    $bot.recoveries -ne $held.recoveries))) {
+                throw 'Race Control STOP did not hold the selected car in place.'
+            }
+            $held = $bot
+        }
+        if (-not $held) { throw 'No telemetry during STOP.' }
+    }
     if ([Math]::Abs([double]$summary.targetRealTimeFactor - $expectedSimulationTimeScale) -gt 0.001) {
         throw "Simulation summary reported the wrong time target: $($summary.targetRealTimeFactor)x."
     }
@@ -551,6 +575,10 @@ $presetLogPattern = if ($SimulateRace) {
 }
 if ($combinedLog -notmatch $presetLogPattern) { throw 'Server log did not confirm the generated preset' }
 if ($combinedLog -notmatch 'Shutdown requested by control file') { throw 'Server log did not confirm graceful control-file shutdown' }
+if ($DriverModel -eq 'LearnedRacecraft' -and ($combinedLog -notmatch 'Opponent AI: Learned Racecraft' -or
+    $combinedLog -match 'Opponent AI switched to Classic')) { throw 'Learned Racecraft was unavailable or fell back to Classic.' }
+if ($DriverModel -eq 'LearnedRacecraft' -and ($VerifyMovingBots -or $VerifyStoppedObstaclePassing) -and
+    $combinedLog -notmatch 'Learned Racecraft is driving') { throw 'The model loaded but made no race decisions.' }
 if ($FpsGate -and $combinedLog -notmatch 'FPS .+ world started') {
     throw 'Server log did not confirm the authoritative FPS world startup.'
 }

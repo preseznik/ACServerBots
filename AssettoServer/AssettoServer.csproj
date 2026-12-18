@@ -26,6 +26,14 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="AssettoServer.Tests" />
+        <EmbeddedResource Include="Server\Ai\magione-v2.bin" LogicalName="racecraft.magione.v2" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(RacecraftTraining)' == 'true'">
+        <DefineConstants>$(DefineConstants);RACECRAFT_TRAINING</DefineConstants>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(RacecraftTraining)' == 'true'">
+        <Compile Include="..\tools\racecraft\TrainingWorker.cs" />
     </ItemGroup>
 
     <ItemGroup>

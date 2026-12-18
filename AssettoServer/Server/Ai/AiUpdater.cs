@@ -133,7 +133,7 @@ public class AiUpdater
                           + "passes {PassCommits}/{SeparatedPasses}/{CompletedPasses} committed/separated/completed, "
                           + "stopped-obstacle passes {StoppedPassCommits}/{StoppedPassesCompleted} committed/completed, "
                           + "vehicle contacts {VehicleManifolds}, contact pair {ContactA}/{ContactB} ({ContactCount}), "
-                          + "static pairs {StaticPairTests}, manifolds {StaticManifolds}",
+                          + "static pairs {StaticPairTests}, manifolds {StaticManifolds}, touching vehicle manifolds {TouchingManifolds}",
                     diagnostics.BotCount, diagnostics.MinimumY, diagnostics.MaximumY, diagnostics.MaximumSpeed,
                     diagnostics.MaximumUpwardSpeed, diagnostics.MaximumSplineHeightError,
                     diagnostics.MaximumExcessUpwardSpeed, diagnostics.MinimumGroundedWheelCount,
@@ -147,7 +147,7 @@ public class AiUpdater
                     completedPasses, stoppedPassCommits, stoppedPassesCompleted,
                     diagnostics.VehicleManifolds,
                     contactPair.A, contactPair.B, contactPair.Count,
-                    diagnostics.StaticPairTests, diagnostics.StaticManifolds);
+                    diagnostics.StaticPairTests, diagnostics.StaticManifolds, _racePhysicsWorld.TouchingManifolds);
                 _lastPhysicsDiagnosticsMilliseconds = now;
             }
             _accumulatorMilliseconds -= stepMilliseconds;
