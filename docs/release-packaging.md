@@ -1,6 +1,6 @@
 # Release packaging
 
-Version **0.1.20** builds from the published 0.1.19 baseline.
+Version **0.1.21** builds from the published 0.1.20 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
 The launcher and server share version
 metadata in `Release/Release.props`.
@@ -11,7 +11,7 @@ Build all Windows x64 artifacts with:
 pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
 ```
 
-Output directory for this build is `dist/v0.1.20/`. An existing version directory is never overwritten.
+Output directory for this build is `dist/v0.1.21/`. An existing version directory is never overwritten.
 `-LocalReview` produces a local-only package. The default public build checks the
 Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
@@ -19,7 +19,9 @@ the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
 
-Race Control 0.1.20 adds [Learned Racecraft (Experimental)](learned-racecraft.md) as an optional opponent setting. Classic stays the default. The experiment supports the Mazda MX-5 Cup at Magione with up to eight racing participants, Balanced physics and 60 Hz updates. The server embeds the frozen model. Training tools and the previous model are available in the Source ZIP. Optional advanced diagnostics now trace grid edits and restarts.
+Race Control 0.1.21 opens [Learned Racecraft (Experimental)](learned-racecraft.md) to all Race Bots grids. Both drivers gain changes to passing, traffic handling and recovery prevention. **Full speed on straights** is optional and off by default. Classic remains the default. The FPS client and map packs are unchanged.
+
+Race Control 0.1.20 introduced Learned Racecraft for the Mazda MX-5 Cup at Magione with up to eight racing participants, Balanced physics and 60 Hz updates. The server embeds the frozen model. Training tools and the previous model are available in the Source ZIP. Optional advanced diagnostics trace grid edits and restarts.
 
 Race Control 0.1.19 fixes a missed edit in 0.1.18 when the host picked a car in a grid row and went straight to **Restart**. The grid now records car, slot mode and FPS team selections immediately. Hosts can also search each row's car dropdown and use **Add** to create one entry at a time.
 
@@ -79,7 +81,7 @@ players install the separate FPS overlay deliberately.
 Launcher-only users can import this release's Server ZIP and optional FPS ZIP in
 Settings > Local Installations. Server execution checks the release manifest,
 payload hashes and executable capability output. Downloads target the exact
-matching fork version, using HTTPS and SHA-256. Releases use tags such as `race-control-v0.1.20`.
+matching fork version, using HTTPS and SHA-256. Releases use tags such as `race-control-v0.1.21`.
 Offline ZIP import is also supported. No GitHub tag or release is created by the local builder.
 Do not reuse the inherited upstream `v0.0.55-pre35` tag for the modified fork.
 
@@ -94,7 +96,7 @@ dotnet run --no-cache --file tools/Test-RaceControlGrid.cs -c Release -p:Externa
 Validate the packaged artifacts with the release test.
 
 ```powershell
-pwsh -NoProfile -File tools/Test-RaceControlRelease.ps1 -ReleaseDirectory dist/v0.1.20 -EvidenceDirectory .artifacts/release-verification-0.1.20/packages
+pwsh -NoProfile -File tools/Test-RaceControlRelease.ps1 -ReleaseDirectory dist/v0.1.21 -EvidenceDirectory .artifacts/release-verification-0.1.21/packages
 ```
 
 Use tools/Test-RaceControlLocal.ps1 against an extracted Full directory for

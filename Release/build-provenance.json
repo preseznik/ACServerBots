@@ -1,6 +1,6 @@
 {
-  "version": "0.1.20",
-  "baselineCommit": "2035f05c4d88f53f78836fa09f98fbfa9d72e0d3",
+  "version": "0.1.21",
+  "baselineCommit": "6bc5196ab1e40b2ff4a5f6439025887e0d401cf1",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.19 with opt-in grid diagnostics and experimental Learned Racecraft for the Mazda MX-5 Cup at Magione."
+  "sourceSelection": "Race Control 0.1.20 with experimental Learned Racecraft across Race Bots grids, safer passing and optional full speed on straights for both drivers."
 }
