@@ -1,10 +1,13 @@
+import json
 import random
+import struct
+import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
 
 from evaluate import cases
-from races import jobs
+from races import extend_finish_window, jobs, valid_finish
 from report import compare, paired
 from scenarios import EXERCISES, PACE, curriculum, scenario, speed
 from worker import FRAME, Frame
@@ -34,6 +37,59 @@ class DefenceTests(unittest.TestCase):
         for before, after in ((original[-24*65:-24], weights[-24*65:-24]), (original[-24:], weights[-24:])):
             changes = np.any(before.reshape(24, -1) != after.reshape(24, -1), axis=1)
             np.testing.assert_array_equal(np.flatnonzero(changes), np.arange(15, 21))
+
+
+@unittest.skipUnless(find_spec("numpy"), "Requires the training environment")
+class TransferTests(unittest.TestCase):
+    def test_pace_matches_the_staged_layout_and_wraps_at_the_finish(self):
+        from transfer import calibrate
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "presets/race-control"
+            cfg.mkdir(parents=True)
+            (cfg / "extra_cfg.yml").write_text("    StartSplinePointId: 0\n")
+            (cfg / "server_cfg.ini").write_text("TRACK=test\nCONFIG_TRACK=gp\nCARS=cup\n")
+            ai = root / "content/tracks/test/gp/ai"
+            ai.mkdir(parents=True)
+            points = [(0, 0, 0), (15, 0, 0), (15, 0, 15), (0, 0, 15)]
+            data = struct.pack("<4i", 7, 4, 0, 0) + b"".join(struct.pack("<5f", *p, 0, 0) for p in points)
+            detail = struct.pack("<18f", *([0] * 5 + [3, 5] + [0] * 11))
+            (ai / "fast_lane.ai").write_bytes(data + struct.pack("<i", 4) + detail * 4)
+            score = dict(track="test", layout="gp", driverModel="Classic", botCount=2, status="completed",
+                         updateHz=60, fidelity="Balanced",
+                         results=[dict(model="cup", numLaps=3, hasCompletedLastLap=True, isDnf=False)] * 2)
+            (root / "summary.json").write_text(json.dumps(score))
+            cars = [dict(position=p, splinePoint=i, speedMetersPerSecond=20 + i, groundedWheels=4,
+                         recoveries=0, lap=1, lateralOffsetMeters=0) for i, p in enumerate(points)]
+            (root / "samples.jsonl").write_text(json.dumps(dict(bots=cars)))
+            length, pace, clamp = calibrate(root, root)
+            self.assertEqual(length, 60)
+            self.assertEqual(pace(0), 21.5)
+            self.assertEqual(pace(-4), pace(56))
+            self.assertAlmostEqual(clamp(59, -4), -1.6)
+            cars[0]["recoveries"] = 1
+            (root / "samples.jsonl").write_text(json.dumps(dict(bots=cars)))
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                calibrate(root, root)
+            (ai / "fast_lane.ai").write_bytes(data[:6])
+            with self.assertRaisesRegex(ValueError, "header"):
+                calibrate(root, root)
+            (root / "summary.json").write_text(json.dumps(dict(score, layout="short")))
+            with self.assertRaisesRegex(ValueError, "CONFIG_TRACK"):
+                calibrate(root, root)
+
+    def test_rolling_cases_share_starts_but_keep_the_splits_independent(self):
+        from transfer import rolling_cases
+        profile = (7000, lambda pos: 40, lambda pos, offset: offset)
+        starts = list(rolling_cases(profile, 5, True, 2))
+        self.assertEqual(len(starts), 20)
+        for (role, normal), (other, maximum) in zip(starts[::2], starts[1::2]):
+            self.assertEqual(role, other)
+            self.assertEqual(normal["Aggression"], [.5, .5])
+            self.assertEqual(dict(normal, Aggression=[1, 1]), maximum)
+        seeds = {s["Seed"] for _, s in starts}
+        for held, series in ((False, 2), (True, 3)):
+            self.assertFalse(seeds & {s["Seed"] for _, s in rolling_cases(profile, 5, held, series)})
 
 
 class ScenarioTests(unittest.TestCase):
@@ -80,6 +136,29 @@ class ScenarioTests(unittest.TestCase):
         for sample in ([trial], [trial, trial]):
             with self.assertRaises(ValueError):
                 paired(sample, ("classic", "embedded"), lambda r: r["seed"], 1)
+
+    def test_transfer_finish_window_allows_slow_leaders(self):
+        config = "[SERVER]\nRACE_OVER_TIME=60\n[RACE]\nLAPS=3\n"
+        self.assertEqual(extend_finish_window(config), config.replace("60", "900"))
+        longer = config.replace("60", "1200")
+        self.assertEqual(extend_finish_window(longer), longer)
+        for invalid in ("", config + config):
+            with self.assertRaises(ValueError):
+                extend_finish_window(invalid)
+
+    def test_lapped_car_must_finish_after_the_winner_in_a_transfer_race(self):
+        car = dict(hasCompletedLastLap=True, isDnf=False, numLaps=3, totalTime=302800, bestLap=100017)
+        lapped = dict(car, numLaps=2, totalTime=406050, bestLap=198167)
+        grid = [car] * 7
+        self.assertTrue(valid_finish(grid + [car], transfer=False))
+        self.assertFalse(valid_finish(grid + [lapped], transfer=False))
+        self.assertTrue(valid_finish(grid + [lapped], transfer=True))
+        self.assertFalse(valid_finish([lapped] * 8, transfer=True))
+        self.assertFalse(valid_finish(grid, transfer=True))
+        for bad in [dict(totalTime=302799), dict(isDnf=True), dict(hasCompletedLastLap=False),
+                    dict(numLaps=0), dict(numLaps=4), dict(bestLap=0)]:
+            with self.subTest(bad=bad):
+                self.assertFalse(valid_finish(grid + [dict(lapped, **bad)], transfer=True))
 
     def test_supplemental_grids_keep_initial_pairs_and_add_unique_fields(self):
         baseline = list(jobs(30, True))

@@ -11,6 +11,8 @@ param(
     [int[]] $Seeds = @(1, 2, 3),
     [ValidateSet('Efficient', 'Balanced', 'High')]
     [string] $PhysicsFidelity = 'Efficient',
+    [ValidateRange(10, 120)]
+    [int] $UpdateHz = 60,
     [ValidateSet('Classic', 'LearnedRacecraft')]
     [string] $DriverModel = 'Classic',
     [ValidateRange(0, 1)]
@@ -32,7 +34,8 @@ param(
     [switch] $AllUsableTracks,
     [switch] $FullGrid,
     [switch] $ContinueOnError,
-    [switch] $FailOnAnomaly
+    [switch] $FailOnAnomaly,
+    [switch] $FullSpeedOnStraights
 )
 
 $ErrorActionPreference = 'Stop'
@@ -216,9 +219,11 @@ foreach ($track in $tracks) {
         if ($DriverModel -ne 'Classic') {
             $preset.Bots.DriverModel = [Enum]::Parse([AssettoServer.Shared.Model.RaceDriverModel], $DriverModel)
         }
+        if ($FullSpeedOnStraights) { $preset.Bots.FullSpeedOnStraights = $true }
         $preset.Bots.Aggression = $BotAggression
         $preset.Bots.Difficulty = $skill
         $preset.Bots.PhysicsFidelity = $fidelity
+        $preset.Bots.UpdateHz = $UpdateHz
         $preset.Bots.AllowMidRaceTakeover = $false
         $preset.Bots.RestartWhenFirstHumanConnects = $false
         $preset.Network.BindAddress = '127.0.0.1'
@@ -292,7 +297,9 @@ foreach ($track in $tracks) {
                 Track = $track.Key; Cars = $CarModels; Slots = $effectiveSlots; Laps = $RaceLaps
                 Seed = $seed; Skill = $skill; Aggression = $BotAggression; Fidelity = $PhysicsFidelity
             }
+            if ($UpdateHz -ne 60) { $inputs.UpdateHz = $UpdateHz }
             if ($null -ne $LeaderDifficulty) { $inputs.LeaderSkill = $LeaderDifficulty }
+            if ($FullSpeedOnStraights) { $inputs.FullSpeedOnStraights = $true }
             $inputs = $inputs | ConvertTo-Json -Compress
             [IO.File]::WriteAllText((Join-Path $runOutput 'inputs.json'), $inputs)
             $summary = Get-Content -Raw -LiteralPath $summaryPath | ConvertFrom-Json
@@ -307,6 +314,7 @@ foreach ($track in $tracks) {
             $pace = Get-GridPaceMs $summary
             $baselinePace = $delta = $null
             $regressions = @()
+            if ($summary.updateHz -ne $UpdateHz) { $regressions += 'unexpected bot update rate' }
             if ($BaselineRoot) {
                 $reference = Join-Path $BaselineRoot "runs\$runName"
                 $before = Get-Content -Raw -LiteralPath (Join-Path $reference 'summary.json') | ConvertFrom-Json

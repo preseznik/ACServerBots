@@ -18,9 +18,13 @@ public partial class AiState
     private long _nextPositionAt;
     private float _positionOffset;
     private bool _leavingRoom;
+    private bool _mergingFromClosingLane;
     private bool _passingGridObstruction;
     private const float PassingLineReserveMeters = 0.28f;
     private const float PassPreviewSeconds = 1.5f;
+    private const float TrafficBufferMeters = 1.25f;
+    private const float MergeReactionSeconds = 0.25f;
+    private const float PassSurfacePreviewSeconds = 3f;
     private const float OverlapMeters = 4.5f;
     // Signed changes in direction, in half-turns, from ObserveRacecraft.
     private const int TurnAtPassPreview = 15;
@@ -35,6 +39,7 @@ public partial class AiState
         _defended = false;
         _positionOffset = 0;
         _leavingRoom = false;
+        _mergingFromClosingLane = false;
         _passingGridObstruction = false;
         if (Driver != null)
         {
@@ -54,9 +59,10 @@ public partial class AiState
     // recovery use the normal race logic and never wait for a model decision.
     private bool TryPlanRacecraft(float routeLimit)
     {
+        _mergingFromClosingLane = false;
         long now = _sessionManager.ServerTimeMilliseconds;
         if (Driver is not { Failure: null } driver || _gridLineMergePending || _stoppedObstaclePass
-            || _racePhysicsWorld == null || _raceLayout == null || _raceLayout.IsPointToPoint
+            || _racePhysicsWorld == null || _raceLayout == null
             || _sessionManager.CurrentSession.Configuration.Type != SessionType.Race
             || now < _stoppedPassRecoveryCooldownUntil || now < _blockedPassReverseUntil
             || !_racePhysicsWorld.IsBotRaceObstacleEligible(EntryCar.SessionId))
@@ -78,6 +84,17 @@ public partial class AiState
         var widths = GetPassCorridorWidths(horizon);
         float left = RaceBotMath.ClampLaneOffset(-6, widths.SideLeft, widths.SideRight, halfWidth, reserve);
         float right = RaceBotMath.ClampLaneOffset(6, widths.SideLeft, widths.SideRight, halfWidth, reserve);
+        // A pass can outlast the road preview. Keep checking the outer side until the
+        // car has actually merged, even after the pass reservation has been released.
+        float lane = PassSurfaceOffset(IsOvertaking ? _committedPassLateralOffsetMeters : _targetLateralOffsetMeters,
+            PhysicalLateralOffsetMeters);
+        if (Math.Abs(lane) > 0.1f && !HasReliablePredictivePassSurface(lane, PassSurfacePreviewSeconds,
+                halfWidth, checkLane: true))
+        {
+            _mergingFromClosingLane = true;
+            if (lane < 0) left = 0;
+            else right = 0;
+        }
         var traffic = InspectRaceTraffic(forward, lateral, halfWidth, left, right);
         var profile = EntryCar.RaceVehicleProfile!;
         float speed = Math.Min(InitialMaxSpeed, profile.TopSpeedMs);
@@ -118,7 +135,8 @@ public partial class AiState
         float attackLeft = 0, attackRight = 0, separation = 0;
         bool canMove = !IsOvertaking && !alongside && !beingPassed && now >= _holdLineUntil
                        && now >= _returnToLineAt;
-        if (canMove && obstacle is { } lead && now >= _passCooldownUntil
+        if (canMove && HasRoomToAttack(widths.SideLeft, widths.SideRight, halfWidth)
+            && obstacle is { } lead && now >= _passCooldownUntil
             && lead.ClearanceMeters > RaceBotMath.EmergencyObstacleDistanceMeters
             && lead.ClearanceMeters <= 27 + 15 * aggression
             && Math.Max(CurrentSpeed, free) > lead.Participant.Speed - 1
@@ -254,17 +272,56 @@ public partial class AiState
     // A leader braking for a tight bend can briefly look catchable. Committing
     // too early spends the usable exit in the cooldown from an aborted pass.
     internal static bool HasAttackWindow(float turn, float gap, float closingSpeed) =>
-        Math.Abs(turn) <= 0.25f || gap - Math.Max(0, closingSpeed) * PassPreviewSeconds <= OverlapMeters;
+        (closingSpeed > -1 || gap <= RaceBotMath.PassCompletionEvaluationDistanceMeters)
+        && (Math.Abs(turn) <= 0.25f || gap - Math.Max(0, closingSpeed) * PassPreviewSeconds <= OverlapMeters);
+
+    internal static float LimitMergeReservation(float limit, float center, float separation,
+        float clearance, float closingSpeed, float? brakingLane = null)
+    {
+        // A projected overlap can push the trailing car off the road. If it can
+        // still brake in line, reserve less space until the cars actually overlap.
+        bool clear = clearance >= 0 && (closingSpeed <= 0
+            || clearance - TrafficBufferMeters >= closingSpeed * MergeReactionSeconds);
+        // Steering farther into a closing lane costs braking grip before overlap.
+        if (clear && closingSpeed > 0 && brakingLane is { } current
+            && current * separation < 0 && Math.Abs(current) < Math.Abs(limit) * 0.5f)
+            return current;
+
+        float occupied = clear ? 0 : center - separation;
+        return separation > 0 ? Math.Min(limit * 0.5f, occupied) : Math.Max(limit * 0.5f, occupied);
+    }
+
+    // Keep the close-range and player limits. At a distance allow a three-second
+    // approach to a moving bot, always subject to the stopping distance below.
+    internal static float ClosingLimit(float space, bool predictable) =>
+        Math.Clamp(space * 0.65f, -6, predictable ? Math.Max(12f, space / 3) : 12);
+
+    internal static bool GridPathsConverge(float clearance, float closingSpeed, float side, float separation,
+        float lateralClosingSpeed, float deceleration)
+    {
+        if (closingSpeed <= 0 || side * lateralClosingSpeed <= 0) return false;
+        // Distance closed during reaction and braking to match the car ahead.
+        float horizon = MergeReactionSeconds + 0.5f * closingSpeed / Math.Max(1f, deceleration);
+        return clearance < closingSpeed * horizon
+               && Math.Abs(side) - separation < Math.Abs(lateralClosingSpeed) * horizon;
+    }
+
+    internal static float PassSurfaceOffset(float planned, float physical) =>
+        Math.Abs(physical) > Math.Abs(planned) ? physical : planned;
+
+    // Leave room for the car following the racing line, even when the passing lane is clear.
+    internal static bool HasRoomToAttack(float left, float right, float halfWidth) =>
+        Math.Min(left, right) >= halfWidth + 0.15f;
 
     private bool CanEnterLane(RaceObstacle lead, float offset, TrafficWindow traffic, float halfWidth) =>
         offset >= traffic.Left && offset <= traffic.Right
         && RaceBotMath.IsPracticalPassTarget(_lateralOffsetMeters, offset, lead.Participant.Speed)
         && !IsPassTargetOccupied(offset, lead.Participant.Car.SessionId, lead.LongitudinalMeters, false)
-        && HasReliablePredictivePassSurface(offset, 1.5f, halfWidth);
+        && HasReliablePredictivePassSurface(offset, PassSurfacePreviewSeconds, halfWidth, checkLane: true);
 
     private bool CanPosition(float offset, float halfWidth, Vector3 forward, Vector3 lateral) =>
         float.IsFinite(GetPredictiveLaneChangeCost(offset, 0, halfWidth, 1.8f, forward, lateral))
-        && HasReliablePredictivePassSurface(offset, 1.5f, halfWidth);
+        && HasReliablePredictivePassSurface(offset, PassPreviewSeconds, halfWidth, checkLane: true);
 
     // Let Classic plan grid merges and stopped queues, keeping the same braking
     // envelope as the actor when the intended lane is still occupied.
@@ -324,37 +381,80 @@ public partial class AiState
             float movement = other.AiState is { } bot ? bot._targetLateralOffsetMeters - center
                 : Vector3.Dot(other.Status.Velocity, other.Projection?.LateralDirection ?? lateral) * 0.6f;
             float drift = Math.Clamp(movement, -1.6f, 1.6f);
-            if (Math.Abs(gap) < length + 1.25f + Math.Max(0, gap >= 0 ? closing : -closing) * 1.6f
+            if (Math.Abs(gap) < length + TrafficBufferMeters + Math.Max(0, gap >= 0 ? closing : -closing) * 1.6f
                 && Math.Abs(side) > 0.8f)
             {
                 window.Alongside = true;
                 float predicted = center + drift;
                 // The authored line can move from one edge of the road to the other.
                 // Reserve room ahead of the point where it pushes a neighbour back in.
+                float reservation = side > 0 ? Math.Min(right, Math.Min(center, predicted))
+                    : Math.Max(left, Math.Max(center, predicted));
+                float separation = MathF.CopySign(required + 0.35f, side);
+                float limit = reservation - separation;
+                // A bot's projected merge can demand space beyond the actual road.
+                // Keep its body clear, share the remaining room and drop back if behind.
+                if (other.AiState != null && limit * side < 0
+                    && !HasReliablePredictivePassSurface(limit, PassPreviewSeconds, halfWidth))
+                {
+                    // A following bot can brake in its lane. Keep the required body
+                    // clearance if it draws alongside, without the extra 35 cm of drift.
+                    bool following = UsingRacecraft && !IsOvertaking && !_gridLineMergePending
+                        && gap > 0 && !other.ExternallyControlled && other.Speed >= 8;
+                    limit = LimitMergeReservation(limit, center,
+                        following ? MathF.CopySign(required, side) : separation,
+                        gap - length, closing, following ? PhysicalLateralOffsetMeters : null);
+                    if (gap > 0)
+                    {
+                        float retreat = Math.Max(0, length + TrafficBufferMeters - gap) / PassPreviewSeconds;
+                        window.SpeedCap = Math.Min(window.SpeedCap, Math.Max(0, other.Speed - retreat));
+                    }
+                }
                 if (side > 0)
-                    window.Right = Math.Min(window.Right, Math.Min(right, Math.Min(center, predicted)) - required - 0.35f);
+                    window.Right = Math.Min(window.Right, limit);
                 else
-                    window.Left = Math.Max(window.Left, Math.Max(left, Math.Max(center, predicted)) + required + 0.35f);
+                    window.Left = Math.Max(window.Left, limit);
             }
             if (gap <= 0) continue;
             bool laneEnds = side > 0 ? center - left < required : right - center < required;
             // While following, allow for steering lag as a slower bot moves back
             // towards our lane. A reserved line can still be missed under braking.
             float projectedSide = Math.Abs(side + drift);
+            // A car beside us may still be holding its lane to avoid contact. Open a
+            // gap behind it before its steering target can safely move back across.
+            bool closingLane = other.AiState?._mergingFromClosingLane == true;
             bool mergingIntoPath = other.AiState == null
                 ? projectedSide < required
-                : !IsOvertaking && closing > 0 && side * movement < 0 && projectedSide < required + 0.5f;
-            if (!laneEnds && Math.Abs(side) >= required && !mergingIntoPath) continue;
+                : (closingLane && Math.Abs(center) > halfWidth)
+                  || (!IsOvertaking && closing > 0 && side * movement < 0 && projectedSide < required + 0.5f);
+            if (!laneEnds && Math.Abs(side) >= required && !mergingIntoPath)
+            {
+                // Both cars can still be drifting across the grid after their lane targets stop moving.
+                if (_gridPathBlend is <= 0 or >= 1 || gap > RaceBotMath.RaceGridMergeFrontClearanceMeters
+                    || other.ExternallyControlled || other.Speed < 8
+                    || !GridPathsConverge(gap - length, closing, side, required,
+                        Vector3.Dot(Status.Velocity - other.Status.Velocity, lateral), EntryCar.AiDeceleration))
+                    continue;
+            }
             // Do not accelerate through a closing gap, even if another car has the pass reservation.
-            bool merging = _gridLineMergePending || other.AiState?._gridLineMergePending == true;
-            float buffer = other.AiState == null || merging ? RaceBotMath.EmergencyObstacleDistanceMeters : 1.25f;
+            bool merging = closingLane || _gridLineMergePending || other.AiState?._gridLineMergePending == true;
+            float buffer = other.AiState == null || merging ? RaceBotMath.EmergencyObstacleDistanceMeters : TrafficBufferMeters;
             float space = gap - length - buffer;
-            float reactionTime = other.AiState == null ? 0.45f : merging ? 0.25f
+            float reactionTime = other.AiState == null ? 0.45f : merging ? MergeReactionSeconds
                 : 0.17f - 0.06f * EntryCar.RaceAggression;
             float safeSpeed = MathF.Sqrt(Math.Max(0, other.Speed * other.Speed
                 + 2 * EntryCar.AiDeceleration * (space - reactionTime * CurrentSpeed)));
+            // A braking queue compresses on a descent. Leave the corner braking
+            // margin if the car ahead is itself following within a second.
+            const float queueHeadwaySeconds = 1;
+            if (other.AiState is { ClosestAiObstacleDistance: > 0 } front
+                && closing > 0 && front.TargetSpeed < other.Speed
+                && front.ClosestAiObstacleDistance < other.Speed * queueHeadwaySeconds
+                && delta.Y < -0.05f * gap)
+                safeSpeed = Math.Min(safeSpeed, RaceBotMath.CornerApproachSpeedLimit(other.Speed,
+                    space - reactionTime * CurrentSpeed, EntryCar.AiDeceleration));
             window.SpeedCap = Math.Min(window.SpeedCap, Math.Max(0, Math.Min(safeSpeed,
-                other.Speed + Math.Clamp(space * 0.65f, -6, 12))));
+                other.Speed + ClosingLimit(space, other.AiState != null && !merging && other.Speed >= 8))));
         }
         return window;
     }
@@ -373,14 +473,17 @@ public partial class AiState
         input[7] = Math.Clamp((freeSpeed - CurrentSpeed) / 10, -1, 1);
 
         int pointId = CurrentSplinePointId;
+        var layout = _raceLayout!;
         int remaining = _spline.Points.Length;
         float distance = 0;
         for (int i = 0; i < 3; i++)
         {
-            float ahead = Math.Clamp(CurrentSpeed, 10, 100) * (0.5f + i);
+            float ahead = Math.Min(layout.LengthMeters - 0.1f, Math.Clamp(CurrentSpeed, 10, 100) * (0.5f + i));
             while (distance < ahead)
             {
                 ref readonly var current = ref _spline.Points[pointId];
+                // At a hillclimb finish the last segment is the last available heading.
+                if (layout.IsPointToPoint && current.NextId == layout.Route[^1]) break;
                 // A zero-length cycle must not stall obstacle detection. Reject
                 // the observation through the normal race-wide failure path.
                 if (--remaining < 0 || (uint)current.NextId >= _spline.Points.Length)

@@ -134,6 +134,7 @@ public partial class AiState : IDisposable
     private float _yieldSpeedReference;
     private long _returnToLineAt;
     private long _passCooldownUntil;
+    private long _failedPassReturnUntil;
     private byte? _recentPassTargetSessionId;
     private long _recentPassPairUntil;
     private int _overtakeExtensionCount;
@@ -230,9 +231,9 @@ public partial class AiState : IDisposable
     internal void RefreshRacePace()
     {
         var ai = _configuration.Extra.AiParams;
-        InitialMaxSpeed = (EntryCar.RaceVehicleProfile?.TopSpeedMs ?? ai.MaxSpeedMs)
-            * RaceBotMath.GridPaceFactor(ai.MaxSpeedVariationPercent, _racePersonalitySeed, EntryCar.RaceUsesFullPace)
-            * RaceBotMath.PaceFactor(EntryCar.RaceDifficulty);
+        float ceiling = (EntryCar.RaceVehicleProfile?.TopSpeedMs ?? ai.MaxSpeedMs)
+            * RaceBotMath.GridPaceFactor(ai.MaxSpeedVariationPercent, _racePersonalitySeed, EntryCar.RaceUsesFullPace);
+        InitialMaxSpeed = RaceBotMath.StraightSpeedLimit(ceiling, EntryCar.RaceDifficulty, ai.Race.FullSpeedOnStraights);
     }
 
     private void SetRandomSpeed()
@@ -348,6 +349,7 @@ public partial class AiState : IDisposable
         _yieldSpeedReference = 0;
         _returnToLineAt = 0;
         _passCooldownUntil = 0;
+        _failedPassReturnUntil = 0;
         _recentPassTargetSessionId = null;
         _recentPassPairUntil = 0;
         _overtakeExtensionCount = 0;
@@ -909,6 +911,55 @@ public partial class AiState : IDisposable
         return targetCar != null && TryGetRaceParticipant(targetCar, out _);
     }
 
+    private bool WaitingToRejoin => !IsOvertaking && !_gridLineMergePending
+        && Math.Abs(PhysicalLateralOffsetMeters - _baseLateralOffsetMeters) >= RaceBotMath.MinimumPassingSeparationMeters;
+
+    private bool ReturningFromFailedPass => WaitingToRejoin
+        && _sessionManager.ServerTimeMilliseconds < _failedPassReturnUntil;
+
+    // A bot can still cut back across us when it briefly pulls ahead under
+    // braking. Use the same time window as the passing decision.
+    internal static bool WithinMergeReach(float speed, float otherSpeed, float gap, float lateralDistance) =>
+        (speed > otherSpeed || gap < RaceBotMath.PassCompletionClearanceMeters)
+        && Math.Abs(lateralDistance) <= RaceBotMath.ObstacleCorridorHalfWidthMeters
+            + RaceBotMath.LaneOffsetTransitionRate(otherSpeed) * PassPreviewSeconds;
+
+    private bool IsReturningIntoOurLane(in RaceObstacleCandidate candidate)
+    {
+        if (IsOvertaking || !WithinMergeReach(CurrentSpeed, candidate.Participant.Speed,
+                candidate.LongitudinalMeters, candidate.RelativeLateralMeters)
+            || candidate.Participant.AiState is not { ReturningFromFailedPass: true, ClosestAiObstacleDistance: > 0 } other
+            || candidate.Participant.ExternallyControlled || other._racePhysicsWorld == null
+            || Math.Abs(PhysicalLateralOffsetMeters - other._baseLateralOffsetMeters) > RaceBotMath.ObstacleCorridorHalfWidthMeters)
+            return false;
+
+        // Only make room for a blocked bot that cannot stay in its passing lane.
+        float halfWidth = other._racePhysicsWorld.GetVehicleHalfWidthMeters(other.EntryCar.Model);
+        return !other.HasReliablePredictivePassSurface(other.PhysicalLateralOffsetMeters,
+            PassSurfacePreviewSeconds, halfWidth, checkLane: true);
+    }
+
+    private bool ShouldCheckPassTraffic(in RaceObstacle obstacle, bool committedOvertake, bool recentContact)
+    {
+        if (UsingRacecraft || _stoppedObstaclePass) return false;
+
+        if (committedOvertake)
+        {
+            // A second car can occupy the passing lane even after we clear the first.
+            if (obstacle.Participant.Car.SessionId != _overtakeTargetSessionId) return true;
+            // While alongside, losing throttle clearance for a tick can make both
+            // cars brake. Keep the normal approach limit if we will draw ahead.
+            if (_currentPassSeparationRecorded && !_currentPassAccelerationClearanceRecorded
+                && RaceBotMath.WillDrawAhead(CurrentSpeed - obstacle.Participant.Speed, obstacle.LongitudinalMeters,
+                    obstacle.RelativeLateralMeters, _requiredPassSeparationMeters)) return false;
+        }
+
+        // After a tight turn, the spline can overstate the actual gap between cars.
+        // Skip the extra brake check if the passer is already matching our speed.
+        return recentContact && obstacle.Participant is { ExternallyControlled: false, Speed: >= 8, AiState: { } rival }
+            && (rival._overtakeTargetSessionId != EntryCar.SessionId || rival._currentPassAccelerationClearanceRecorded);
+    }
+
     private RaceObstacle? FindClosestRaceObstacle()
     {
         var sample = GetCurrentSplineSample(out _);
@@ -935,7 +986,15 @@ public partial class AiState : IDisposable
                                            == RaceControlBotControlMode.Stopped
                 ? Math.Max(maximumLookahead, explicitStopLookahead)
                 : maximumLookahead;
-            if (longitudinal <= 0 || longitudinal > participantLookahead)
+            if (longitudinal <= 0)
+                continue;
+
+            // At high closing speeds a braking queue can need more than the usual 60 m.
+            if (longitudinal > participantLookahead
+                && (UsingRacecraft || IsOvertaking || _gridLineMergePending
+                    || participant is not { ExternallyControlled: false, AiState: { } front }
+                    || !RaceBotMath.ShouldTrackBrakingQueue(CurrentSpeed, longitudinal, participant.Speed,
+                        front.TargetSpeed, front.ClosestAiObstacleDistance, EntryCar.AiDeceleration)))
                 continue;
             var relative = participant.Status.Position - Status.Position;
             relative.Y = 0;
@@ -952,8 +1011,18 @@ public partial class AiState : IDisposable
         }
 
         var ordered = candidates.OrderBy(candidate => candidate.LongitudinalMeters).ToArray();
+        // The passing lane can end before we rejoin. Look one second of lateral
+        // travel towards the racing line for a slower queue in our path.
+        bool holdingPassLane = !UsingRacecraft && WaitingToRejoin
+            && _sessionManager.ServerTimeMilliseconds < _returnToLineAt;
+        float returnReach = ReturningFromFailedPass || holdingPassLane
+            ? RaceBotMath.LaneOffsetTransitionRate(CurrentSpeed) : 0;
         var nearest = ordered.FirstOrDefault(candidate =>
-            Math.Abs(candidate.RelativeLateralMeters) <= RaceBotMath.ObstacleCorridorHalfWidthMeters);
+            Math.Abs(candidate.RelativeLateralMeters) <= RaceBotMath.ObstacleCorridorHalfWidthMeters
+            || (returnReach > 0
+                && Math.Abs(candidate.RelativeLateralMeters) <= RaceBotMath.ObstacleCorridorHalfWidthMeters + returnReach
+                && Math.Abs(candidate.LateralOffsetMeters - _baseLateralOffsetMeters) <= RaceBotMath.ObstacleCorridorHalfWidthMeters)
+            || IsReturningIntoOurLane(candidate));
         if (nearest.Participant.Car == null)
             return null;
 
@@ -1061,6 +1130,12 @@ public partial class AiState : IDisposable
             float ownHalfWidth = _racePhysicsWorld?.GetVehicleHalfWidthMeters(EntryCar.Model) ?? 1;
             float requiredSeparation = RaceBotMath.RequiredPassSeparation(ownHalfWidth,
                 participantHalfWidth, RaceBotMath.IsStoppedObstacle(participant.Speed));
+            // A clear destination can still require cutting across a car
+            // that is already passing us on the way there.
+            if (!stoppedObstacle && participant.AiState is { _currentPassSeparationRecorded: true } passer
+                && passer._overtakeTargetSessionId == EntryCar.SessionId
+                && (currentOffset - PhysicalLateralOffsetMeters) * (currentOffset - targetOffsetMeters) < 0)
+                return true;
             bool occupiesTarget = Math.Abs(currentOffset - targetOffsetMeters)
                                   < requiredSeparation;
             if (!occupiesTarget && participant.AiState?._overtakeTargetSessionId.HasValue == true)
@@ -1169,7 +1244,7 @@ public partial class AiState : IDisposable
     }
 
     private bool HasReliablePredictivePassSurface(float targetOffsetMeters,
-        float horizonSeconds, float halfWidth = 0)
+        float horizonSeconds, float halfWidth = 0, bool checkLane = false)
     {
         if (_racePhysicsWorld == null)
             return true;
@@ -1186,9 +1261,16 @@ public partial class AiState : IDisposable
             float offset = halfWidth > 0 ? targetOffsetMeters : RaceBotMath.PredictLateralOffset(
                 PhysicalLateralOffsetMeters, targetOffsetMeters, horizonSeconds * progress, horizonSeconds);
             var target = GetRaceSteeringTarget(planningDistance * progress, offset,
-                MathF.CopySign(halfWidth, targetOffsetMeters));
+                MathF.CopySign(halfWidth, targetOffsetMeters), out var racingLine);
+            // Steering clamps the target back onto the road. If the passing lane
+            // disappears into the racing line, a road hit there is misleading.
+            if (checkLane && Math.Abs(targetOffsetMeters) >= RaceBotMath.MinimumPassingSeparationMeters
+                && Vector3.DistanceSquared(target, racingLine) < (halfWidth + 0.15f) * (halfWidth + 0.15f))
+                return false;
             if (!_racePhysicsWorld.HasReliableTrackSurface(target,
-                    maximumSurfaceHeightErrorMeters, requirePhysicalHit: halfWidth > 0))
+                    maximumSurfaceHeightErrorMeters, requirePhysicalHit: halfWidth > 0,
+                    racingLine: checkLane ? racingLine : null,
+                    barrierReserveMeters: RaceBotMath.PassTrackEdgeReserveMeters(CurrentSpeed)))
                 return false;
         }
 
@@ -1500,7 +1582,11 @@ public partial class AiState : IDisposable
         }
 
         if (_sessionManager.ServerTimeMilliseconds >= _returnToLineAt
-            || (followAuthoredLine && IsPassReturnClear()))
+            || ((followAuthoredLine || ReturningFromFailedPass) && IsPassReturnClear()))
+            _targetLateralOffsetMeters = _baseLateralOffsetMeters;
+        // The post-pass hold can outlast the road on this side too.
+        else if (!UsingRacecraft && Math.Abs(_targetLateralOffsetMeters) >= RaceBotMath.MinimumPassingSeparationMeters
+                 && !TryKeepPassLane(_targetLateralOffsetMeters) && IsPassReturnClear())
             _targetLateralOffsetMeters = _baseLateralOffsetMeters;
         else
             _targetLateralOffsetMeters = RaceBotMath.ClampLaneOffset(_targetLateralOffsetMeters,
@@ -1695,7 +1781,7 @@ public partial class AiState : IDisposable
             return false;
 
         if (!stoppedObstacle && (NeedsRacingLineAhead(corridorLookahead, target)
-                                 || !HasReliablePredictivePassSurface(target, 3, ownHalfWidth)))
+                                 || !HasReliablePredictivePassSurface(target, PassSurfacePreviewSeconds, ownHalfWidth, checkLane: true)))
             return false;
 
         CommitPass(obstacle, target, requiredSeparation, alternateTarget);
@@ -1780,15 +1866,44 @@ public partial class AiState : IDisposable
         return float.IsPositiveInfinity(passerSpeed) ? CurrentSpeed : passerSpeed;
     }
 
-    private bool IsPassReturnClear()
+    private bool TryHoldMovingPass()
+    {
+        float lane = _committedPassLateralOffsetMeters;
+        if (NeedsRacingLineAhead(Math.Max(30, PassPlanningSpeed * 1.75f), lane))
+            return false;
+
+        return TryKeepPassLane(lane);
+    }
+
+    private bool TryKeepPassLane(float lane)
+    {
+        // A pass can outlast the initial road preview. If the outer tyre would
+        // run off the road, try a narrower lane on the same side before aborting.
+        float halfWidth = _racePhysicsWorld?.GetVehicleHalfWidthMeters(EntryCar.Model) ?? 1;
+        if (HasReliablePredictivePassSurface(lane, PassSurfacePreviewSeconds, halfWidth, checkLane: true))
+            return true;
+
+        float inner = MathF.CopySign(_requiredPassSeparationMeters + RaceBotMath.PredictivePassSafetyBufferMeters, lane);
+        if (Math.Abs(inner) >= Math.Abs(lane)
+            || !HasReliablePredictivePassSurface(inner, PassSurfacePreviewSeconds, halfWidth, checkLane: true)
+            || !IsPassShiftClear(inner))
+            return false;
+
+        _committedPassLateralOffsetMeters = _targetLateralOffsetMeters = inner;
+        return true;
+    }
+
+    private bool IsPassReturnClear() => IsPassShiftClear(_baseLateralOffsetMeters);
+
+    private bool IsPassShiftClear(float targetOffset)
     {
         if (CurrentSpeed < 1)
             return false;
 
         // Allow for the commanded offset as well as the physical position. A car
         // can still be moving outwards when its pass times out.
-        float returnDistance = Math.Max(Math.Abs(_lateralOffsetMeters - _baseLateralOffsetMeters),
-            Math.Abs(PhysicalLateralOffsetMeters - _baseLateralOffsetMeters));
+        float returnDistance = Math.Max(Math.Abs(_lateralOffsetMeters - targetOffset),
+            Math.Abs(PhysicalLateralOffsetMeters - targetOffset));
         float horizonSeconds = 1 + returnDistance / RaceBotMath.LaneOffsetTransitionRate(CurrentSpeed);
         if (horizonSeconds > RaceBotMath.MaximumPredictiveLaneChangeSeconds)
             return false;
@@ -1801,7 +1916,7 @@ public partial class AiState : IDisposable
         forward = Vector3.Normalize(forward);
         var lateral = Vector3.Cross(Vector3.UnitY, forward);
         float halfWidth = _racePhysicsWorld?.GetVehicleHalfWidthMeters(EntryCar.Model) ?? 1;
-        return float.IsFinite(GetPredictiveLaneChangeCost(_baseLateralOffsetMeters, 0,
+        return float.IsFinite(GetPredictiveLaneChangeCost(targetOffset, 0,
             halfWidth, horizonSeconds, forward, lateral));
     }
 
@@ -1836,8 +1951,10 @@ public partial class AiState : IDisposable
         {
             _returnToLineAt = _sessionManager.ServerTimeMilliseconds
                               + RaceBotMath.FailedPassLaneReleaseMilliseconds;
-            _passCooldownUntil = Math.Max(_passCooldownUntil,
-                _returnToLineAt + RaceBotMath.FailedPassRetryMilliseconds);
+            long retryAt = _returnToLineAt + RaceBotMath.FailedPassRetryMilliseconds;
+            _passCooldownUntil = Math.Max(_passCooldownUntil, retryAt);
+            if (!stoppedObstaclePass && !UsingRacecraft)
+                _failedPassReturnUntil = retryAt;
             if (timedOut && !stoppedObstaclePass && IsPassReturnClear())
             {
                 _returnToLineAt = _sessionManager.ServerTimeMilliseconds;
@@ -2131,6 +2248,7 @@ public partial class AiState : IDisposable
         bool passingWithSeparation = false;
         bool yieldingToPasser = false;
         bool stoppedQueue = false;
+        bool checkPassTraffic = false;
 
         var splineLookahead = SplineLookahead();
         var playerObstacle = FindClosestPlayerObstacle();
@@ -2161,8 +2279,7 @@ public partial class AiState : IDisposable
                     EntryCar.SessionId, _overtakeTargetSessionId.Value);
                 EndRaceOvertake(completed: true);
             }
-            else if (_overtakeTargetSessionId.HasValue && !_stoppedObstaclePass
-                     && NeedsRacingLineAhead(Math.Max(30, PassPlanningSpeed * 1.75f), _committedPassLateralOffsetMeters))
+            else if (_overtakeTargetSessionId.HasValue && !_stoppedObstaclePass && !TryHoldMovingPass())
             {
                 // Stop claiming the passing speed allowance before turn-in. Never steer
                 // back across a car that still occupies the return corridor.
@@ -2223,7 +2340,13 @@ public partial class AiState : IDisposable
                 ? raceObstacle.Value.ClearanceMeters
                 : -1;
 
-            if (!committedOvertake && raceObstacle.HasValue
+            // The car ahead can still be moving back across our lane after
+            // abandoning a pass. Give it room before trying to pass it back.
+            bool returningAhead = raceObstacle is { Participant.AiState: { } frontBot,
+                Participant.ExternallyControlled: false, Participant.Speed: >= 8,
+                LongitudinalMeters: < RaceBotMath.PassCompletionClearanceMeters }
+                && _sessionManager.ServerTimeMilliseconds < frontBot._failedPassReturnUntil;
+            if (!committedOvertake && !returningAhead && raceObstacle.HasValue
                 && RaceBotMath.CanAttemptPass(_sessionManager.CurrentSession.Configuration.Type,
                     _sessionManager.ServerTimeMilliseconds,
                     _sessionManager.CurrentSession.StartTimeMilliseconds)
@@ -2236,6 +2359,9 @@ public partial class AiState : IDisposable
                     || rootStoppedObstacle))
                 committedOvertake = TryBeginRaceOvertake(raceObstacle.Value,
                     persistThroughContact);
+
+            checkPassTraffic = raceObstacle is { } blocker
+                               && ShouldCheckPassTraffic(blocker, committedOvertake, recentObstacleContact);
 
             // Keep turning space if a player or a STOP command holds the row ahead.
             if (RacecraftLaunch && !committedOvertake && raceObstacle is
@@ -2330,8 +2456,29 @@ public partial class AiState : IDisposable
                 targetSpeed = Math.Min(targetSpeed, followingSpeed);
                 hasObstacle = true;
             }
+            else if (!UsingRacecraft && !_gridLineMergePending
+                     && raceObstacle is { Participant.AiState: { } front, Participant.ExternallyControlled: false } braking)
+            {
+                float limit = RaceBotMath.BrakingQueueSpeedLimit(CurrentSpeed, braking.ClearanceMeters,
+                    braking.Participant.Speed, front.TargetSpeed, front.ClosestAiObstacleDistance, EntryCar.AiDeceleration);
+                if (limit < targetSpeed)
+                {
+                    targetSpeed = limit;
+                    hasObstacle = true;
+                }
+            }
 
             // Wait behind the queue with enough distance to turn into a free lane.
+            // If a pass breaks down while the cars overlap, matching the leader
+            // leaves no room to merge. Open a gap without relaxing emergency braking.
+            if (!committedOvertake && (returningAhead || _sessionManager.ServerTimeMilliseconds < _failedPassReturnUntil)
+                && raceObstacle is { Participant.AiState: not null, Participant.Speed: >= 8,
+                    ClearanceMeters: <= RaceBotMath.EmergencyObstacleDistanceMeters } ahead)
+            {
+                targetSpeed = Math.Min(targetSpeed, ahead.Participant.Speed - 4);
+                hasObstacle = true;
+            }
+
             if (UsingRacecraft && !committedOvertake && !_gridLineMergePending
                 && raceObstacle is { IsStoppedCluster: true,
                     Participant.Speed: < RaceBotMath.StoppedObstacleSpeedMetersPerSecond } stopped)
@@ -2428,7 +2575,9 @@ public partial class AiState : IDisposable
             Log.Verbose("AI {SessionId} ignoring obstacles until {IgnoreObstaclesUntil}", EntryCar.SessionId, _ignoreObstaclesUntil);
         }
 
-        if (UsingRacecraft && (stoppedQueue || _gridLineMergePending && _gridPathBlendStarted))
+        // Use the physical gap when merging or when the passing lane is occupied.
+        if ((UsingRacecraft && stoppedQueue)
+            || (_racePhysicsWorld != null && (checkPassTraffic || (_gridLineMergePending && _gridPathBlendStarted))))
         {
             float trafficLimit = TrafficSpeedLimit();
             if (trafficLimit < targetSpeed)
@@ -2535,7 +2684,11 @@ public partial class AiState : IDisposable
             _currentVecLength > 1e-5f ? _currentVecProgress / _currentVecLength : 0);
     }
 
-    private Vector3 GetRaceSteeringTarget(float lookAheadMeters, float lateralOffsetMeters, float edgeOffset = 0)
+    private Vector3 GetRaceSteeringTarget(float lookAheadMeters, float lateralOffsetMeters) =>
+        GetRaceSteeringTarget(lookAheadMeters, lateralOffsetMeters, 0, out _);
+
+    private Vector3 GetRaceSteeringTarget(float lookAheadMeters, float lateralOffsetMeters, float edgeOffset,
+        out Vector3 racingLine)
     {
         var sample = GetCurrentSplineSample(out int nextPointId);
         var cursor = sample.Position;
@@ -2553,15 +2706,16 @@ public partial class AiState : IDisposable
             {
                 var tangent = segment / segmentLength;
                 var lateral = Vector3.Cross(Vector3.UnitY, tangent);
+                racingLine = cursor + tangent * remaining;
                 if (lateral.LengthSquared() < 1e-6f)
-                    return cursor + tangent * remaining;
+                    return racingLine;
                 float offset = RaceBotMath.ClampLaneOffset(lateralOffsetMeters,
                     _spline.Points[endPointId].SideLeft, _spline.Points[endPointId].SideRight,
                     _racePhysicsWorld?.GetVehicleHalfWidthMeters(EntryCar.Model) ?? 1,
                     _overtakeTargetSessionId.HasValue
                         ? RaceBotMath.PassTrackEdgeReserveMeters(CurrentSpeed)
                         : 0.15f);
-                return cursor + tangent * remaining + Vector3.Normalize(lateral) * (offset + edgeOffset);
+                return racingLine + Vector3.Normalize(lateral) * (offset + edgeOffset);
             }
 
             remaining -= segmentLength;
@@ -2572,13 +2726,15 @@ public partial class AiState : IDisposable
                 if (_raceLayout?.IsPointToPoint == true)
                 {
                     var tangent = end - _spline.Points[_spline.Points[endPointId].PreviousId].Position;
-                    return end + Vector3.Normalize(tangent) * remaining;
+                    racingLine = end + Vector3.Normalize(tangent) * remaining;
+                    return racingLine;
                 }
                 break;
             }
             endPointId = followingPointId;
         }
 
+        racingLine = cursor;
         return cursor;
     }
 
@@ -2759,6 +2915,7 @@ public partial class AiState : IDisposable
             if (_overtakeTargetSessionId.HasValue)
                 EndRaceOvertake(completed: false);
             _returnToLineAt = 0;
+            _failedPassReturnUntil = 0;
             _lateralOffsetMeters = _targetLateralOffsetMeters = 0;
             _stoppedPassRecoveryCooldownUntil = _sessionManager.ServerTimeMilliseconds
                                                 + RaceBotMath.StoppedPassRecoveryCooldownMilliseconds;

@@ -353,12 +353,11 @@ internal static partial class RacePhysicsAssetBuilder
             var vertices = Deduplicate(collider.Vertices);
             if (vertices.Length < 4)
                 throw new InvalidDataException($"Car collider has insufficient geometry: {model}");
-            colliders.Add(model, vertices);
-
             string visualModelPath = FindVisualModelFile(carRoot, model);
             var visualModel = Kn5CollisionReader.Read(visualModelPath, _ => false, includeTriangles: false);
             var calibration = AcCarPhysicsReader.Read(carRoot, model);
             var wheels = ReadWheelColliders(visualModel.NamedTransforms, model, calibration);
+            colliders.Add(model, AlignCarCollider(vertices, collider.SingleMeshTransform, wheels));
             wheelColliders.Add(model, wheels);
             float protocolReferenceHeight = GetProtocolReferenceHeight(visualModel.NamedTransforms,
                 model, calibration);
@@ -557,6 +556,29 @@ internal static partial class RacePhysicsAssetBuilder
             Array.Sort(vertices);
             return new TriangleKey(vertices[0], vertices[1], vertices[2]);
         }
+    }
+
+    // A single collider mesh can already be in car coordinates. On the Mustang
+    // its extra scene transform puts the entire hull behind the rear axle.
+    internal static Vector3[] AlignCarCollider(Vector3[] vertices, Matrix4x4? transform, RaceWheelCollider[] wheels)
+    {
+        if (transform is not { IsIdentity: false } matrix)
+            return vertices;
+
+        float rear = wheels.Min(w => w.Center.Z);
+        float front = wheels.Max(w => w.Center.Z);
+        if ((vertices.Max(v => v.Z) >= rear && vertices.Min(v => v.Z) <= front)
+            || vertices.Min(v => v.Y) >= -wheels.Min(w => w.Radius)
+            || !Matrix4x4.Invert(matrix, out var inverse))
+            return vertices;
+
+        // Only accept an above-ground hull whose bounds include all four wheel centres.
+        var local = Array.ConvertAll(vertices, v => Vector3.Transform(v, inverse));
+        if (local.Any(v => v.Y < 0 || !float.IsFinite(v.LengthSquared())))
+            return vertices;
+        var min = local.Aggregate(Vector3.Min);
+        var max = local.Aggregate(Vector3.Max);
+        return wheels.All(w => Vector3.Clamp(w.Center, min, max) == w.Center) ? local : vertices;
     }
 
     private static Vector3[] Deduplicate(IEnumerable<Vector3> vertices)

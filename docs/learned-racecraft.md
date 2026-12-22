@@ -2,13 +2,15 @@
 
 ## Set up a race
 
-Select **Race Bots → Racecraft → Opponent AI → Learned Racecraft (Experimental)** and stage a new event. Keep **Balanced** physics, **60 Hz**, Magione and a Mazda MX-5 Cup for each of the two to eight racing slots. Count human and bot slots together. Spectators do not count. A host running the server directly can set `AiParams.Race.DriverModel` to `LearnedRacecraft` in `extra_cfg.yml`.
+Select **Race Bots → Racecraft → Opponent AI → Learned Racecraft (Experimental)** and stage a new event. A host running the server directly can set `AiParams.Race.DriverModel` to `LearnedRacecraft` in `extra_cfg.yml`.
 
-**Classic** remains the default, including for old presets. Switch back to Classic and stage again to turn the experiment off. Changing the editor does not change a running race. Skill, aggression and slot overrides still apply.
+Starting with 0.1.21 you can use the same model with any car, track and grid supported by Race Bots, including mixed grids. You can keep your physics and update settings. The model uses the road and traffic around each bot, so switching combinations requires no retraining. Results vary. The [44-combination comparison](#shared-model-comparison-22-december-2026) used eight cars of one model with **Balanced** physics at **60 Hz**.
+
+**Classic** remains the default, including for old presets. Switch back to Classic and stage again to turn the experiment off. Changing the editor does not change a running race. Skill, aggression and slot overrides still apply. The optional **Full speed on straights** checkbox lets either policy use the car’s full speed on clear straights while retaining each driver’s braking and cornering limits. Leave it off to use the original Skill scaling.
 
 For a quick comparison, take the fourth slot and set the other drivers' skills to 80%, 96%, 81%, 98%, 94%, 83% and 95% in grid order. Set aggression to 50% and both variances to zero. Run the same three laps with each driver model. This gives faster cars behind you a chance to attack while you catch the slower cars ahead.
 
-An unsupported choice produces a validation warning and stages Classic while keeping the saved preference. Check the server log for the active driver or a fallback reason. The server independently checks eligibility. If loading fails or an evaluation returns an illegal result, the event uses Classic. No client update, Python, GPU, external model downloads or online training are required.
+Check the server log for `Learned Racecraft is driving` after the start. If the selected server lacks the model, Race Control warns you and stages Classic while keeping the saved preference. If model validation or a decision fails, the server logs the reason and switches to Classic. No client update, Python, GPU, external model downloads or online training are required.
 
 ## What the model controls
 
@@ -17,6 +19,12 @@ The server evaluates one frozen policy for the whole grid during race sessions. 
 The player build embeds only the 33,424-byte actor in `AssettoServer/Server/Ai/magione-v2.bin`. It validates the ARC1 header, dimensions, finite weights and SHA-256 digest. The C# evaluator uses two 64-unit tanh layers and 24 output scores. Each 100 ms decision uses 40 values covering vehicle motion, skill, aggression, grip, upcoming track geometry, nearby traffic, available road and previous manoeuvre. Eight manoeuvres each have normal braking and two earlier targets. The highest scoring legal action wins. Road width, closing speeds, predicted occupancy and surface checks restrict the allowed choices before evaluation. The driver reserves extra room around humans and limits defensive positioning to one move per challenge.
 
 On a bend that turns more than 45° over the 1.5-second passing preview, the driver can start an attack only if the closing speed projects overlap within that time. A quarter turn within 2.5 seconds calls for at least one early braking step when close to the route limit. Once ahead by more than five metres, a driver with confirmed lateral separation may begin a safe return to the racing line. The existing timeout, road, occupancy and human clearance checks still apply.
+
+The driver checks the passing lane up to three seconds ahead, capped at 180 m, every 100 ms until the car returns to the racing line. It checks for pavement under the outer tyre, a height difference of at most 25 cm across the lane, raised kerbs between the outer tyre and the racing line, and barriers facing either way. The barrier check leaves the same 35–80 cm speed-dependent margin used at the edge of the road. A rise of 12 cm above the cross slope triggers a steepness check. If the probe skims a rounded crest, a second check 2 cm lower distinguishes a steep kerb face from a smooth bank. When the lane ends, a following bot makes space for the merge. A car already alongside keeps the other car’s body clear.
+
+On long approaches to moving bots, the driver can close faster than 12 m/s when more than three seconds of space remain at that closing speed. The stopping-distance limit still applies. Human cars, slow obstacles and merging traffic keep the previous speed cap. The driver also delays committing when a leader over 20 m ahead is pulling away by at least 1 m/s.
+
+A downhill queue needs extra braking room. When the car immediately ahead is braking behind another bot with less than a second of headway, the closing driver also uses its corner approach braking margin on descents steeper than 5%.
 
 When a follower catches a slower bot returning to its lane, it also considers the other car's intended movement. The braking check projects up to 1.6 m of lateral travel and allows another half metre for steering lag. Human cars still use measured sideways velocity and their wider safety margin.
 
@@ -87,6 +95,88 @@ Get-FileHash "$work/calibration/magione-v2.bin" -Algorithm SHA256
 
 The selected build used 2,811 matched decisions, including 2,154 with both sides legal. Its SHA-256 is `6b26fc1f1c66ced95f3bb997ce73fed9bca9d8b0646020d978d63ed46ab3b3cf`. The two hidden layers and all 18 remaining output rows are byte-identical to the input. The trainer writes only to the requested output directory. Review a new candidate on development cases before replacing the embedded actor, then verify the C# scores against a PyTorch forward pass.
 
+## Test another car and circuit offline
+
+For a reproducible comparison, stage three laps for eight fixed bots of the same model, then pass `--transfer` to the race runner. Use a fresh directory for each combination.
+
+```powershell
+& ./tools/Test-RaceBotsMatrix.ps1 -RaceControlBuild (Resolve-Path $launcher).Path `
+    -TrackKeys imola -CarModels bmw_z4_gt3 -Slots 8 -RaceLaps 3 -Seeds 7 `
+    -BotDifficulty 1 -LeaderDifficulty 0.90 -PhysicsFidelity Balanced -OutputRoot "$work/imola"
+py -3.11 "$tools/races.py" --server $player --fixture "$work/imola/staging/Instances/Current" `
+    --transfer --holdout --pairs 30 --workers 2 --output "$work/imola-grids"
+```
+
+This runs paired Classic and Learned grids at both aggression settings and rejects unexpected fallback. The benchmark fixes the grid size, fidelity and update rate to match the published comparison. It uses the ordinary server for both drivers. For mixed grids or other settings, run `Test-RaceBotsMatrix.ps1` directly with `-DriverModel LearnedRacecraft`, `-Slots`, `-PhysicsFidelity` and `-UpdateHz`.
+
+Long circuits need extra time for the last car. At Spa the 25% leader finished up to 107 seconds after the winner in a Z4 GT3 test, exceeding the preset's 60-second finish window. For transfer runs the runner gives the disposable copy at least 900 seconds after the winner, with a 55-minute simulated race limit and a 480-second wall limit. It rejects any result that spans multiple sessions. In transfer races the winner must complete three laps. A lapped driver counts only if the server classifies the car at the finish after the winner, with a timed lap and no DNF. Reports identify lapped cars and keep their actual distance, contacts and recoveries. The original Magione benchmark still requires three laps from every car.
+
+For rolling duels, use the Python environment from the training section and record a separate Classic pace run on the same car and layout. The default exercises use Magione distances and speeds. `--pace-run` samples the whole circuit and uses the 95th percentile speed in each 15 m section of the flying laps. It skips cars that recovered, left the line by over 0.8 m or lost wheel contact. Over 80% of the circuit must have measurements. Use the same `--series` for repeated comparisons.
+
+```powershell
+& ./tools/Test-RaceBotsMatrix.ps1 -RaceControlBuild (Resolve-Path $launcher).Path `
+    -TrackKeys imola -CarModels bmw_z4_gt3 -Slots 2 -RaceLaps 3 -Seeds 7 `
+    -BotDifficulty 1 -LeaderDifficulty 1 -DriverModel Classic -SampleIntervalMs 100 `
+    -PhysicsFidelity Balanced -OutputRoot "$work/imola-pace"
+$pace = (Get-ChildItem "$work/imola-pace/runs" -Recurse -Filter summary.json).DirectoryName
+& $python "$tools/evaluate.py" --server $dev --fixture "$work/imola/staging/Instances/Current" `
+    --pace-run $pace --series 0 --holdout --count 1000 --workers 2 --output "$work/imola-duels"
+py -3.11 "$tools/report.py" --duels "$work/imola-duels" --races "$work/imola-grids" `
+    --output "$work/imola.md"
+```
+
+For a straight-line comparison, repeat staging with `-FullSpeedOnStraights` in a separate directory and use the same seeds. For the post-pass regression, use `ks_nordschleife/nordschleife`, `ks_nissan_gtr_gt3`, the default speed option and the same three-lap transfer command with `--pairs 2`. Inspect Classic seed `373340297` at 50% aggression. Slot 4 must stay on the road after completing its pass on Döttinger Höhe. The regression occurred around 19.05 km along the AI line on the second lap.
+
+For a three-car conflict use the same GT-R event with `--pairs 30` and inspect Classic seed `652550944` at 50% aggression. Slot 7 must not start a pass of slot 2 across slot 3's established lane. Check for contact as well as a recovery on Döttinger Höhe.
+
+For the barrier check use `ks_nordschleife/endurance` and `ks_porsche_911_gt3_r_2016`. Run the same 30 pairs with both speed settings. Inspect Classic seeds `558167425` and `201732681` at both aggression settings through Kesselchen. Around 13.86 km along the AI line an earlier pass left less room to the wall than the car needed to settle into its lane. Inspect for recoveries and subsequent contact with cars arriving from behind.
+
+To replay the Imola pit exit, record the Z4 GT3 pace run with seed 31 and use `--holdout --series 18512 --count 1000`. In attack seed `1975471444` the challenger starts about 17 m behind. It must keep its tyres on the main road while braking behind the leader. A projected overlap used to push it into the gap before the pit lane joined the circuit. The planner now checks the gap remaining after the braking reaction before reserving extra lateral room on a missing lane. It still protects a car already alongside.
+
+The pace reader uses NumPy from the training requirements. It expects Kunos v7 `fast_lane.ai` data and a zero start point. Both policies receive identical gaps, speeds, lateral positions, skills and opponents. Only the tested car changes policy in a rolling duel.
+
+For the Porsche GT3 R on Nordschleife Endurance, check Classic seed `871338500` at 75% nominal Skill and maximum aggression in the same 30 pairs. Repeat with both speed settings. On Döttinger Höhe a passer waiting for room to accelerate matches the other car’s speed. The other car must avoid repeatedly braking in response. For a second example use seed `879044020`, zero aggression variance and individual Skill values `0.83, 0.73, 0.84, 0.73, 0.81, 0.83, 0.64, 0.85` in grid order.
+
+### Shared-model comparison, 22 December 2026
+
+The same v2 weights ran on 44 Kunos car and circuit combinations. Two sets of starts covered 50% and 100% aggression, each with 1,000 attack and 1,000 defence pairs per combination and aggression level. Each set also included 30 paired three-lap races per combination and aggression level, plus 20 extra pairs per level in the first MX-5 Cup set at Magione. The eight-car grids used Balanced physics at 60 Hz with full straight-line speed disabled.
+
+| Measure | Classic | Learned |
+| --- | ---: | ---: |
+| Clean attacks out of 176,000 | 22,357 | 44,744 |
+| Legal defences out of 176,000 | 95,669 | 96,849 |
+| Clean passes in 5,320 races per policy | 16,367 | 35,440 |
+| Vehicle incidents in those races | 1,540 | 163 |
+| Recoveries in those races | 2 | 0 |
+| Physics warnings in those races | 55 | 27 |
+
+Learned recorded more clean passes in total on each of the 44 combinations. Only three met every simulation target in both sets. In a separate test of a 100% challenger against a 90% leader, the Learned Audi R8 LMS won 24 of 24 chases cleanly at Red Bull Ring GP. The Ferrari 488 GT3 won 12 of 24 there and 3 of 24 at Barcelona GP. Classic won 0, 0 and 8 respectively. These targets measure performance. They do not determine which events can use the model.
+
+The Z4 GT3 at Imola completed 120 races per policy without recovery. Learned had no race contacts but missed the attack and defence targets. At Magione the MX-5 Cup passed the first set. In the second set at 50% aggression and 100% nominal Skill, Learned was 2.59% faster with overrides included. Without overrides the medians were 82.30 s for Classic and 82.15 s for Learned. Three MX-5 Cup races at Spa exceeded the 2 ms inference target, peaking at 2.362 ms. Replays matched the results at or below 0.285 ms. The original measurements count toward acceptance.
+
+In a separate comparison across seven combinations, enabling full speed on straights changed incidents from 98 to 127 for Classic and from 42 to 27 for Learned across 420 paired starts per policy. Classic recorded 22 of the 29 extra incidents in grids with a 25% or 50% leader. All 140 pairs with automatic 100% Skill reproduced the same race results and physics. Neither policy needed a recovery with either setting.
+
+### Initial shared-model simulation results, 18 December 2026
+
+All eight combinations used the same v2 weights. At each aggression setting the comparison used 1,000 attack and 1,000 defence pairs against Classic, plus 30 paired eight-car races (50 for the MX-5 at Magione). The table shows the smaller attack gain across the two settings and total distinct vehicle incidents in the full races. Each target must pass at **both** settings.
+
+| Car and layout | Attack gain | Incidents, Classic / Learned | Simulation result |
+| --- | ---: | ---: | --- |
+| MX-5 Cup at Magione | +12.8 pp | 122 / 1 | Pass |
+| Z4 GT3 at Magione | +10.5 pp | 209 / 0 | Pass |
+| Alfa Romeo 4C at Red Bull Ring GP | +15.2 pp | 146 / 21 | Pass |
+| MX-5 Cup at Imola | +13.6 pp | 173 / 0 | Two fewer legal defences at maximum aggression |
+| Z4 GT3 at Imola | −0.7 pp | 286 / 0 | Attack and defence below target |
+| M3 E92 at Imola | +10.7 pp | 178 / 0 | Seven fewer legal defences at maximum aggression |
+| R8 LMS at Red Bull Ring GP | +22.7 pp | 223 / 27 | Three extra suspension warnings at maximum aggression |
+| M3 GT2 at Red Bull Ring National | −5.1 pp | 132 / 0 | Attack below target at maximum aggression |
+
+The original four Imola grids fell from ten recoveries to zero, with 19 clean passes instead of 27. All 246 Learned Imola grids finished without a vehicle incident or recovery, with 30 suspension warnings. The offline worker also starts moving cars on the measured road surface. Spawning on the elevated spline had caused a repeatable rebound and recovery 0.4 seconds into an exercise.
+
+The 4C won all four 100% versus 90% replays cleanly at Red Bull Ring GP. The Z4 reached every aggregate target at Magione but won none of those replays. With the MX-5 at Magione the revised planner scored 579 clean passes across 100 grids, down from 600 in 0.1.20.
+
+A separate screen of 31 additional Kunos combinations found 121 Learned recoveries in the 62 eight-car races, all on Black Cat County. The same three cars also reset alone at full skill. All 31 combinations completed after correcting an invalid Mustang collider transform during physics preparation. Both policies use that correction.
+
 ## Score a frozen build
 
 ```powershell
@@ -105,7 +195,7 @@ py -3.11 "$tools/report.py" --duels "$work/duels" --races "$work/races" --output
 - Keep the sample interval identical when comparing older telemetry. Replaying seeds 7 and 31 at both 75% and 100% skill with 100 ms samples reproduced all 32 per-car Classic result records and the legacy pass and contact counters from the 0.1.18 benchmark. The independent physical scorer runs every physics tick regardless of the output interval.
 - Each aggression setting gets 30 pairs of eight-car, three-lap races. Nominal skill alternates between 75% and 100%. Grids rotate between ordinary fields, slowed leaders and individual skill overrides. Use `--extra-shuffled 20` to append 20 pairs with distinct per-car skills. Maximum aggression has zero variance. Timing is the sum of inference times across all evaluated cars in one decision frame. Report the worst race's 99th percentile.
 
-## Magione validation
+## Magione validation for 0.1.20
 
 **Why the faster car followed.** At normal aggression the original learned challenger committed left at 97.8 s, about 12 m behind. The leader was braking into a tight turn. At 99.9 s the lane narrowed and the challenger abandoned the pass. The three-second return allowance and three-second retry delay together prevented another attempt until about 105.9 s. The better exit opportunity had already passed. With the new approach check it committed at 102.9 s, drew level at 112.1 s and went on to win. The leader's skill, grip limits and cooldowns are unchanged.
 
@@ -201,7 +291,7 @@ Two live runs of the revised server used one stationary client, one empty human 
 - In the first run the host reached 100% CPU usage. The server reported delays up to 29.072 s. The test's 400-second limit expired during lap three, so this run does not establish race completion.
 - In the repeat, all six bots exceeded 25 km/h after 14.76 s. The client stayed connected and active across all 1,681 racing snapshots. The bots completed 18 laps, with the first and last finishers at 266.56 s and 292.27 s from the first racing snapshot. The server reported a 1.74 s delay during countdown and a 1.80 s delay during racing. Three seconds after the client disconnected and the server received the shutdown request, the server logged an off-track recovery for bot 4. All six had finished 14 seconds before this recovery.
 
-**Two-client acceptance is pending.** These tests establish that the revised launch can clear a parked car. They cannot establish smoothness, latency or racecraft against two moving players. Keep support limited to Magione and the MX-5 Cup until the review below passes.
+**Two-client acceptance is pending.** These tests establish that the revised launch can clear a parked car. Smoothness, latency and racecraft against two moving players still need live testing.
 
 ## Two-client LAN check
 

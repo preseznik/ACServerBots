@@ -31,7 +31,7 @@ public sealed class RaceSplineLayout
         _pointDistances = pointDistances;
         IsPointToPoint = pointToPoint;
         if (!pointToPoint)
-            CorrectStartFinishBrakingRadii(points);
+            BuildBrakingLimits(points);
     }
 
     public static RaceSplineLayout Create(ReadOnlySpan<SplinePoint> points, int startPointId, bool pointToPoint = false)
@@ -77,7 +77,7 @@ public sealed class RaceSplineLayout
     internal float CrestSpeedSquared(int pointId) =>
         _crestSpeedSquared.GetValueOrDefault(pointId, float.PositiveInfinity);
 
-    private void CorrectStartFinishBrakingRadii(ReadOnlySpan<SplinePoint> points)
+    private void BuildBrakingLimits(ReadOnlySpan<SplinePoint> points)
     {
         const float startFinishWindowMeters = 35;
         const float maximumSuspectRadiusMeters = 200;
@@ -87,18 +87,19 @@ public sealed class RaceSplineLayout
             int pointId = Route[i];
             ref readonly var point = ref points[pointId];
             float distance = _pointDistances[pointId];
-            if (Math.Min(distance, LengthMeters - distance) > startFinishWindowMeters)
-                continue;
-
-            // A bridge can be straight in plan view but crest sharply at the grid.
-            // Estimate vertical curvature over 6 m on each side and cap v² at gR.
-            const float span = 6;
+            bool nearGrid = Math.Min(distance, LengthMeters - distance) <= startFinishWindowMeters;
+            // Keep the short bridge check at the grid. Elsewhere, measure vertical
+            // curvature over a longer span after steep climbs and cap v² at gR.
+            float span = nearGrid ? 6 : 12;
             float rise = point.Position.Y - SampleRoutePosition(points, i, -span).Y;
-            float fall = point.Position.Y - SampleRoutePosition(points, i, span).Y;
-            if (rise > 0.5f && rise + fall > 0.5f)
-                _crestSpeedSquared.Add(pointId, PhysicsUtils.Gravity * span * span / (rise + fall));
+            if (rise > (nearGrid ? 0.5f : span * 0.1f))
+            {
+                float fall = point.Position.Y - SampleRoutePosition(points, i, span).Y;
+                if (rise + fall > (nearGrid ? 0.5f : 0))
+                    _crestSpeedSquared.Add(pointId, PhysicsUtils.Gravity * span * span / (rise + fall));
+            }
 
-            if (point.Radius is not (> 0 and < maximumSuspectRadiusMeters)
+            if (!nearGrid || point.Radius is not (> 0 and < maximumSuspectRadiusMeters)
                 || RaceBotMath.IsTightBankedBend(point.Radius, point.Camber))
                 continue;
 

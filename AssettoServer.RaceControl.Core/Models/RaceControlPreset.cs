@@ -180,6 +180,8 @@ public sealed class ConditionOptions
 public sealed class BotOptions
 {
     public RaceDriverModel DriverModel { get; set; } = RaceDriverModel.Classic;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FullSpeedOnStraights { get; set; }
     public bool Enabled { get; set; } = true;
     public double Difficulty { get; set; } = 0.75;
     public double DifficultyVariancePercent { get; set; } = 10;

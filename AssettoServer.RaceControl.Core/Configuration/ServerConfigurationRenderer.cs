@@ -20,10 +20,6 @@ public sealed class ServerConfigurationRenderer
 {
     internal static string? DriverFallbackReason(RaceControlPreset preset)
     {
-        var reason = RaceDriverSupport.UnsupportedReason(preset.TrackId, preset.TrackLayoutId,
-            preset.Grid.Where(slot => slot.Mode != SlotMode.Spectator).Select(slot => slot.CarId),
-            preset.Bots.UpdateHz, preset.Bots.PhysicsFidelity == PhysicsFidelity.Balanced);
-        if (reason != null) return reason;
         // A host can point a newer launcher at a pre-model server with the same version.
         return Release.ReleaseIdentity.IsReleaseBuild || File.Exists(Path.Combine(preset.ServerPayloadPath, "race-control-server.json"))
             ? Release.ReleaseIdentity.ValidateServer(preset.ServerPayloadPath, requireLearnedRacecraft: true)
@@ -285,6 +281,8 @@ public sealed class ServerConfigurationRenderer
         if (raceBots && preset.Bots.DriverModel == RaceDriverModel.LearnedRacecraft
             && DriverFallbackReason(preset) == null)
             Line($"    DriverModel: {preset.Bots.DriverModel}");
+        if (raceBots && preset.Bots.FullSpeedOnStraights)
+            Line("    FullSpeedOnStraights: true");
         Line($"    Difficulty: {preset.Bots.Difficulty.ToString("0.00", invariant)}");
         Line($"    DifficultyVariancePercent: {preset.Bots.DifficultyVariancePercent.ToString("0.##", invariant)}");
         Line($"    Aggression: {preset.Bots.Aggression.ToString("0.00", invariant)}");

@@ -24,7 +24,7 @@ def total(rows, key):
 
 
 def compare(duels, races):
-    lines = ["# Magione MX-5 Cup held-out results", ""]
+    lines = ["# Held-out racecraft results", ""]
     failures = []
     for ag in (0.5, 1.0):
         lines.extend([f"## {ag:.0%} aggression", "",
@@ -86,6 +86,9 @@ def compare(duels, races):
         # separately from the paired duels against a fixed opponent.
         lines.extend(["| Additional observations | Classic | Learned |", "| --- | ---: | ---: |",
                       f"| Physical incidents in the duels | {duel_contacts[0]} | {duel_contacts[1]} |"])
+        lapped = [sum(r.get("lapped", 0) for r in group) for group in grids]
+        if any(lapped):
+            lines.append(f"| Classified lapped finishers | {lapped[0]} | {lapped[1]} |")
         for label, wins in unique_wins:
             lines.append(f"| {label} in a paired duel | {wins[0]} | {wins[1]} |")
         legacy = [mean(r["contacts"] for r in group) for group in grids]

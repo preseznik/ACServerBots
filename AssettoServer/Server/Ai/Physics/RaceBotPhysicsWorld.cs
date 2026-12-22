@@ -97,6 +97,7 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
     private readonly TrackCollisionHandles _trackCollisionHandles = new();
     private readonly RacePhysicsFidelity _fidelity;
     private readonly StaticHandle _drivableTrackHandle;
+    private readonly StaticHandle? _trackBarrierHandle;
     private readonly RaceSurfaceAtlas _surfaceAtlas;
     private long _stepIndex;
     private bool _disposed;
@@ -163,6 +164,11 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
     internal RaceHillclimbCourse? Hillclimb => _asset.Hillclimb;
 
     public RaceBotPhysicsWorld(ACServerConfiguration configuration, ServerRuntimeOptions runtimeOptions)
+        : this(LoadAsset(configuration), configuration.Extra.AiParams.Race.Physics, runtimeOptions)
+    {
+    }
+
+    private static RacePhysicsAsset LoadAsset(ACServerConfiguration configuration)
     {
         var physics = configuration.Extra.AiParams.Race.Physics;
         string assetPath = Path.GetFullPath(Path.Combine(configuration.BaseFolder, physics.AssetFile));
@@ -172,7 +178,12 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
         if (!File.Exists(assetPath))
             throw new ConfigurationException($"Prepared race physics asset is missing: {assetPath}");
 
-        _asset = RacePhysicsAsset.Load(assetPath);
+        return RacePhysicsAsset.Load(assetPath);
+    }
+
+    internal RaceBotPhysicsWorld(RacePhysicsAsset asset, RacePhysicsParams physics, ServerRuntimeOptions runtimeOptions)
+    {
+        _asset = asset;
         _surfaceAtlas = new RaceSurfaceAtlas(_asset.RouteSurface, closed: !Hillclimb.HasValue);
         var solver = physics.Fidelity switch
         {
@@ -197,7 +208,7 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
         _drivableTrackHandle = AddTrackMesh(_asset.TrackTriangles)
                                 ?? throw new ConfigurationException("Prepared race physics asset has no drivable track mesh");
         _trackCollisionHandles.Drivable = _drivableTrackHandle;
-        AddTrackMesh(_asset.TrackBarrierTriangles);
+        _trackBarrierHandle = AddTrackMesh(_asset.TrackBarrierTriangles);
         foreach (var (model, vertices) in _asset.CarColliderVertices)
         {
             var collider = CreateVehicleCollider(vertices, _asset.CarWheelColliders[model],
@@ -247,16 +258,62 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
         && recoveryCooldownSeconds <= 0;
 
     internal bool HasReliableTrackSurface(Vector3 expectedPosition, float maximumHeightErrorMeters,
-        bool requirePhysicalHit)
+        bool requirePhysicalHit, Vector3? racingLine = null, float barrierReserveMeters = 0.25f)
     {
         lock (_sync)
         {
             return TryGetTrackSurface(expectedPosition, out float surfaceHeight, out _, requirePhysicalHit)
                    && float.IsFinite(maximumHeightErrorMeters)
                    && maximumHeightErrorMeters >= 0
-                   && Math.Abs(surfaceHeight - expectedPosition.Y) <= maximumHeightErrorMeters;
+                   && Math.Abs(surfaceHeight - expectedPosition.Y) <= maximumHeightErrorMeters
+                   && (racingLine is not { } line || HasPassClearance(line, expectedPosition, surfaceHeight, barrierReserveMeters));
         }
     }
+
+    private bool HasPassClearance(Vector3 line, Vector3 edge, float edgeHeight, float barrierReserveMeters)
+    {
+        if (!TryGetTrackSurface(line, out float lineHeight, out _, requirePhysicalHit: true)
+            || !HasSafePassElevation(lineHeight, edgeHeight))
+            return false;
+
+        var across = edge - line;
+        float width = across.Length();
+        if (width < 0.01f) return true;
+
+        // Both endpoints can be on asphalt with a raised kerb between them.
+        // Probe at the 12 cm suspension warning threshold above the cross slope.
+        var slope = across with { Y = edgeHeight - lineHeight };
+        var kerb = new TrackRayHitHandler(_drivableTrackHandle, 0, 0);
+        _simulation.RayCast(line with { Y = lineHeight + 0.12f }, slope, 1, ref kerb);
+        if (kerb.Hit)
+        {
+            // The higher ray can just skim the flat top of a kerb. Also check
+            // the approach face, so a gently banked road is still usable.
+            float limit = 0.15f * slope.Length();
+            if (Math.Abs(Vector3.Dot(kerb.Normal, slope)) > limit) return false;
+            var face = new TrackRayHitHandler(_drivableTrackHandle, 0, 0);
+            _simulation.RayCast(line with { Y = lineHeight + 0.1f }, slope, 1, ref face);
+            if (face.Hit && Math.Abs(Vector3.Dot(face.Normal, slope)) > limit) return false;
+        }
+
+        // Some tracks continue the road mesh behind a wall. Check across the
+        // lane at bumper height with the same margin used at the edge of the road.
+        if (_trackBarrierHandle is not { } barrier) return true;
+        var probe = new TrackRayHitHandler(barrier, 0, 0);
+        var origin = line with { Y = lineHeight + 0.45f };
+        var direction = across / width;
+        float reach = width + barrierReserveMeters;
+        _simulation.RayCast(origin, direction, reach, ref probe);
+        // BEPU tests one face. A pit wall can face away from the track.
+        if (!probe.Hit)
+            _simulation.RayCast(origin + direction * reach, -direction, reach, ref probe);
+        return !probe.Hit;
+    }
+
+    // The AI spline can sit 30 cm above the asphalt. Compare two ground hits at
+    // the same distance along the track so a steep bank cannot count as a lane.
+    internal static bool HasSafePassElevation(float lineHeight, float edgeHeight) =>
+        Math.Abs(edgeHeight - lineHeight) <= 0.25f;
 
     public void RegisterBot(byte sessionId, string model, RaceGridPose pose, float massKg)
     {
@@ -363,21 +420,31 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
             RemoveBodyUnsafe(sessionId);
     }
 
+    // Resolve each suspension cycle in at least six steps. AI updates and contact
+    // accounting still run at the configured rate.
+    internal static int SuspensionSubsteps(float deltaSeconds) =>
+        Math.Max(1, (int)MathF.Ceiling(6 * SuspensionNaturalFrequencyHz * deltaSeconds));
+
     public void Step(float deltaSeconds)
     {
         lock (_sync)
         {
             _stepIndex++;
             _contactMetrics.BeginStep(_stepIndex);
-            foreach (var record in _bodies.Values.Where(x => x.IsBot))
-                ApplyControl(record, deltaSeconds);
-            _simulation.Timestep(deltaSeconds, _dispatcher);
-            foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, Control.Hold: true }))
-                HoldAtGrid(record);
-            foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, IsHeld: false }))
-                RecoverTransientLaunch(record, deltaSeconds);
-            foreach (var record in _bodies.Values.Where(x => x.IsBot))
-                CaptureMaximums(record);
+            int substeps = SuspensionSubsteps(deltaSeconds);
+            float dt = deltaSeconds / substeps;
+            for (int i = 0; i < substeps; i++)
+            {
+                foreach (var record in _bodies.Values.Where(x => x.IsBot))
+                    ApplyControl(record, dt);
+                _simulation.Timestep(dt, _dispatcher);
+                foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, Control.Hold: true }))
+                    HoldAtGrid(record);
+                foreach (var record in _bodies.Values.Where(x => x is { IsBot: true, IsHeld: false }))
+                    RecoverTransientLaunch(record, dt);
+                foreach (var record in _bodies.Values.Where(x => x.IsBot))
+                    CaptureMaximums(record);
+            }
         }
     }
 
@@ -697,6 +764,11 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
             RecoverBot(record, control);
             return;
         }
+        // In the air the last tyre hit is still at the take-off point. Measure
+        // height above the road directly below the chassis on the current tick.
+        if (record.GroundedWheelCount == 0)
+            record.RoadSurfaceHeight = physicalTarget.Y;
+
         float uprightDot = GetUprightDot(body.Pose.Orientation, supportNormal);
         float maximumCompressionOverrun = GetMaximumSuspensionCompressionOverrun(record.Wheels);
         bool critical = NeedsCriticalRecovery(uprightDot, chassisOrigin, physicalTarget,
@@ -881,8 +953,7 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
         {
             referenceHeight = atlasSurface.Height;
             if (wheel.HasSurface)
-                predictedSurfaceStep = Math.Clamp(atlasSurface.Height - wheel.SurfaceHeight,
-                    -0.12f, 0.12f);
+                predictedSurfaceStep = LimitAtlasSurfaceStep(atlasSurface.Height - wheel.SurfaceHeight, deltaSeconds);
         }
         float heightSum = 0;
         var normalSum = Vector3.Zero;
@@ -958,6 +1029,17 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
         return true;
     }
 
+    internal static float LimitAtlasSurfaceStep(float heightChange, float deltaSeconds)
+    {
+        // At 60 Hz a tyre can follow 12 cm of predicted climb plus 4 cm of residual
+        // travel per tick. Allow the same climb rate on longer ticks without
+        // increasing the correction for a sudden, unpredicted step.
+        const float normalStep = 0.12f;
+        const float climbRate = (normalStep + MaximumSurfaceResidualStep) * 60;
+        float limit = deltaSeconds > 1f / 60 ? climbRate * deltaSeconds - MaximumSurfaceResidualStep : normalStep;
+        return Math.Clamp(heightChange, -limit, limit);
+    }
+
     internal static float StabilizeSurfaceHeight(float previousHeight, float rawHeight,
         float expectedSurfaceStep, bool hasPreviousSurface, float maximumResidualStep,
         out bool limited)
@@ -967,7 +1049,10 @@ public sealed partial class RaceBotPhysicsWorld : IDisposable
             limited = false;
             return rawHeight;
         }
-        float predictedHeight = previousHeight + expectedSurfaceStep;
+        // A bank in the surface atlas can disagree with flat asphalt under a tyre.
+        // Use the predicted slope only as far as the measured surface moved.
+        float predictedHeight = Math.Clamp(previousHeight + expectedSurfaceStep,
+            Math.Min(previousHeight, rawHeight), Math.Max(previousHeight, rawHeight));
         float residual = rawHeight - predictedHeight;
         float maximumStep = Math.Max(0, maximumResidualStep);
         limited = Math.Abs(residual) > maximumStep;

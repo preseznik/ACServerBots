@@ -13,6 +13,149 @@ namespace AssettoServer.Tests;
 [TestFixture]
 public class RaceBotsTests
 {
+    [TestCase(0f, 130f)]
+    [TestCase(0.75f, 182.5f)]
+    [TestCase(0.9f, 193f)]
+    [TestCase(1f, 200f)]
+    public void FullSpeedOnStraightsOnlyRemovesTheSkillCeiling(float skill, float expectedKph)
+    {
+        const float carLimit = 200 / 3.6f;
+        var defaults = new RaceAiParams();
+        Assert.That(defaults.FullSpeedOnStraights, Is.False);
+        Assert.That(RaceBotMath.StraightSpeedLimit(carLimit, skill, defaults.FullSpeedOnStraights) * 3.6f,
+            Is.EqualTo(expectedKph).Within(0.001f));
+        Assert.That(RaceBotMath.StraightSpeedLimit(carLimit, skill, true), Is.EqualTo(carLimit));
+    }
+
+    [TestCase(27.4f, 26.4f, 4.8f, 4.44f, true)]
+    [TestCase(25.3f, 25.5f, 4.6f, 4.30f, true)]
+    [TestCase(25.5f, 25.5f, 4.6f, 4.30f, true)]
+    [TestCase(25.3f, 25.5f, 16f, 3.80f, false)]
+    [TestCase(27.4f, 26.4f, 4.8f, 4.46f, false)]
+    [TestCase(10f, 8f, 4.8f, 3.90f, false)]
+    public void AllowForAnAbortedPassWhenSpeedsCrossUnderBraking(
+        float speed, float otherSpeed, float gap, float side, bool reachable)
+    {
+        Assert.That(AiState.WithinMergeReach(speed, otherSpeed, gap, side), Is.EqualTo(reachable));
+        Assert.That(AiState.WithinMergeReach(speed, otherSpeed, gap, -side), Is.EqualTo(reachable));
+    }
+
+    [TestCase(77.3f, 175.7f, 31.9f, 30f, 5f, true)]
+    [TestCase(78.7f, 110.7f, 46.5f, 44f, 4f, true)]
+    [TestCase(78.7f, 110.7f, 46.5f, 44f, -1f, false)] // Clear road ahead of the leader
+    [TestCase(78.7f, 110.7f, 46.5f, 46.5f, 4f, false)] // No braking
+    [TestCase(78.7f, 110.7f, 53.7f, 51.5f, 4f, false)] // Normal closing speed
+    [TestCase(78.7f, 181f, 31.9f, 30f, 5f, false)] // Beyond the planning horizon
+    [TestCase(40f, 110.7f, 16f, 15f, 4f, false)] // Plenty of braking room
+    public void ABrakingQueueCanNeedMoreThanTheNormalObstacleRange(
+        float speed, float distance, float lead, float target, float gap, bool expected)
+    {
+        Assert.That(RaceBotMath.ShouldTrackBrakingQueue(speed, distance, lead, target, gap, 17.85f),
+            Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void BrakingQueueLeavesRoomBeforeNormalFollowingRange()
+    {
+        const float speed = 50, clearance = 40, lead = 35, deceleration = 8.5f;
+        Assert.That(RaceBotMath.FollowingDecisionDistance(speed, lead, 1), Is.LessThan(clearance));
+        float limit = RaceBotMath.BrakingQueueSpeedLimit(speed, clearance, lead, 30, 20, deceleration);
+        Assert.That(limit, Is.InRange(lead, speed));
+        // At 50 m/s the car covers 5 m in one decision, plus 3 m of emergency clearance.
+        Assert.That(RaceBotMath.CornerBrakingDistance(limit, lead, deceleration), Is.EqualTo(32).Within(0.001f));
+    }
+
+    [TestCase(50, 35, 30, -1)]  // No bot ahead of the leader
+    [TestCase(50, 35, 30, 35)]  // A full second ahead
+    [TestCase(50, 35, 35, 10)]  // Constant speed
+    [TestCase(35, 35, 30, 10)]  // Not closing
+    [TestCase(50, 5, 0, 2)]     // Slow traffic has separate controls
+    public void BrakingQueueLeavesOtherApproachesAlone(float speed, float lead, float target, float gap)
+    {
+        Assert.That(RaceBotMath.BrakingQueueSpeedLimit(speed, 40, lead, target, gap, 8.5f),
+            Is.EqualTo(float.PositiveInfinity));
+    }
+
+    [TestCase(0f, 0.4f, 0, true)]
+    [TestCase(0.11f, 0.3f, 0, true)]
+    [TestCase(0.16f, 2f, 0, true)]
+    [TestCase(0.13f, 0.3f, 0, false)]
+    [TestCase(0.16f, 0.4f, 0, false)]
+    [TestCase(0.125f, 0.4f, 0, false, true)]
+    [TestCase(0f, 0.4f, 1, false)]
+    [TestCase(0f, 0.4f, -1, false)]
+    public void PassingLaneChecksBetweenGroundedEndpoints(float ridge, float ramp, int wallFacing,
+        bool allowed, bool rounded = false)
+    {
+        // The road rises 20 cm across the lane, with an optional ridge halfway across.
+        // The rounded crest has a shallow top but a steep face 2 cm below it.
+        float Height(float x) => x == 2 ? ridge : rounded && Math.Abs(2 - x) < 0.2f ? 0.11f : 0;
+        Vector3 Road(float x, float z) => new(x, 0.05f * x + Height(x), z);
+        var road = new List<Kn5Triangle>();
+        float[] cuts = rounded ? [-1, 2 - ramp, 1.85f, 2, 2.15f, 2 + ramp, 5] : [-1, 2 - ramp, 2, 2 + ramp, 5];
+        for (int i = 1; i < cuts.Length; i++)
+        {
+            float left = cuts[i - 1], right = cuts[i];
+            road.Add(new Kn5Triangle(Road(left, -2), Road(left, 2), Road(right, -2)));
+            road.Add(new Kn5Triangle(Road(left, 2), Road(right, 2), Road(right, -2)));
+        }
+        var wall = new Kn5Triangle(new Vector3(3, 0, -wallFacing), new Vector3(3, 0, wallFacing),
+            new Vector3(3, 2, 0));
+        var asset = new RacePhysicsAsset
+        {
+            Grid = [], RouteSurface = [], TrackTriangles = road,
+            TrackBarrierTriangles = wallFacing == 0 ? [] : [wall],
+            CarColliderVertices = new Dictionary<string, Vector3[]>(),
+            CarWheelColliders = new Dictionary<string, RaceWheelCollider[]>(),
+            CarProtocolReferenceHeights = new Dictionary<string, float>()
+        };
+        var options = ServerRuntimeOptions.CreateSimulation(Path.GetTempPath(), 1, 30, 300, 500);
+        using var world = new RaceBotPhysicsWorld(asset, new RacePhysicsParams(), options);
+        var line = Road(0, 0);
+        var edge = Road(4, 0);
+        Assert.That(world.HasReliableTrackSurface(edge, 0.75f, true), Is.True);
+        Assert.That(world.HasReliableTrackSurface(edge, 0.75f, true, line), Is.EqualTo(allowed));
+
+        if (wallFacing != 0)
+        {
+            // With 60 cm left to the wall, slow traffic fits but a fast pass can overshoot.
+            var passingEdge = Road(2.4f, 0);
+            Assert.That(world.HasReliableTrackSurface(passingEdge, 0.75f, true, line,
+                RaceBotMath.PassTrackEdgeReserveMeters(10)), Is.True);
+            Assert.That(world.HasReliableTrackSurface(passingEdge, 0.75f, true, line,
+                RaceBotMath.PassTrackEdgeReserveMeters(50)), Is.False);
+        }
+    }
+
+    [TestCase(-5.5f, -0.8f, true)]
+    [TestCase(5.5f, -0.8f, true)]
+    [TestCase(0f, -0.8f, false)]
+    [TestCase(-5.5f, 0f, false)]
+    [TestCase(0f, 0f, false)]
+    public void LocalColliderMustFixBothMisalignmentAndGroundPenetration(float shiftZ, float shiftY, bool useLocal)
+    {
+        RaceWheelCollider[] wheels =
+        [
+            new(new(0.8f, 0.3f, 1.36f), 0.3f), new(new(-0.8f, 0.3f, 1.36f), 0.3f),
+            new(new(0.8f, 0.3f, -1.36f), 0.3f), new(new(-0.8f, 0.3f, -1.36f), 0.3f)
+        ];
+        Vector3[] local = [new(-1, 0.1f, -2.4f), new(1, 0.1f, 2.4f), new(-1, 1.3f, 2), new(1, 1.3f, -2)];
+        var transform = Matrix4x4.CreateRotationY(2.55f) * Matrix4x4.CreateTranslation(0, shiftY, shiftZ);
+        var world = Array.ConvertAll(local, vertex => Vector3.Transform(vertex, transform));
+        var result = RacePhysicsAssetBuilder.AlignCarCollider(world, transform, wheels);
+        if (useLocal)
+        {
+            for (int i = 0; i < local.Length; i++)
+                Assert.That(Vector3.Distance(local[i], result[i]), Is.LessThan(1e-5f));
+        }
+        else
+            Assert.That(result, Is.SameAs(world));
+
+        Assert.That(RacePhysicsAssetBuilder.AlignCarCollider(world, null, wheels), Is.SameAs(world));
+        var wideAxles = Array.ConvertAll(wheels, wheel => wheel with { Center = wheel.Center * 2 });
+        Assert.That(RacePhysicsAssetBuilder.AlignCarCollider(world, transform, wideAxles), Is.SameAs(world));
+    }
+
     [Test]
     public void LiveRacecraftRetainsOverridesAndReusesEachSlotsPaceRoll()
     {
@@ -205,6 +348,23 @@ public class RaceBotsTests
         Assert.That(layout.CrestSpeedSquared(0), Is.EqualTo(60 * 9.80665f).Within(0.01f));
         Assert.That(layout.CrestSpeedSquared(96), Is.EqualTo(float.PositiveInfinity));
         Assert.That(layout.CrestSpeedSquared(4), Is.EqualTo(float.PositiveInfinity));
+    }
+
+    [Test]
+    public void SteepCrestAwayFromTheGridLimitsSpeedButTheClimbDoesNot()
+    {
+        var points = CreateClosedSpline(150, 2);
+        for (int i = -12; i <= 12; i++)
+            points[75 + i].Position = new Vector3(0, Math.Min(0, i * 0.25f), i * 2);
+        var layout = RaceSplineLayout.Create(points, 0);
+
+        Assert.That(layout.CrestSpeedSquared(75), Is.EqualTo(96 * 9.80665f).Within(0.01f));
+        Assert.That(layout.CrestSpeedSquared(69), Is.EqualTo(float.PositiveInfinity));
+        Assert.That(layout.CrestSpeedSquared(81), Is.EqualTo(float.PositiveInfinity));
+
+        for (int i = -12; i <= 12; i++)
+            points[75 + i].Position = new Vector3(0, Math.Min(0, i * 0.16f), i * 2);
+        Assert.That(RaceSplineLayout.Create(points, 0).CrestSpeedSquared(75), Is.EqualTo(float.PositiveInfinity));
     }
 
     [Test]
@@ -1436,6 +1596,52 @@ public class RaceBotsTests
         });
     }
 
+    [TestCase(10, 3)]
+    [TestCase(20, 2)]
+    [TestCase(29, 2)]
+    [TestCase(30, 1)]
+    [TestCase(60, 1)]
+    [TestCase(120, 1)]
+    public void LongTicksKeepSuspensionStepsAtLeastThirtyHertz(int hz, int expected) =>
+        Assert.That(RaceBotPhysicsWorld.SuspensionSubsteps(1f / hz), Is.EqualTo(expected));
+
+    [TestCase(120, 0.12f)]
+    [TestCase(60, 0.12f)]
+    [TestCase(30, 0.28f)]
+    public void PredictedClimbScalesOnLongTicksWithoutIncreasingTheImpactAllowance(int hz, float expected)
+    {
+        float dt = 1f / hz;
+        float climb = RaceBotPhysicsWorld.LimitAtlasSurfaceStep(1, dt);
+        Assert.That(climb, Is.EqualTo(expected).Within(1e-6f));
+        Assert.That(RaceBotPhysicsWorld.LimitAtlasSurfaceStep(-1, dt), Is.EqualTo(-expected).Within(1e-6f));
+        Assert.That(RaceBotPhysicsWorld.LimitAtlasSurfaceStep(0.05f, dt), Is.EqualTo(0.05f));
+        float height = RaceBotPhysicsWorld.StabilizeSurfaceHeight(0, 1, climb, true, 0.04f, out bool limited);
+        Assert.That(height, Is.EqualTo(expected + 0.04f).Within(1e-6f));
+        Assert.That(limited, Is.True);
+    }
+
+    [TestCase(2.9952f, 2.9958f, 0.12f)]  // Silverstone, flat asphalt below the atlas
+    [TestCase(-8.6586f, -8.6585f, 0.12f)]  // Brands Hatch grid
+    [TestCase(10f, 10f, -0.12f)]
+    [TestCase(10f, 9.99f, -0.12f)]
+    public void PredictedSlopeCannotPushATyrePastItsMeasuredSurface(float previous, float hit, float step)
+    {
+        float height = RaceBotPhysicsWorld.StabilizeSurfaceHeight(previous, hit, step, true, 0.04f, out bool limited);
+
+        Assert.That(height, Is.EqualTo(hit).Within(1e-6f));
+        Assert.That(limited, Is.False);
+    }
+
+    [TestCase(9.5f, 0.12f, 9.96f)]
+    [TestCase(10.5f, -0.12f, 10.04f)]
+    public void OpposingSlopeStillMovesTowardsTheMeasuredSurface(float hit, float step, float expected)
+    {
+        float height = RaceBotPhysicsWorld.StabilizeSurfaceHeight(10, hit, step, true, 0.04f, out bool limited);
+
+        Assert.That(height, Is.EqualTo(expected).Within(1e-6f));
+        Assert.That(limited, Is.True);
+    }
+
     [Test]
     public void RaycastSurfaceHeightBoundsAnUnexpectedTriangleStep()
     {
@@ -1761,6 +1967,19 @@ public class RaceBotsTests
         Assert.That(RaceBotMath.RacecraftValue(0.99f, 10, 0, 0x51ED), Is.EqualTo(1));
         Assert.That(RaceBotMath.RacecraftValue(0.99f, 10, 1, 0x51ED, limitToHeadroom: true),
             Is.EqualTo(RaceBotMath.RacecraftValue(0.99f, 10, 1, 0x51ED)));
+    }
+
+    [TestCase(13.76f, 1.21f, -2.569f, 2.576f, true)] // Barcelona, two Porsches alongside
+    [TestCase(11.96f, 4.25f, -2.66f, 2.677f, false)] // Red Bull Ring, still behind
+    [TestCase(12f, 1f, 2.325f, 2.5f, false)] // Too little room
+    [TestCase(10f, 1f, 2.5f, 2.5f, true)]
+    [TestCase(10f, 1.01f, 2.5f, 2.5f, false)]
+    [TestCase(10f, 1f, 2.65f, 3f, false)] // Wider bodies
+    [TestCase(-2f, 0.2f, 2.9f, 2.5f, false)]
+    public void DrawingAheadRequiresBothSpaceAndClosingSpeed(float closingSpeed, float gap, float lateral,
+        float required, bool expected)
+    {
+        Assert.That(RaceBotMath.WillDrawAhead(closingSpeed, gap, lateral, required), Is.EqualTo(expected));
     }
 
     [Test]

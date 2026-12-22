@@ -38,6 +38,10 @@ Road geometry is no longer treated as a single centre-height approximation. A ca
 
 All bots are released on the same race-start tick. A shared half-second launch window prevents stationary grid rows from creating a one-car-at-a-time start. Each bot follows the position and forward heading of its authored grid transform for at least 25 metres before steering towards the spline. It then blends the path heading into the track course over at least another 40 metres. At every skill level the steering preview blends from the straight grid heading to the spline ahead so the bot can see the first bend even while its lane change is blocked. Lateral movement toward its independent racing line uses half the normal line-change rate and waits whenever another participant occupies the nearby target corridor. Pass commitments remain disabled until both transitions are complete.
 
+When a grid row starts merging, both drivers check the actual distance between nearby cars. The distance measured along the racing line can overstate the available room during that transition.
+
+Classic checks the road under the outside tyre and across the passing lane as a moving pass develops. If the lane narrows, it tries a smaller offset on the same side and checks the path back before moving over. It keeps checking during the brief hold after a completed pass. If a failed pass leaves two bots alongside each other, the trailing car slows to make room to rejoin.
+
 Once moving, a bot changes lane by looking ahead toward the requested line, applying rate-limited steering, and rotating its velocity through bounded lateral grip. The controller derives wheelbase from the installed car's four wheel transforms and reports its steering command through the normal AC steering fields, so clients can animate front-wheel steering. This is a bounded nonholonomic controller rather than Kunos tyre physics: it prevents commanded crabwalking, but real-client visual motion and wheel-animation direction remain part of LAN acceptance.
 
 Nearby bots and human cars with a valid route projection share the spline-relative lane frame. Direct world-space sensing is the fallback for human positions outside the projection corridor. A bot follows a slower competitor until it finds a safe passing route. A stationary lead car is planned around from at least 30 metres and cannot trap the field at the normal following gap, including while a bot is still completing its gradual post-grid merge. The planner samples the narrowest usable corridor ahead, derives clearance from both prepared car colliders, and shortens rear-lane reservation for a stationary queue so the next racer can escape. Only the first stopped car in a queue is treated as the root obstacle, and the passing car itself is excluded from occupancy checks. Moving passes use both car widths and a safety margin, with a minimum lateral separation of 2.5 metres. The planner reserves an extra 0.65 metres for a human opponent. It checks clearance within 30 metres and requires at least 2.75 metres of lateral separation for 350 ms before accelerating past a moving car. Losing clearance cancels that permission. Stopped-obstacle passes use the actual collider-width clearance plus a smaller bounded margin, allowing legal moves on narrow tracks without making wide cars overlap. The car steers through the lane change.
@@ -56,9 +60,11 @@ The planner works backwards from the bends ahead. It uses the tighter inside rad
 
 Bots reduce line variation through demanding bends. Before committing to a moving pass they check track width, upcoming curvature and grip. They also check 12 points along the outer edge of the proposed lane for physical road support. If the corridor narrows or a bend needs more grip, the bot abandons the pass and checks that there is room to merge. Recovery clears the active pass and targets the racing line. The suspension damper uses the measured height change between wheel samples to handle kerbs spanning multiple road triangles per step.
 
+Classic checks for slower traffic on the racing line before rejoining after a pass. If two bots try to pass the same car, the second also checks the physical gap to the first. A following bot leaves room for an aborted pass and starts braking earlier when the car ahead is already braking close behind another bot.
+
 ## Configuration
 
-The optional [Learned Racecraft driver](learned-racecraft.md) uses `AiParams.Race.DriverModel: LearnedRacecraft`. Set `DriverModel` to `Classic` or omit it to keep the default. The choice applies to all race bots at the next event start. The server checks the circuit, cars, grid size, physics fidelity and update rate before loading the model.
+The optional [Learned Racecraft driver](learned-racecraft.md) uses `AiParams.Race.DriverModel: LearnedRacecraft`. Set `DriverModel` to `Classic` or omit it to keep the default. The choice applies to all race bots at the next event start. Both drivers accept the same cars, tracks, grid sizes, physics settings and update rates. If the model fails to load or produces an invalid decision, the server logs the reason and switches to Classic.
 
 When `RequiredRacePlayers` holds a race start or restart, the server sends the ready and required driver counts through CSP client messages. The in-game driving HUD shows **Waiting for drivers (1/2)** for one ready driver out of two and clears the notice when the gate releases. This display needs `EnableClientMessages`, which Race Control enables for its racing presets.
 
@@ -78,6 +84,7 @@ AiParams:
   MaxSpeedKph: 160
   Race:
     DriverModel: Classic
+    FullSpeedOnStraights: false
     Difficulty: 0.75
     Aggression: 0.50
     StartSplinePointId: 0
@@ -105,6 +112,10 @@ AiParams:
 ```
 
 `Difficulty` and `Aggression` must be in `0..1`, the update rate must be `10..120`, the start point must belong to a closed usable spline, and the prepared asset must contain enough contiguous `AC_START_0..n` transforms for the roster. Physical-road preparation only switches to a synthetic spline ribbon after sustained multilevel evidence; a local overlap is not sufficient. Every final grid pose and its launch footprint are validated against the collider actually written to disk, with a bounded layout-mesh support apron added where needed. `Fidelity` selects solver iterations, substeps, worker threads, and continuous collision detection: `Efficient` is the lowest CPU setting, `Balanced` is the default, and `High` enables swept continuous collision detection with the strongest solver. All levels use the same exact track triangles and car colliders. Vehicle profile models must be unique and their physical inputs are bounded during configuration validation. Race mode also requires visible AI and a private or VPN overlay (`100.64.0.0/10`, e.g. Tailscale) IPv4 listener. Dynamic hourly traffic density cannot be combined with race mode. Mid-race takeover and first-human restart are disabled by default in generic configuration; the CM LAN stager enables both when bots are active. Takeover additionally requires `RACE IS_OPEN=1` and at least one `AI=auto` slot.
+
+Use 60 Hz for normal racing. Below 30 Hz the server takes extra physics steps inside each update to keep the suspension stable, so reducing the update rate further saves less CPU. The driver still receives the configured update rate. On closed circuits the braking preview also checks for a sharp crest after a steep climb.
+
+Set `AiParams.Race.FullSpeedOnStraights` to `true` to remove the Skill multiplier from the straight-line speed ceiling for Classic and Learned race bots. This option defaults to `false`. The cornering and braking calculation still uses each driver’s resolved Skill, including changes made during a race. Explicit speed variation, vehicle limits, obstacle avoidance, STOP and manual control still apply.
 
 Race Control reads `tyres.ini` from unpacked data or `data.acd`. For the default compound it uses the lower of the front and rear `DY_REF` values for lateral grip and the lower `DX_REF` times gravity for braking, capped at 20 m/s². Missing or implausible references fall back independently to 1.0 G and 8.5 m/s². These are calibration estimates. When UI weight is missing, a valid `[BASIC] TOTALMASS` in `car.ini` supplies mass. If the UI omits top speed, gearing, the rev limiter and driven tyre radius supply `TopSpeedKph` when available. Older profiles with `FullPaceTopSpeedKph` use that ceiling at all skills.
 

@@ -51,6 +51,8 @@ def summary(rows, drivers):
             for driver in drivers:
                 sample = [r for r in rows if r["role"] == role and
                           r["scenario"]["Aggression"][0] == ag and r["driver"] == driver]
+                if not sample:
+                    continue
                 wins = "defences" if role == "defend" else "passes"
                 attempts = "challenges" if role == "defend" else "attacks"
                 success = sum(r[wins] > 0 for r in sample)
@@ -66,10 +68,19 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--count", type=int, default=100, help="Pairs per role and aggression")
     parser.add_argument("--holdout", action="store_true", help="Final test split. Never tune against it.")
+    parser.add_argument("--pace-run", type=Path, help="Classic two-car telemetry directory for another car and circuit")
+    parser.add_argument("--series", type=int, help="Independent start sequence for --pace-run (default 0)")
     parser.add_argument("--drivers", nargs="+", default=["classic", "embedded"])
     parser.add_argument("--rival", type=Path, help="Optional frozen unseen opponent")
     args = parser.parse_args()
-    tasks = list(cases(args.count, args.holdout))
+    if args.pace_run:
+        from transfer import calibrate, rolling_cases
+        profile = calibrate(args.fixture, args.pace_run)
+        tasks = list(rolling_cases(profile, args.count, args.holdout, args.series or 0))
+    else:
+        if args.series is not None:
+            parser.error("--series needs --pace-run")
+        tasks = list(cases(args.count, args.holdout))
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         batches = [pool.submit(evaluate, args, i, tasks[i::args.workers]) for i in range(args.workers)]
         rows = [r for batch in batches for r in batch.result()]

@@ -22,6 +22,7 @@ internal sealed class Kn5CollisionData
 {
     public List<Kn5Triangle> Triangles { get; } = [];
     public List<Vector3> Vertices { get; } = [];
+    public Matrix4x4? SingleMeshTransform { get; set; }
     public List<Kn5NamedTransform> NamedTransforms { get; } = [];
     public List<Kn5CollisionMeshRange> MeshRanges { get; } = [];
     public HashSet<string> MeshNames { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -208,6 +209,7 @@ internal static class Kn5CollisionReader
             return;
 
         result.MeshNames.Add(name);
+        result.SingleMeshTransform = result.Vertices.Count == 0 && !skinned ? worldTransform : null;
         result.Vertices.AddRange(vertices);
         if (!includeTriangles)
             return;

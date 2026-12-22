@@ -17,6 +17,16 @@ namespace AssettoServer.Server.Ai.Physics
 {
     public sealed partial class RaceBotPhysicsWorld
     {
+        // A flying start has no time to settle from the authored spline height.
+        // At Imola the resulting 30 cm drop can trigger recovery on the rebound.
+        internal RaceGridPose AlignRollingStart(RaceGridPose pose)
+        {
+            if (!TryGetTrackSurface(pose.Position, out float height, out _, requirePhysicalHit: true)
+                || Math.Abs(height - pose.Position.Y) > MaximumAtlasRayHeightErrorMeters)
+                return pose;
+            return pose with { Position = pose.Position with { Y = height } };
+        }
+
         internal void Launch(byte id, Vector3 velocity)
         {
             var body = _simulation.Bodies[_bodies[id].Handle];
@@ -46,7 +56,7 @@ namespace AssettoServer.Server.Ai
             offset = RaceBotMath.ClampLaneOffset(offset, p.SideLeft, p.SideRight,
                 _racePhysicsWorld!.GetVehicleHalfWidthMeters(EntryCar.Model), 0.6f);
             pose = pose with { Position = pose.Position + right * offset };
-            Teleport(point, pose);
+            Teleport(point, _racePhysicsWorld.AlignRollingStart(pose));
             _gridLineMergePending = _gridLineMergeBlocked = false;
             _gridPathBlendStarted = true;
             _gridPathBlend = 1;
@@ -122,14 +132,17 @@ namespace AssettoServer.Server.Ai
             }
         }
 
+        private const int MaximumTrainingParticipants = 8;
+
         internal void RunTraining(ManualServerClock clock, CancellationToken token)
         {
+            var grid = _configuration.EntryList.Cars;
             if (_runtimeOptions is not { IsRaceSimulation: true } || _raceLayout == null
                 || _racePhysicsWorld == null || _configuration.Extra.AiParams.Race.UpdateHz != 60
-                || _configuration.CSPTrackOptions.Track != "magione" || _raceLayout.IsPointToPoint
+                || _raceLayout.IsPointToPoint || grid.Count is < 1 or > MaximumTrainingParticipants
                 || _configuration.Extra.AiParams.Race.Physics.Fidelity != RacePhysicsFidelity.Balanced
-                || _entryCarManager.EntryCars.Any(c => c.Model != RaceDriverSupport.Car || c.AiMode != AiMode.Fixed))
-                throw new InvalidOperationException("Training needs an all-fixed MX-5 Cup grid at Magione, Balanced 60 Hz");
+                || grid.Any(c => c.Model != grid[0].Model || c.AiMode != AiMode.Fixed || c.SpectatorMode != 0))
+                throw new InvalidOperationException("Training needs a closed circuit, one car model, up to eight fixed bots and Balanced physics at 60 Hz");
             Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             var pipe = new TrainingPipe();
             try
@@ -144,7 +157,7 @@ namespace AssettoServer.Server.Ai
         private void RunEpisode(ManualServerClock clock, TrainingPipe pipe, Scenario s, CancellationToken token)
         {
             int count = s.Skills.Length;
-            if (count < 1 || count > Math.Min(_entryCarManager.EntryCars.Length, RaceDriverSupport.MaximumParticipants)
+            if (count < 1 || count > Math.Min(_entryCarManager.EntryCars.Length, MaximumTrainingParticipants)
                 || (uint)s.Ego >= count || s.Steps is < 1 or > 10000
                 || s.Aggression.Length != count || s.Opponent == "external"
                 || (!s.Grid && (s.Gaps.Length < count || s.Offsets.Length < count || s.Speeds.Length < count)))

@@ -42,8 +42,10 @@ public class RacePhysicsParams
 [UsedImplicitly(ImplicitUseKindFlags.Assign, ImplicitUseTargetFlags.WithMembers)]
 public class RaceAiParams
 {
-    [YamlMember(Description = "Opponent AI for race sessions. LearnedRacecraft is experimental and falls back to Classic on unsupported grids.")]
+    [YamlMember(Description = "Opponent AI for race sessions. LearnedRacecraft is experimental and falls back to Classic if its model fails.")]
     public RaceDriverModel DriverModel { get; init; } = RaceDriverModel.Classic;
+    [YamlMember(Description = "Let race bots use the car's full top speed on clear straights. Skill still affects braking and cornering.")]
+    public bool FullSpeedOnStraights { get; init; }
     [YamlMember(Description = "Overall race pace from 0 (slowest) to 1 (fastest)")]
     public float Difficulty { get; init; } = 0.75f;
     [YamlMember(Description = "Deterministic per-slot skill variance as a percentage of Difficulty; explicit entry-list overrides take priority")]

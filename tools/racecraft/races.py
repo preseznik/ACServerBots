@@ -1,4 +1,4 @@
-"""Run paired three-lap grids through the release simulator (no training entry point)."""
+"""Run paired three-lap simulations with the server's standard opponent selection."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -11,6 +11,16 @@ import subprocess
 import tempfile
 
 from worker import options, stage
+
+
+def extend_finish_window(config):
+    # A 25% leader can finish more than a minute behind the winner on long tracks.
+    # The next session must not start while the simulator is waiting for that car.
+    text, count = re.subn(r"(?m)^RACE_OVER_TIME=(\d+)$",
+                          lambda m: f"RACE_OVER_TIME={max(900, int(m[1]))}", config)
+    if count != 1:
+        raise ValueError("Expected one RACE_OVER_TIME in the staged server_cfg.ini")
+    return text
 
 
 def jobs(count, holdout, extra_shuffled=0):
@@ -33,6 +43,18 @@ def jobs(count, holdout, extra_shuffled=0):
                 yield seed, driver, skill, aggression, levels
 
 
+def valid_finish(results, *, transfer):
+    if len(results) != 8 or any(r["isDnf"] or not r["hasCompletedLastLap"] or r["bestLap"] <= 0
+                                or not 1 <= r["numLaps"] <= 3 for r in results):
+        return False
+    if all(r["numLaps"] == 3 for r in results):
+        return True
+    # In a lap-limited race the server classifies a lapped car at its first
+    # crossing after the winner. Keep its actual distance, contacts and resets.
+    winner = min((r["totalTime"] for r in results if r["numLaps"] == 3), default=0)
+    return transfer and winner > 0 and all(r["totalTime"] >= winner for r in results)
+
+
 def run(args, tasks, sample_ms=500):
     rows = []
     with tempfile.TemporaryDirectory(dir=args.output) as work:
@@ -41,12 +63,21 @@ def run(args, tasks, sample_ms=500):
         cfg = root / "presets" / "race-control"
         yaml = (cfg / "extra_cfg.yml").read_text(encoding="utf-8-sig")
         entries = (cfg / "entry_list.ini").read_text(encoding="utf-8-sig")
-        if (entries.count("AI=fixed") != 8 or entries.count("MODEL=ks_mazda_mx5_cup") != 8
+        models = re.findall(r"^MODEL=(.+)$", entries, re.MULTILINE)
+        if (entries.count("AI=fixed") != 8 or len(models) != 8 or len(set(models)) != 1
                 or entries.count("AI_DIFFICULTY=") != 8 or entries.count("AI_AGGRESSION=-1") != 8
                 or "Fidelity: Balanced" not in yaml or "UpdateHz: 60" not in yaml
                 or not all(yaml.count(f"\n    {key}: ") == 1 for key in
                            ("Difficulty", "Aggression", "AggressionVariancePercent"))):
-            raise ValueError("Stage an eight-car Balanced grid with Test-RaceBotsMatrix.ps1")
+            raise ValueError("Stage eight identical cars at Balanced 60 Hz with Test-RaceBotsMatrix.ps1")
+        env = os.environ.copy()
+        env.pop("ASRC_TRAINING", None)
+        minutes, wall_seconds = 12, 180
+        if args.transfer:
+            # Three laps of the Nordschleife exceed the Magione time budget.
+            minutes, wall_seconds = 55, 480
+            server_cfg = cfg / "server_cfg.ini"
+            server_cfg.write_text(extend_finish_window(server_cfg.read_text(encoding="utf-8-sig")), encoding="utf-8")
         yaml = re.sub(r"(?m)^    DriverModel: .*\n", "", yaml)
         for seed, driver, skill, aggression, levels in tasks:
             path = args.output.resolve() / f"{seed}-{skill}-{aggression}-{driver}"
@@ -64,15 +95,18 @@ def run(args, tasks, sample_ms=500):
             with (path / "simulator.log").open("wb") as log:
                 subprocess.run([str(args.server.resolve()), "--simulate-race", "--preset", "race-control",
                                 "--simulation-output", str(path), "--simulation-seed", str(seed),
-                                "--simulation-max-minutes", "12", "--simulation-max-wall-seconds", "180",
+                                "--simulation-max-minutes", str(minutes), "--simulation-max-wall-seconds", str(wall_seconds),
                                 "--simulation-sample-ms", str(sample_ms)], cwd=root, stdout=log, stderr=subprocess.STDOUT,
-                               env={k: v for k, v in os.environ.items() if k != "ASRC_TRAINING"},
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=220, check=True)
+                               env=env,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=wall_seconds + 40, check=True)
             data = json.loads((path / "summary.json").read_text())
+            with (path / "events.jsonl").open(encoding="utf-8-sig") as events:
+                if any(json.loads(line)["type"] == "session_changed" for line in events):
+                    raise RuntimeError(f"More than one session recorded in {path}")
             results = data["results"]
-            if (data["driverModel"] != driver or data["status"] != "completed" or len(results) != 8
+            if (data["driverModel"] != driver or data["status"] != "completed"
                     or data["updateHz"] != 60 or data["fidelity"] != "Balanced"
-                    or any(r["numLaps"] != 3 or r["isDnf"] or not r["bestLap"] for r in results)
+                    or not valid_finish(results, transfer=args.transfer)
                     or data.get("driverFailure") or bool(data["modelDecisions"]) != (driver != "Classic")):
                 raise RuntimeError(f"Invalid event or model fallback in {path}")
             score = data["racecraft"]
@@ -80,7 +114,8 @@ def run(args, tasks, sample_ms=500):
                        incidents=score["incidents"], km=sum(x["meters"] for x in score["drivers"].values()) / 1000,
                        passes=score["cleanPasses"], attacks=score["attacks"], defences=score["legalDefences"],
                        challenges=score["challenges"], squeezes=score["squeezes"],
-                       best=[r["bestLap"] for r in results], contacts=data["contactEpisodesPer100VehicleKilometers"],
+                       best=[r["bestLap"] for r in results], lapped=sum(r["numLaps"] < 3 for r in results),
+                       contacts=data["contactEpisodesPer100VehicleKilometers"],
                        recoveries=data["physics"]["totalRecoveries"] + score["fieldRecoveries"],
                        anomalies=data["anomalyCount"],
                        frames=data["modelFrames"], decisions=data["modelDecisions"], actions=data["modelActions"],
@@ -113,6 +148,8 @@ if __name__ == "__main__":
     parser.add_argument("--extra-shuffled", type=int, default=0, help="Additional paired grids with per-car overrides")
     parser.add_argument("--sample-ms", type=int, default=500, help="Match the interval for legacy telemetry comparisons")
     parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--transfer", action="store_true",
+                        help="Extend time limits for longer circuits and accept classified lapped finishers")
     args = parser.parse_args()
     if any((p / "portable.json").exists() for p in args.server.resolve().parents):
         parser.error("Use a regular release build outside a portable launcher folder")

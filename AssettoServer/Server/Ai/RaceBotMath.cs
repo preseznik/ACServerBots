@@ -50,6 +50,8 @@ public static class RaceBotMath
     public const float PassAccelerationClearanceResetMeters = 2.55f;
     public const int PassAccelerationClearanceHoldMilliseconds = 2_000;
     private const int MovingPassClearanceHoldMilliseconds = 350;
+    private const float PassClearanceHysteresisMeters = 0.2f;
+    private const float ObstacleCheckSeconds = 0.1f;
     public const float PassAccelerationCheckDistanceMeters = 30;
     public const float MinimumPassTargetSeparationMeters = MinimumPassingSeparationMeters;
     public const float MaximumMovingPassLaneChangeMeters = 6.5f;
@@ -317,6 +319,10 @@ public static class RaceBotMath
 
     public static float PaceFactor(float difficulty) => 0.65f + Math.Clamp(difficulty, 0, 1) * 0.35f;
 
+    // Both planners still apply the skill-scaled braking envelope and traffic limits.
+    internal static float StraightSpeedLimit(float ceiling, float difficulty, bool fullSpeedOnStraights) =>
+        fullSpeedOnStraights ? ceiling : ceiling * PaceFactor(difficulty);
+
     public static float RacecraftValue(float baseline, float variancePercent, int slot,
         int salt, bool limitToHeadroom = false)
     {
@@ -451,6 +457,27 @@ public static class RaceBotMath
                            / (2 * deceleration)) * RaceCornerBrakeDistanceFactor;
     }
 
+    private static bool IsSlowTraffic(float speed, float leadSpeed) =>
+        leadSpeed < 8 || leadSpeed < speed * 0.6f;
+
+    internal static bool ShouldTrackBrakingQueue(float speed, float distance, float leadSpeed,
+        float leadTargetSpeed, float leadClearance, float deceleration) =>
+        distance <= MaximumPredictivePassPlanningDistanceMeters && IsSlowTraffic(speed, leadSpeed)
+        && BrakingQueueSpeedLimit(speed, distance, leadSpeed, leadTargetSpeed, leadClearance, deceleration) < speed;
+
+    internal static float BrakingQueueSpeedLimit(float currentSpeed, float clearanceMeters,
+        float leadSpeed, float leadTargetSpeed, float leadClearanceMeters, float maximumBrakeDeceleration)
+    {
+        // A bot braking less than a second behind another car can slow down
+        // before we reach normal following range. Allow one 100 ms decision.
+        if (leadSpeed < 8 || currentSpeed <= leadSpeed || leadTargetSpeed >= leadSpeed
+            || leadClearanceMeters <= 0 || leadClearanceMeters >= leadSpeed)
+            return float.PositiveInfinity;
+
+        float room = clearanceMeters - EmergencyObstacleDistanceMeters - currentSpeed * ObstacleCheckSeconds;
+        return CornerApproachSpeedLimit(leadSpeed, room, maximumBrakeDeceleration);
+    }
+
     public static float FollowingGapMeters(float speedMetersPerSecond, float aggression)
         => 5 + Math.Max(0, speedMetersPerSecond) * (1.6f - Math.Clamp(aggression, 0, 1) * 0.8f);
 
@@ -487,7 +514,7 @@ public static class RaceBotMath
     }
 
     public static float FollowingDecisionDistance(float currentSpeed, float leadSpeed,
-        float aggression) => leadSpeed < 8 || leadSpeed < currentSpeed * 0.6f
+        float aggression) => IsSlowTraffic(currentSpeed, leadSpeed)
         ? FollowingGapMeters(currentSpeed, aggression) * 1.5f
         : OvertakeTriggerDistance(currentSpeed, aggression) * 1.25f;
 
@@ -498,7 +525,7 @@ public static class RaceBotMath
         float targetSpeed = Math.Max(0, leadSpeed);
         if (!IsStoppedObstacle(targetSpeed))
         {
-            return targetSpeed < 8 || targetSpeed < speed * 0.6f
+            return IsSlowTraffic(speed, targetSpeed)
                 ? Math.Min(35, FollowingGapMeters(speed, aggression))
                 : OvertakeTriggerDistance(speed, aggression);
         }
@@ -649,7 +676,14 @@ public static class RaceBotMath
 
     public static bool ShouldResetPassAccelerationClearance(float lateralSeparationMeters,
         float requiredSeparationMeters) => lateralSeparationMeters
-                                           < requiredSeparationMeters - 0.2f;
+                                           < requiredSeparationMeters - PassClearanceHysteresisMeters;
+
+    // Predict only to the next obstacle check. After reaching the required gap,
+    // keep the 2.5 m minimum and at least 15 cm beyond the two bodies.
+    internal static bool WillDrawAhead(float closingSpeed, float gap, float lateral, float requiredSeparation) =>
+        gap > 0 && gap <= closingSpeed * ObstacleCheckSeconds
+        && Math.Abs(lateral) >= Math.Max(MinimumPassingSeparationMeters,
+            requiredSeparation - PassClearanceHysteresisMeters);
 
     public static bool HasSustainedPassAccelerationClearance(float lateralSeparationMeters,
         long clearanceSinceMilliseconds, long serverTimeMilliseconds) =>

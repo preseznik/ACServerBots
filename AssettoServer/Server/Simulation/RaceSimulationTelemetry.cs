@@ -284,8 +284,7 @@ public sealed class RaceSimulationTelemetry : IHostedService
         var session = _sessionManager.CurrentSession;
         if (session.Configuration.Type != SessionType.Race
             || _sessionManager.ServerTimeMilliseconds < session.StartTimeMilliseconds
-            || _physicsWorld.Hillclimb.HasValue
-            || _entryCarManager.EntryCars.Count(c => !c.IsSpectator) > RaceDriverSupport.MaximumParticipants) return;
+            || _physicsWorld.Hillclimb.HasValue) return;
         _racers.Clear();
         foreach (var car in _entryCarManager.EntryCars)
         {

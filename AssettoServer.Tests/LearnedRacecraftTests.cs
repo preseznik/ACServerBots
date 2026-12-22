@@ -13,6 +13,9 @@ public sealed class LearnedRacecraftTests
     public void ClassicIsTheServerDefault() =>
         Assert.That(new RaceAiParams().DriverModel, Is.EqualTo(RaceDriverModel.Classic));
 
+    [TestCase(0f, 30, -0.9f, true)]
+    [TestCase(0f, 30, -1, false)]
+    [TestCase(0.25f, 20.1f, -2, false)]
     [TestCase(0.25f, 20, -2, true)]
     [TestCase(0.35f, 10.5f, 4, true)]
     [TestCase(0.35f, 10.6f, 4, false)]
@@ -23,6 +26,83 @@ public sealed class LearnedRacecraftTests
         Assert.That(AiState.HasAttackWindow(turn, gap, closing), Is.EqualTo(allowed));
         Assert.That(AiState.HasAttackWindow(-turn, gap, closing), Is.EqualTo(allowed));
     }
+
+    [TestCase(-15, true, -6)]
+    [TestCase(10, true, 6.5f)]
+    [TestCase(36, true, 12)]
+    [TestCase(90, true, 30)]
+    [TestCase(90, false, 12)]
+    public void OnlyPredictableTrafficAllowsFasterClosingAtLongRange(float space, bool predictable, float expected) =>
+        Assert.That(AiState.ClosingLimit(space, predictable), Is.EqualTo(expected).Within(1e-5f));
+
+    [TestCase(0.83f, 8.43f, 3.97f, 4.23f, true)]  // Monza, 4.02 seconds after the start
+    [TestCase(1.57f, 6.67f, 4.38f, 3.95f, false)] // The preceding decision
+    [TestCase(4.5f, 8, 3.5f, 4, false)]
+    [TestCase(0.5f, 8, 3.5f, -4, false)]
+    [TestCase(0.5f, 8, 3.5f, 0, false)]
+    [TestCase(0.5f, 0, 3.5f, 4, false)]
+    public void GridMergeNeedsBothLongitudinalAndLateralConvergence(
+        float clearance, float closing, float side, float across, bool expected)
+    {
+        const float brake = 17.65f;
+        const float separation = RaceBotMath.MinimumPassingSeparationMeters;
+        Assert.That(AiState.GridPathsConverge(clearance, closing, side, separation, across, brake), Is.EqualTo(expected));
+        Assert.That(AiState.GridPathsConverge(clearance, closing, -side, separation, -across, brake), Is.EqualTo(expected));
+    }
+
+    [TestCase(4, -0.5f, -1, -1.5f)]
+    [TestCase(1, -0.5f, -1, -2)]
+    [TestCase(1, 0, 0, -1.5f)]
+    [TestCase(1, 3.24f, 8, -2)]
+    [TestCase(1, 3.25f, 8, -1.5f)]
+    [TestCase(-0.47f, 12.69f, 7.6f, -1.5f)]
+    public void AnUnpavedMergeKeepsSpaceForActualAndImminentOverlap(
+        float center, float clearance, float closingSpeed, float expected)
+    {
+        Assert.That(AiState.LimitMergeReservation(-3, center, 3, clearance, closingSpeed), Is.EqualTo(expected));
+        Assert.That(AiState.LimitMergeReservation(3, -center, -3, clearance, closingSpeed), Is.EqualTo(-expected));
+    }
+
+    [TestCase(6, 8, -1.3f, -1.3f)] // Still braking in the current lane
+    [TestCase(6, 8, -2f, -1.5f)]   // Can move back towards the line
+    [TestCase(6, 8, 1f, -1.5f)]    // On the other side
+    [TestCase(6, -1, -1f, -1.5f)]  // No longer closing
+    [TestCase(3, 8, -1.3f, -2.75f)]
+    [TestCase(-1, -1, -1.3f, -2.75f)]
+    public void BrakingBesideAnUnpavedLanePreservesMandatoryClearance(
+        float clearance, float closing, float offset, float expected)
+    {
+        Assert.That(AiState.LimitMergeReservation(-3, 0, 2.75f, clearance, closing, offset), Is.EqualTo(expected));
+        Assert.That(AiState.LimitMergeReservation(3, 0, -2.75f, clearance, closing, -offset), Is.EqualTo(-expected));
+    }
+
+    [TestCase(0.9f, 0.9f, false)]
+    [TestCase(1.14f, 1f, false)]
+    [TestCase(1.15f, 1f, true)]
+    [TestCase(1.15f, 1.1f, false)]
+    public void AttackLeavesRoomForTheCarOnTheRacingLine(float narrowSide, float halfWidth, bool allowed)
+    {
+        Assert.That(AiState.HasRoomToAttack(narrowSide, 8, halfWidth), Is.EqualTo(allowed));
+        Assert.That(AiState.HasRoomToAttack(8, narrowSide, halfWidth), Is.EqualTo(allowed));
+    }
+
+    [TestCase(0f, 3.1f, 3.1f)]
+    [TestCase(1f, 2.8f, 2.8f)]
+    [TestCase(3.65f, 0.6f, 3.65f)]
+    [TestCase(0f, 0f, 0f)]
+    public void SurfaceChecksCoverThePassAndTheReturnToLine(float planned, float physical, float expected)
+    {
+        Assert.That(AiState.PassSurfaceOffset(planned, physical), Is.EqualTo(expected));
+        Assert.That(AiState.PassSurfaceOffset(-planned, -physical), Is.EqualTo(-expected));
+    }
+
+    [TestCase(-85.3f, -85.3f, true)]
+    [TestCase(188f, 188.25f, true)]
+    [TestCase(188f, 188.44f, false)]
+    [TestCase(188f, 187.7f, false)]
+    [TestCase(188f, float.NaN, false)]
+    public void PassingLaneRejectsBanksAndDropsRelativeToTheRoad(float line, float edge, bool allowed) =>
+        Assert.That(RaceBotPhysicsWorld.HasSafePassElevation(line, edge), Is.EqualTo(allowed));
 
     [TestCase(0.1f, 0, true)]
     [TestCase(2, 0, false)]

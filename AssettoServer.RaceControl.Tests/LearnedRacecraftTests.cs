@@ -10,6 +10,8 @@ namespace AssettoServer.RaceControl.Tests;
 
 public sealed class LearnedRacecraftTests
 {
+    private const string Mx5Cup = "ks_mazda_mx5_cup";
+
     [Test]
     public void MissingSettingIsClassicAndStagingFreezesTheSelectedModel()
     {
@@ -29,11 +31,43 @@ public sealed class LearnedRacecraftTests
         Assert.That(staging.Bots.DriverModel, Is.EqualTo(RaceDriverModel.LearnedRacecraft));
     }
 
+    [TestCase(RaceDriverModel.Classic)]
+    [TestCase(RaceDriverModel.LearnedRacecraft)]
+    public void FullSpeedOnStraightsIsAnOptInStagedIndependentlyOfSkill(RaceDriverModel model)
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(8, true, Mx5Cup);
+        var source = factory.Scan();
+        var catalog = source with { Tracks = [source.Tracks.Single() with { TrackId = "magione" }] };
+        var preset = factory.CreatePreset(8);
+        preset.TrackId = "magione";
+        preset.Bots.DriverModel = model;
+        preset.Grid[1].Difficulty = 0.6;
+        var renderer = new ServerConfigurationRenderer();
+        var original = renderer.Render(preset, catalog);
+        Assert.That(original.ExtraConfiguration, Does.Not.Contain("FullSpeedOnStraights"));
+
+        var store = new PresetStore(new RaceControlPaths(factory.DataRoot));
+        var originalJson = File.ReadAllText(store.Save(preset));
+        Assert.That(originalJson, Does.Not.Contain("FullSpeedOnStraights"));
+
+        preset.Bots.FullSpeedOnStraights = true;
+        var loaded = store.Load(store.Save(preset));
+        var staged = loaded.ForStaging();
+        loaded.Bots.FullSpeedOnStraights = false;
+        Assert.That(File.ReadAllText(store.Save(loaded)), Is.EqualTo(originalJson));
+        var rendered = renderer.Render(staged, catalog);
+        Assert.That(rendered.ExtraConfiguration, Does.Contain("    FullSpeedOnStraights: true"));
+        Assert.That(rendered.EntryList.ToString(), Is.EqualTo(original.EntryList.ToString()));
+        Assert.That(staged.Bots.DriverModel, Is.EqualTo(model));
+        Assert.That(staged.Bots.Difficulty, Is.EqualTo(preset.Bots.Difficulty));
+    }
+
     [Test]
     public void SettingIsRaceWideWithHumanSlotsAndLeavesIndividualSkillAndAggressionAlone()
     {
         using var factory = new TestContentFactory();
-        factory.CreateInstallation(8, true, RaceDriverSupport.Car);
+        factory.CreateInstallation(8, true, Mx5Cup);
         var preset = factory.CreatePreset(8);
         var source = factory.Scan();
         var catalog = source with { Tracks = [source.Tracks.Single() with { TrackId = "magione" }] };
@@ -60,7 +94,7 @@ public sealed class LearnedRacecraftTests
     public void MidRaceTakeoverRequiresAnUnreservedAutoSlotInTheStagedGrid()
     {
         using var factory = new TestContentFactory();
-        factory.CreateInstallation(8, true, RaceDriverSupport.Car);
+        factory.CreateInstallation(8, true, Mx5Cup);
         var preset = factory.CreatePreset(8);
         var source = factory.Scan();
         var catalog = source with { Tracks = [source.Tracks.Single() with { TrackId = "magione" }] };
@@ -85,7 +119,7 @@ public sealed class LearnedRacecraftTests
     public void SameVersionLegacyPayloadWithoutAModelGetsAnExplicitFallback()
     {
         using var factory = new TestContentFactory();
-        factory.CreateInstallation(8, true, RaceDriverSupport.Car);
+        factory.CreateInstallation(8, true, Mx5Cup);
         var preset = factory.CreatePreset();
         preset.TrackId = "magione";
         preset.Bots.DriverModel = RaceDriverModel.LearnedRacecraft;
@@ -103,35 +137,28 @@ public sealed class LearnedRacecraftTests
         Assert.That(renderer.Render(preset, catalog).ExtraConfiguration, Does.Contain("DriverModel: LearnedRacecraft"));
     }
 
-    [Test]
-    public void UnsupportedEventWarnsHostAndStagesClassicWithoutChangingThePreset()
+    [TestCase("imola", "", 4, 60, PhysicsFidelity.Balanced)]
+    [TestCase("ks_nordschleife", "nordschleife", 12, 30, PhysicsFidelity.Efficient)]
+    [TestCase("mod_track", "sprint", 24, 120, PhysicsFidelity.High)]
+    public void LearnedRacecraftStagesMixedGridsAcrossLayoutsAndPhysicsSettings(
+        string track, string layout, int count, int hz, PhysicsFidelity fidelity)
     {
         using var factory = new TestContentFactory();
-        factory.CreateInstallation();
-        var preset = factory.CreatePreset();
-        var catalog = factory.Scan();
+        factory.CreateInstallation(count, true, "bmw_z4_gt3", "mod_car");
+        var preset = factory.CreatePreset(count);
+        var source = factory.Scan();
+        var catalog = source with { Tracks = [source.Tracks.Single() with { TrackId = track, LayoutId = layout }] };
+        preset.TrackId = track;
+        preset.TrackLayoutId = layout;
+        preset.Bots.UpdateHz = hz;
+        preset.Bots.PhysicsFidelity = fidelity;
         preset.Bots.DriverModel = RaceDriverModel.LearnedRacecraft;
+        preset.Bots.FullSpeedOnStraights = true;
         var result = new RaceControlValidator().Validate(preset, catalog);
-        Assert.That(result.Messages.Any(m => m.Severity == ValidationSeverity.Warning
-            && m.Message.Contains("Magione") && m.Message.Contains("Classic")), Is.True);
-        Assert.That(new ServerConfigurationRenderer().Render(preset, catalog).ExtraConfiguration,
-            Does.Not.Contain("DriverModel"));
-        Assert.That(preset.Bots.DriverModel, Is.EqualTo(RaceDriverModel.LearnedRacecraft));
+        Assert.That(result.Messages.Any(m => m.Message.Contains("Classic")), Is.False);
+        var config = new ServerConfigurationRenderer().Render(preset, catalog).ExtraConfiguration;
+        Assert.That(config, Does.Contain("    DriverModel: LearnedRacecraft"));
+        Assert.That(config, Does.Contain($"    UpdateHz: {hz}"));
+        Assert.That(config, Does.Contain("    FullSpeedOnStraights: true"));
     }
-
-    [TestCase("imola", "", 4, 60, true, "Magione")]
-    [TestCase("magione", "other", 8, 60, true, "Magione")]
-    [TestCase("magione", "", 9, 60, true, "eight")]
-    [TestCase("magione", "", 8, 30, true, "60 Hz")]
-    [TestCase("magione", "", 8, 60, false, "Balanced")]
-    [TestCase("magione", "", 0, 60, true, "MX-5")]
-    public void UnsupportedInputsGiveSpecificReasons(string track, string layout, int count,
-        int hz, bool balanced, string reason) =>
-        Assert.That(RaceDriverSupport.UnsupportedReason(track, layout,
-            Enumerable.Repeat(RaceDriverSupport.Car, count), hz, balanced), Does.Contain(reason));
-
-    [Test]
-    public void MixedCarGridsStayClassic() =>
-        Assert.That(RaceDriverSupport.UnsupportedReason("magione", null,
-            [RaceDriverSupport.Car, "bmw_z4_gt3"], 60, true), Does.Contain("MX-5"));
 }

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 using AssettoServer.Server.Configuration;
-using AssettoServer.Server.Configuration.Extra;
 using AssettoServer.Shared.Model;
 using Serilog;
 
@@ -39,19 +38,10 @@ internal sealed class RacecraftDriver(IRacecraftPolicy policy)
         if (settings.DriverModel != RaceDriverModel.LearnedRacecraft)
             return null;
 
-        reason = RaceDriverSupport.UnsupportedReason(configuration.CSPTrackOptions.Track,
-            configuration.Server.TrackConfig, configuration.EntryList.Cars
-                .Where(slot => slot.SpectatorMode == 0).Select(slot => slot.Model),
-            settings.UpdateHz, settings.Physics.Fidelity == RacePhysicsFidelity.Balanced);
-        if (reason != null)
-        {
-            Log.Warning("Opponent AI switched to Classic. {Reason}", reason);
-            return null;
-        }
         try
         {
             var driver = new RacecraftDriver(RacecraftNetwork.LoadEmbedded());
-            Log.Information("Opponent AI: Learned Racecraft (Experimental), MX-5 Cup at Magione");
+            Log.Information("Opponent AI: Learned Racecraft (Experimental)");
             return driver;
         }
         catch (Exception ex)
@@ -122,7 +112,7 @@ internal sealed class RacecraftNetwork : IRacecraftPolicy
     public static RacecraftNetwork LoadEmbedded()
     {
         using var stream = typeof(RacecraftNetwork).Assembly.GetManifestResourceStream("racecraft.magione.v2")
-            ?? throw new InvalidDataException("Missing MX-5 Cup model");
+            ?? throw new InvalidDataException("Missing Learned Racecraft model");
         return new RacecraftNetwork(stream);
     }
 

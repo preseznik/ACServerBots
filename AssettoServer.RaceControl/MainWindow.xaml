@@ -1138,7 +1138,7 @@
                                     <TextBlock Text="Opponent AI" Style="{StaticResource FieldLabel}" />
                                     <ComboBox x:Name="OpponentAi" SelectedValuePath="Tag" Margin="0,2,0,10"
                                               SelectedValue="{Binding Preset.Bots.DriverModel, Mode=TwoWay}"
-                                              ToolTip="Applies to the next staged event. Learned Racecraft supports up to eight Mazda MX-5 Cup drivers at Magione with Balanced physics at 60 Hz. Other events use Classic.">
+                                              ToolTip="Applies to the next staged event. Try Learned Racecraft with any car and track supported by Race Bots, including mixed grids. Results vary by combination. Most tests used eight cars and Balanced physics at 60 Hz.">
                                         <ComboBoxItem Tag="{x:Static shared:RaceDriverModel.Classic}" Content="Classic" />
                                         <ComboBoxItem Tag="{x:Static shared:RaceDriverModel.LearnedRacecraft}" Content="Learned Racecraft (Experimental)" />
                                     </ComboBox>
@@ -1162,6 +1162,9 @@
                                             IsSnapToTickEnabled="True" Value="{Binding Preset.Bots.DifficultyVariancePercent, Mode=TwoWay}"
                                             Margin="0,2,0,14"
                                             ToolTip="Deterministically vary each automatic bot above or below the baseline Skill by up to this percentage. A per-car Grid value overrides it." />
+                                    <CheckBox Content="Full speed on straights" Margin="0,0,0,14"
+                                              IsChecked="{Binding Preset.Bots.FullSpeedOnStraights, Mode=TwoWay}"
+                                              ToolTip="From the next staged event, Skill no longer limits top speed on clear straights. Bots still brake for corners and traffic. At 100% Skill they already use the full car profile." />
                                     <Grid ToolTip="Baseline racecraft assertiveness from 0 to 1. Higher aggression plans passes earlier, accepts smaller gaps, commits longer, and yields less readily. A per-car Grid value overrides it.">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="Aggression" Style="{StaticResource FieldLabel}" />
@@ -1202,7 +1205,7 @@
                                                Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                                     <TextBlock Text="Simulation update Hz" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding Preset.Bots.UpdateHz}" Margin="0,0,0,12"
-                                             ToolTip="Server-side bot simulation steps per second. Higher values improve response but use more CPU." />
+                                             ToolTip="Bot updates per second. 60 Hz is recommended. Below 30 Hz the server still takes extra physics steps to keep the suspension stable." />
                                     <TextBlock Text="Contact friction" Style="{StaticResource FieldLabel}" />
                                     <TextBox Text="{Binding Preset.Bots.SurfaceFriction}" Margin="0,0,0,12"
                                              ToolTip="Rigid-body contact friction used for chassis, road, and vehicle contacts." />
