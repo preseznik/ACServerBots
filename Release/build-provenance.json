@@ -1,6 +1,6 @@
 {
-  "version": "0.1.21",
-  "baselineCommit": "6bc5196ab1e40b2ff4a5f6439025887e0d401cf1",
+  "version": "0.1.22",
+  "baselineCommit": "b6b8d567c744194f56837c39eb1677f15eadfb92",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.20 with experimental Learned Racecraft across Race Bots grids, safer passing and optional full speed on straights for both drivers."
+  "sourceSelection": "Race Control 0.1.21 with car-specific RPM limits, gear ratios and AI upshift points for Classic and Learned Racecraft."
 }

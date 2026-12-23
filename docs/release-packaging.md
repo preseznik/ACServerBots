@@ -1,6 +1,6 @@
 # Release packaging
 
-Version **0.1.21** builds from the published 0.1.20 baseline.
+Version **0.1.22** builds from the published 0.1.21 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
 The launcher and server share version
 metadata in `Release/Release.props`.
@@ -11,13 +11,15 @@ Build all Windows x64 artifacts with:
 pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
 ```
 
-Output directory for this build is `dist/v0.1.21/`. An existing version directory is never overwritten.
+Output directory for this build is `dist/v0.1.22/`. An existing version directory is never overwritten.
 `-LocalReview` produces a local-only package. The default public build checks the
 Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
 the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
+
+Race Control 0.1.22 fixes early upshifts and incorrect RPM readings for Classic and Learned Racecraft. Stage a new event with the matching launcher and server to use each car’s gear ratios, RPM limits and AI upshift point. Cars with incomplete gearing data retain estimated shifts. The FPS client and map packs are unchanged.
 
 Race Control 0.1.21 opens [Learned Racecraft (Experimental)](learned-racecraft.md) to all Race Bots grids. Both drivers gain changes to passing, traffic handling and recovery prevention. **Full speed on straights** is optional and off by default. Classic remains the default. The FPS client and map packs are unchanged.
 
