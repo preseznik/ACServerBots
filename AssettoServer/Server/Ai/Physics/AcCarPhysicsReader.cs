@@ -24,7 +24,9 @@ internal readonly record struct RaceCarPhysicsCalibration(
 /// </summary>
 internal static class AcCarPhysicsReader
 {
-    internal readonly record struct Performance(float? TopGearKph, float? LateralGripG, float? BrakeDeceleration, float? MassKg);
+    internal readonly record struct Gearing(int? IdleRpm, int? Limiter, int? GearCount, int? UpshiftRpm,
+        float[]? RpmPerKph, float? TopGearKph);
+    internal readonly record struct Performance(Gearing Gearing, float? LateralGripG, float? BrakeDeceleration, float? MassKg);
 
     private const int MaximumEntryNameBytes = 4096;
     private const int MaximumEntryDataBytes = 64 * 1024 * 1024;
@@ -69,11 +71,9 @@ internal static class AcCarPhysicsReader
         return new RaceCarPhysicsCalibration(front, rear, ReadGraphicsOffset(car), source);
     }
 
-    internal static Performance ReadPerformance(string carRoot, string model, bool readGearing, bool readMass)
+    internal static Performance ReadPerformance(string carRoot, string model, bool readMass)
     {
-        List<string> names = ["tyres.ini"];
-        if (readGearing)
-            names.AddRange(["drivetrain.ini", "engine.ini"]);
+        List<string> names = ["tyres.ini", "drivetrain.ini", "engine.ini", "ai.ini"];
         if (readMass)
             names.Add("car.ini");
         var data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -101,17 +101,12 @@ internal static class AcCarPhysicsReader
         float? mass = data.TryGetValue("car.ini", out var car)
                       && TryReadPositiveFloat(ParseIni(car), "BASIC", "TOTALMASS", out float kg)
                       && kg is >= 300 and <= 5000 ? kg : null;
-        if (!data.TryGetValue("tyres.ini", out var tyreText))
-            return new(null, null, null, mass);
-
-        var tyres = ParseIni(tyreText);
-        float? speed = data.ContainsKey("drivetrain.ini") && data.ContainsKey("engine.ini")
-            ? TopGearSpeedKph(data, tyres)
-            : null;
+        var tyres = ParseIni(data.GetValueOrDefault("tyres.ini", ""));
+        var gearing = ReadGearing(data, tyres);
         int index = 0;
         if (tyres.TryGetValue(("COMPOUND_DEFAULT", "INDEX"), out var compound)
             && (!int.TryParse(compound, NumberStyles.Integer, CultureInfo.InvariantCulture, out index) || index < 0))
-            return new(speed, null, null, mass);
+            return new(gearing, null, null, mass);
 
         string suffix = index == 0 ? "" : $"_{index}";
         float? WeakerAxle(string key)
@@ -126,24 +121,32 @@ internal static class AcCarPhysicsReader
         // The controller models peak forces, not load sensitivity or a full slip curve.
         // Keep the generated brake authority within the server's 20 m/s² limit.
         float? brake = WeakerAxle("DX_REF") is { } dx ? Math.Min(20, dx * 9.80665f) : null;
-        return new(speed, WeakerAxle("DY_REF"), brake, mass);
+        return new(gearing, WeakerAxle("DY_REF"), brake, mass);
     }
 
-    private static float? TopGearSpeedKph(Dictionary<string, string> data,
+    private static Gearing ReadGearing(Dictionary<string, string> data,
         Dictionary<(string Section, string Key), string> tyres)
     {
-        var drivetrain = ParseIni(data["drivetrain.ini"]);
-        var engine = ParseIni(data["engine.ini"]);
-        if (!int.TryParse(drivetrain.GetValueOrDefault(("GEARS", "COUNT")), NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int count)
-            || count is < 1 or > 10
+        var drivetrain = ParseIni(data.GetValueOrDefault("drivetrain.ini", ""));
+        var engine = ParseIni(data.GetValueOrDefault("engine.ini", ""));
+        var ai = ParseIni(data.GetValueOrDefault("ai.ini", ""));
+        int? limiter = TryReadPositiveFloat(engine, "ENGINE_DATA", "LIMITER", out float max)
+                       && max is >= 500 and <= 25000 ? (int)max : null;
+        int? idle = TryReadPositiveFloat(engine, "ENGINE_DATA", "MINIMUM", out float min)
+                    && min >= 100 && min < (limiter ?? 7000) ? (int)min : null;
+        // Vintage engines can have a limiter below the default 900 RPM idle.
+        if (limiter <= 900 && idle is null)
+            limiter = null;
+        int? gears = int.TryParse(drivetrain.GetValueOrDefault(("GEARS", "COUNT")), NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out int count) && count is >= 1 and <= 10 ? count : null;
+        var result = new Gearing(idle, limiter, gears, null, null, null);
+        if (limiter is null || gears is null
             || !TryReadPositiveFloat(drivetrain, "GEARS", $"GEAR_{count}", out float gear)
             || !TryReadPositiveFloat(drivetrain, "GEARS", "FINAL", out float finalDrive)
-            || !TryReadPositiveFloat(engine, "ENGINE_DATA", "LIMITER", out float limiter)
             || !TryReadPositiveFloat(tyres, "FRONT", "RADIUS", out float front)
             || !TryReadPositiveFloat(tyres, "REAR", "RADIUS", out float rear)
-            || limiter is < 2000 or > 25000 || front is < 0.15f or > 0.8f || rear is < 0.15f or > 0.8f)
-            return null;
+            || front is < 0.15f or > 0.8f || rear is < 0.15f or > 0.8f)
+            return result;
 
         float radius = drivetrain.GetValueOrDefault(("TRACTION", "TYPE"))?.ToUpperInvariant() switch
         {
@@ -151,8 +154,27 @@ internal static class AcCarPhysicsReader
             "RWD" => rear,
             _ => Math.Min(front, rear)
         };
-        float speedKph = limiter / (gear * finalDrive) * (2 * MathF.PI * radius) * 0.06f;
-        return speedKph is >= 40 and <= 600 ? speedKph : null;
+        float speedKph = limiter.Value / (gear * finalDrive) * (2 * MathF.PI * radius) * 0.06f;
+        if (speedKph is >= 40 and <= 600)
+            result = result with { TopGearKph = speedKph };
+
+        // Keep the independent top-speed estimate even when an intermediate ratio is missing.
+        float[] rpmPerKph = new float[count];
+        for (int i = 0; i < count; i++)
+        {
+            if (!TryReadPositiveFloat(drivetrain, "GEARS", $"GEAR_{i + 1}", out float ratio))
+                return result;
+            float rpm = ratio * finalDrive / (MathF.Tau * radius * 0.06f);
+            if (rpm is < 1 or > 10000 || (i > 0 && rpm >= rpmPerKph[i - 1]))
+                return result;
+            rpmPerKph[i] = rpm;
+        }
+
+        int? ShiftPoint(Dictionary<(string Section, string Key), string> ini, string section) =>
+            TryReadPositiveFloat(ini, section, "UP", out float up) && up >= (idle ?? 900) + 1
+                ? (int)Math.Min(up, limiter.Value) : null;
+        int shift = ShiftPoint(ai, "GEARS") ?? ShiftPoint(drivetrain, "AUTO_SHIFTER") ?? limiter.Value;
+        return result with { RpmPerKph = rpmPerKph, UpshiftRpm = shift };
     }
 
     private static bool TryReadPositiveFloat(Dictionary<(string Section, string Key), string> ini,

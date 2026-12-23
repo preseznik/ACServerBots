@@ -34,6 +34,45 @@ public sealed class ServerConfigurationRendererTests
             Assert.That(rendered.ExtraConfiguration, Does.Contain("  MaxSpeedVariationPercent: 0"));
             Assert.That(rendered.ExtraConfiguration, Does.Contain("        MaxBrakeDeceleration: 8.5"));
             Assert.That(rendered.ExtraConfiguration, Does.Contain("        LateralGripG: 1.0"));
+            Assert.That(rendered.ExtraConfiguration, Does.Contain("        EngineMaxRpm: 8600"));
+            Assert.That(rendered.ExtraConfiguration, Does.Not.Contain("GearRpmPerKph:"));
+        });
+    }
+
+    [TestCase("17900", "17280", 17900)]
+    [TestCase("19000", "17280", 18000)]
+    [TestCase("NaN", "17280", 17280)]
+    [TestCase("0", "0", 18000)]
+    public void Render_UsesCarGearingEvenWithUiTopSpeed(string aiUp, string autoUp, int expectedShift)
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation();
+        var catalog = factory.Scan();
+        var data = Directory.CreateDirectory(Path.Combine(catalog.Cars.Single().RootPath, "data")).FullName;
+        File.WriteAllText(Path.Combine(data, "engine.ini"), "[ENGINE_DATA]\nMINIMUM=7800\nLIMITER=18000");
+        File.WriteAllText(Path.Combine(data, "ai.ini"), $"[GEARS]\nUP={aiUp}");
+        File.WriteAllText(Path.Combine(data, "tyres.ini"), "[FRONT]\nRADIUS=0.31\n[REAR]\nRADIUS=0.33");
+        File.WriteAllText(Path.Combine(data, "drivetrain.ini"), $"""
+            [TRACTION]
+            TYPE=RWD
+            [GEARS]
+            COUNT=2
+            GEAR_1=3.053
+            GEAR_2=2.333
+            FINAL=6
+            [AUTO_SHIFTER]
+            UP={autoUp}
+            """);
+
+        var yaml = new ServerConfigurationRenderer().Render(factory.CreatePreset(), catalog).ExtraConfiguration;
+        Assert.Multiple(() =>
+        {
+            Assert.That(yaml, Does.Contain("TopSpeedKph: 220"));
+            Assert.That(yaml, Does.Contain("EngineIdleRpm: 7800"));
+            Assert.That(yaml, Does.Contain("EngineMaxRpm: 18000"));
+            Assert.That(yaml, Does.Contain("GearCount: 2"));
+            Assert.That(yaml, Does.Contain($"UpshiftRpm: {expectedShift}"));
+            Assert.That(yaml, Does.Match(@"GearRpmPerKph: \[147\.24\d*, 112\.51\d*\]"));
         });
     }
 

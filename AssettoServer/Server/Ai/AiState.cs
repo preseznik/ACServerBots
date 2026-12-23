@@ -3071,7 +3071,7 @@ public partial class AiState : IDisposable
         Status.TyreAngularSpeed[3] = encodedTyreAngularSpeed;
         if (EntryCar.RaceVehicleProfile != null)
         {
-            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile);
+            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile, Status.Gear);
             Status.EngineRpm = telemetry.EngineRpm;
             Status.Gear = telemetry.ProtocolGear;
         }
@@ -3177,7 +3177,7 @@ public partial class AiState : IDisposable
         Status.TyreAngularSpeed[3] = encodedTyreAngularSpeed;
         if (EntryCar.RaceVehicleProfile != null)
         {
-            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile);
+            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile, Status.Gear);
             Status.EngineRpm = telemetry.EngineRpm;
             Status.Gear = telemetry.ProtocolGear;
         }

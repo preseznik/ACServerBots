@@ -443,6 +443,8 @@ public sealed class RaceSimulationTelemetry : IHostedService
                 position = Vector(ai.Value.Position),
                 velocity = Vector(ai.Value.Velocity),
                 speedMetersPerSecond = ai.Value.CurrentSpeed,
+                protocolGear = ai.Value.ProtocolGear,
+                engineRpm = ai.Value.EngineRpm,
                 targetSpeedMetersPerSecond = ai.Value.TargetSpeed,
                 lateralOffsetMeters = ai.Value.LateralOffsetMeters,
                 maximumLateralOffsetMeters = ai.Value.MaximumLateralOffsetMeters,

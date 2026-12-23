@@ -24,6 +24,9 @@ public record RaceBotVehicleProfile
     public int EngineIdleRpm { get; init; } = 900;
     public int EngineMaxRpm { get; init; } = 7000;
     public int GearCount { get; init; } = 6;
+    public int? UpshiftRpm { get; init; }
+    [YamlMember(Description = "Engine RPM per km/h in each forward gear, including final drive and rolling radius")]
+    public float[]? GearRpmPerKph { get; init; }
 
     [YamlIgnore] public float TopSpeedMs => TopSpeedKph / 3.6f;
 }

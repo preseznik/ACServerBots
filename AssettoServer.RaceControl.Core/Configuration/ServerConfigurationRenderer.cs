@@ -312,9 +312,15 @@ public sealed class ServerConfigurationRenderer
                 Line($"        MaxBrakeDeceleration: {(performance.BrakeDeceleration ?? 8.5f).ToString("0.###", invariant)}");
                 Line($"        LateralGripG: {(performance.LateralGripG ?? 1f).ToString("0.0##", invariant)}");
                 Line("        TyreDiameterMeters: 0.65");
-                Line("        EngineIdleRpm: 900");
-                Line("        EngineMaxRpm: 7000");
-                Line("        GearCount: 6");
+                var gearing = performance.Gearing;
+                Line($"        EngineIdleRpm: {gearing.IdleRpm ?? 900}");
+                Line($"        EngineMaxRpm: {gearing.Limiter ?? 7000}");
+                Line($"        GearCount: {gearing.GearCount ?? 6}");
+                if (gearing.RpmPerKph is { } ratios)
+                {
+                    Line($"        UpshiftRpm: {gearing.UpshiftRpm}");
+                    Line($"        GearRpmPerKph: [{string.Join(", ", ratios.Select(r => r.ToString("R", invariant)))}]");
+                }
             }
         }
 
@@ -460,11 +466,11 @@ public sealed class ServerConfigurationRenderer
         public static VehicleProfile From(AcCar car, bool raceBots)
         {
             var performance = raceBots
-                ? AcCarPhysicsReader.ReadPerformance(car.RootPath, car.Id, car.TopSpeedKmh is null, car.MassKg is null)
+                ? AcCarPhysicsReader.ReadPerformance(car.RootPath, car.Id, car.MassKg is null)
                 : default;
             var mass = Math.Clamp(car.MassKg ?? performance.MassKg ?? 1200, 300, 5000);
             var powerKw = Math.Clamp((car.PowerHp ?? 147.5) * 0.745699872, 5, 2000);
-            var topSpeed = Math.Clamp(car.TopSpeedKmh ?? performance.TopGearKph ?? 200, 40, 600);
+            var topSpeed = Math.Clamp(car.TopSpeedKmh ?? performance.Gearing.TopGearKph ?? 200, 40, 600);
             var acceleration = Math.Clamp(8 * (mass / 1200) * Math.Sqrt(110 / powerKw), 1.5, 60);
             return new(car.Id, mass, powerKw, topSpeed, acceleration, performance);
         }

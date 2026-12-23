@@ -1288,15 +1288,22 @@ public class RaceBotsTests
             WriteTestAcd(Path.Combine(carRoot, "data.acd"), model, new Dictionary<string, string>
             {
                 ["tyres.ini"] = "[FRONT]\nRADIUS=0.31\nDY_REF=1.4\nDX_REF=1.6\n[REAR]\nRADIUS=0.33\nDY_REF=1.5\nDX_REF=1.3\n",
-                ["car.ini"] = "[BASIC]\nTOTALMASS=605\nGRAPHICS_OFFSET=0,-0.2,-0.05\n"
+                ["car.ini"] = "[BASIC]\nTOTALMASS=605\nGRAPHICS_OFFSET=0,-0.2,-0.05\n",
+                ["engine.ini"] = "[ENGINE_DATA]\nMINIMUM=150\nLIMITER=875",
+                ["drivetrain.ini"] = "[TRACTION]\nTYPE=FWD\n[GEARS]\nCOUNT=1\nGEAR_1=1\nFINAL=5",
+                ["ai.ini"] = "[GEARS]\nUP=500"
             });
 
             var calibration = AcCarPhysicsReader.Read(carRoot, model);
-            var performance = AcCarPhysicsReader.ReadPerformance(carRoot, model, readGearing: true, readMass: true);
+            var performance = AcCarPhysicsReader.ReadPerformance(carRoot, model, readMass: true);
 
             Assert.Multiple(() =>
             {
-                Assert.That(performance.TopGearKph, Is.Null);
+                Assert.That(performance.Gearing.TopGearKph, Is.Null);
+                Assert.That(performance.Gearing.IdleRpm, Is.EqualTo(150));
+                Assert.That(performance.Gearing.Limiter, Is.EqualTo(875));
+                Assert.That(performance.Gearing.UpshiftRpm, Is.EqualTo(500));
+                Assert.That(performance.Gearing.RpmPerKph!.Single(), Is.EqualTo(42.784f).Within(0.01f));
                 Assert.That(performance.MassKg, Is.EqualTo(605));
                 Assert.That(performance.LateralGripG, Is.EqualTo(1.4f));
                 Assert.That(performance.BrakeDeceleration, Is.EqualTo(1.3f * 9.80665f).Within(1e-5f));
@@ -2614,6 +2621,32 @@ public class RaceBotsTests
             Assert.That(highSpeed.ProtocolGear, Is.GreaterThan(lowSpeed.ProtocolGear));
             Assert.That(lowSpeed.EngineRpm, Is.InRange((ushort)profile.EngineIdleRpm, (ushort)profile.EngineMaxRpm));
             Assert.That(highSpeed.EngineRpm, Is.InRange((ushort)profile.EngineIdleRpm, (ushort)profile.EngineMaxRpm));
+        });
+    }
+
+    [Test]
+    public void FormulaCarTelemetryUsesRatiosAndAiShiftPointWithoutChangingPace()
+    {
+        var original = Profile("formula", 642, 574, 340, 1.873f, 7000);
+        var profile = original with
+        {
+            EngineIdleRpm = 7800, EngineMaxRpm = 18000, UpshiftRpm = 17900, GearCount = 7,
+            GearRpmPerKph = [147.24243f, 112.51771f, 93.32266f, 78.37175f, 69.49766f, 62.842083f, 57.874523f]
+        };
+        RaceBotVehicleTelemetry At(float kph, byte previous = 1) =>
+            RaceBotVehicleDynamics.GetTelemetry(kph / 3.6f, profile, previous);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(At(0, 8), Is.EqualTo(new RaceBotVehicleTelemetry(2, 7800)));
+            Assert.That(At(100), Is.EqualTo(new RaceBotVehicleTelemetry(2, 14724)));
+            Assert.That(At(121.5f).ProtocolGear, Is.EqualTo(2));
+            Assert.That(At(121.6f), Is.EqualTo(new RaceBotVehicleTelemetry(3, 13682)));
+            Assert.That(At(121.5f, 3).ProtocolGear, Is.EqualTo(3), "avoid hunting near the shift point");
+            Assert.That(At(110, 3).ProtocolGear, Is.EqualTo(2));
+            Assert.That(At(300).ProtocolGear, Is.EqualTo(8));
+            Assert.That(At(340).EngineRpm, Is.EqualTo(18000));
+            Assert.That(SimulateAcceleration(profile, 20), Is.EqualTo(SimulateAcceleration(original, 20)));
         });
     }
 

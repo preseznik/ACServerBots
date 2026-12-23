@@ -51,8 +51,23 @@ public static class RaceBotVehicleDynamics
         return new RaceBotVehicleStep(nextSpeed, acceleration);
     }
 
-    public static RaceBotVehicleTelemetry GetTelemetry(float speedMetersPerSecond, RaceBotVehicleProfile profile)
+    public static RaceBotVehicleTelemetry GetTelemetry(float speedMetersPerSecond, RaceBotVehicleProfile profile,
+        byte previousProtocolGear = 1)
     {
+        if (profile.GearRpmPerKph is { Length: > 0 } ratios)
+        {
+            float kph = Math.Max(0, speedMetersPerSecond) * 3.6f;
+            int shift = profile.UpshiftRpm ?? profile.EngineMaxRpm;
+            // Protocol gear 2 is first. Leave a small margin on downshifts to avoid hunting.
+            int index = Math.Clamp(previousProtocolGear - 2, 0, ratios.Length - 1);
+            while (index > 0 && kph * ratios[index - 1] < shift * 0.95f)
+                index--;
+            while (index + 1 < ratios.Length && kph * ratios[index] >= shift)
+                index++;
+            float engineRpm = Math.Clamp(kph * ratios[index], profile.EngineIdleRpm, profile.EngineMaxRpm);
+            return new RaceBotVehicleTelemetry((byte)(index + 2), (ushort)MathF.Round(engineRpm));
+        }
+
         float normalizedSpeed = Math.Clamp(speedMetersPerSecond / Math.Max(1, profile.TopSpeedMs), 0, 1);
         int gear = normalizedSpeed <= 0.001f
             ? 1

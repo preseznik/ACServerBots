@@ -106,10 +106,17 @@ public class ACServerConfigurationValidator : AbstractValidator<ACServerConfigur
                     profile.RuleFor(p => p.LateralGripG).InclusiveBetween(0.4f, 3);
                     profile.RuleFor(p => p.TyreDiameterMeters).InclusiveBetween(0.3f, 1.5f);
                     profile.RuleFor(p => p.SplineHeightOffsetMeters).InclusiveBetween(0, 1.5f);
-                    profile.RuleFor(p => p.EngineIdleRpm).InclusiveBetween(300, 3000);
-                    profile.RuleFor(p => p.EngineMaxRpm).InclusiveBetween(2000, 25000)
+                    profile.RuleFor(p => p.EngineIdleRpm).GreaterThanOrEqualTo(100);
+                    profile.RuleFor(p => p.EngineMaxRpm).InclusiveBetween(500, 25000)
                         .GreaterThan(p => p.EngineIdleRpm);
                     profile.RuleFor(p => p.GearCount).InclusiveBetween(1, 10);
+                    profile.RuleFor(p => p.UpshiftRpm).Must((p, rpm) =>
+                        rpm == null || rpm > p.EngineIdleRpm && rpm <= p.EngineMaxRpm)
+                        .WithMessage("Upshift RPM must be above idle and at or below the limiter");
+                    profile.RuleFor(p => p.GearRpmPerKph).Must((p, ratios) => ratios == null ||
+                        ratios.Length == p.GearCount && ratios.All(r => r is >= 1 and <= 10000)
+                        && ratios.Zip(ratios.Skip(1)).All(pair => pair.First > pair.Second))
+                        .WithMessage("Provide one strictly decreasing RPM per km/h value per forward gear");
                 });
                 aiParams.RuleFor(ai => ai.HideAiCars)
                     .Equal(false)
