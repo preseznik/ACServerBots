@@ -51,6 +51,28 @@ public static class RaceBotVehicleDynamics
         return new RaceBotVehicleStep(nextSpeed, acceleration);
     }
 
+    internal static ushort GetLaunchRpm(RaceBotVehicleProfile profile, long elapsedMilliseconds, int driverSeed)
+    {
+        static float SmoothStep(float value)
+        {
+            float t = Math.Clamp(value, 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        // Use the driver's existing seed without consuming randomness from the driving model.
+        int range = (profile.UpshiftRpm ?? profile.EngineMaxRpm) - profile.EngineIdleRpm;
+        float rise = range * (0.54f + (driverSeed & 255) * (0.04f / 255));
+        float seconds = elapsedMilliseconds / 1000f;
+        // Build revs from three seconds to one second before green, then hold through lights out.
+        float throttle = SmoothStep((seconds + 3) / 2);
+        float clutchLoad = SmoothStep(seconds - 0.25f);
+        // A blocked car must return to idle even if road speed never catches up.
+        float timeout = Math.Clamp(profile.ZeroToHundredSeconds, 2, 5);
+        float release = SmoothStep(seconds - timeout);
+        float rpm = profile.EngineIdleRpm + rise * throttle * (1 - 0.15f * clutchLoad) * (1 - release);
+        return (ushort)MathF.Round(rpm);
+    }
+
     public static RaceBotVehicleTelemetry GetTelemetry(float speedMetersPerSecond, RaceBotVehicleProfile profile,
         byte previousProtocolGear = 1)
     {

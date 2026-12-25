@@ -2625,6 +2625,43 @@ public class RaceBotsTests
     }
 
     [Test]
+    public void GridLaunchBuildsAndHoldsRevsBeforeTheClutchTakesLoad()
+    {
+        var profile = new RaceBotVehicleProfile
+        {
+            EngineIdleRpm = 7800, EngineMaxRpm = 18000, UpshiftRpm = 17900, ZeroToHundredSeconds = 1.873f
+        };
+        int At(long milliseconds) => RaceBotVehicleDynamics.GetLaunchRpm(profile, milliseconds, 42);
+        int held = At(0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(At(-3000), Is.EqualTo(7800));
+            Assert.That(At(-2000), Is.InRange(7801, held - 1));
+            Assert.That(held, Is.InRange(13000, 14000));
+            Assert.That(At(-1000), Is.EqualTo(held));
+            Assert.That(At(250), Is.EqualTo(held));
+            Assert.That(At(1000), Is.InRange(7801, held - 1));
+            Assert.That(At(2500), Is.InRange(7801, At(1000) - 1));
+            Assert.That(At(3000), Is.EqualTo(7800), "a blocked car must not rev indefinitely");
+            Assert.That(RaceBotVehicleDynamics.GetLaunchRpm(profile, 0, 200), Is.Not.EqualTo(held));
+        });
+    }
+
+    [TestCase(150, 875, 500)]
+    [TestCase(900, 7000, null)]
+    [TestCase(4000, 13000, 11500)]
+    public void GridLaunchUsesEachCarsUsableRevRange(int idle, int limiter, int? shift)
+    {
+        var profile = new RaceBotVehicleProfile
+        {
+            EngineIdleRpm = idle, EngineMaxRpm = limiter, UpshiftRpm = shift
+        };
+        int range = (shift ?? limiter) - idle;
+        int launch = RaceBotVehicleDynamics.GetLaunchRpm(profile, 0, 0);
+        Assert.That(launch, Is.EqualTo(idle + range * 0.54f).Within(0.5f));
+    }
+
+    [Test]
     public void FormulaCarTelemetryUsesRatiosAndAiShiftPointWithoutChangingPace()
     {
         var original = Profile("formula", 642, 574, 340, 1.873f, 7000);

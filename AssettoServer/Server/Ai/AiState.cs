@@ -93,6 +93,7 @@ public partial class AiState : IDisposable
     private long _raceLapStartedAt;
     private long? _hillclimbStartedAt;
     private bool _holdingForRaceStart;
+    private bool _launchRpmActive;
     private bool _gridLineMergePending;
     private bool _gridLineMergeStarted;
     private bool _gridLineMergeBlocked;
@@ -383,6 +384,7 @@ public partial class AiState : IDisposable
             _gridLaunchLateralOffsetMeters = _lateralOffsetMeters;
             _gridLineMergePending = gridPose.HasValue
                                     && _sessionManager.CurrentSession.Configuration.Type == SessionType.Race;
+            _launchRpmActive = _gridLineMergePending && _sessionManager.CurrentSession.SessionTimeMilliseconds <= 0;
             _gridLineMergeBlocked = _gridLineMergePending;
             _gridPathBlendStarted = !_gridLineMergePending;
             _gridPathBlend = _gridLineMergePending ? 0 : 1;
@@ -427,6 +429,7 @@ public partial class AiState : IDisposable
         if (!Initialized || _racePhysicsWorld == null || (uint)pointId >= _spline.Points.Length)
             throw new InvalidOperationException("Race Control can only teleport an initialized race bot");
         _manualRepositions++;
+        _launchRpmActive = false;
         ResetRacecraft();
         _junctionEvaluator.Clear();
         CurrentSplinePointId = pointId;
@@ -2910,6 +2913,7 @@ public partial class AiState : IDisposable
         _physicsLastPosition = physicsState.Position;
         if (_physicsRecoveryCount != physicsState.RecoveryCount)
         {
+            _launchRpmActive = false;
             ResetRacecraft();
             _sessionManager.CurrentSession.Pace?.Invalidate(EntryCar.SessionId);
             if (_overtakeTargetSessionId.HasValue)
@@ -3055,6 +3059,31 @@ public partial class AiState : IDisposable
         return travel + Math.Clamp(alongTrackError, -0.25f * travel, 0.25f * travel);
     }
 
+    private void ApplyDrivetrainTelemetry(RaceBotVehicleProfile profile)
+    {
+        var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, profile, Status.Gear);
+        Status.Gear = telemetry.ProtocolGear;
+        Status.EngineRpm = telemetry.EngineRpm;
+        if (!_launchRpmActive)
+            return;
+
+        var session = _sessionManager.CurrentSession;
+        if (session.Configuration.Type != SessionType.Race || session.IsStoppedByRaceControl
+            || EntryCar.GetRaceControlMode() != RaceControlBotControlMode.Automatic || Status.Gear != 2)
+        {
+            _launchRpmActive = false;
+            return;
+        }
+
+        long elapsed = session.SessionTimeMilliseconds;
+        ushort launchRpm = RaceBotVehicleDynamics.GetLaunchRpm(profile, elapsed, _racePersonalitySeed);
+        // Once the clutch locks, braking back into first must not bring the revs up again.
+        if (elapsed >= 0 && Status.EngineRpm >= launchRpm)
+            _launchRpmActive = false;
+        else
+            Status.EngineRpm = Math.Max(Status.EngineRpm, launchRpm);
+    }
+
     private void ApplyStatusTelemetry()
     {
         float tyreAngularSpeed = GetTyreAngularSpeed(CurrentSpeed, EntryCar.TyreDiameterMeters);
@@ -3070,11 +3099,7 @@ public partial class AiState : IDisposable
         Status.TyreAngularSpeed[2] = encodedTyreAngularSpeed;
         Status.TyreAngularSpeed[3] = encodedTyreAngularSpeed;
         if (EntryCar.RaceVehicleProfile != null)
-        {
-            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile, Status.Gear);
-            Status.EngineRpm = telemetry.EngineRpm;
-            Status.Gear = telemetry.ProtocolGear;
-        }
+            ApplyDrivetrainTelemetry(EntryCar.RaceVehicleProfile);
         Status.StatusFlag = GetLights(_configuration.Extra.AiParams.EnableDaytimeLights,
                                 _weatherManager.CurrentSunPosition, _randomTwilight)
                             | (_sessionManager.ServerTimeMilliseconds < _stoppedForCollisionUntil
@@ -3176,11 +3201,7 @@ public partial class AiState : IDisposable
         Status.TyreAngularSpeed[2] = encodedTyreAngularSpeed;
         Status.TyreAngularSpeed[3] = encodedTyreAngularSpeed;
         if (EntryCar.RaceVehicleProfile != null)
-        {
-            var telemetry = RaceBotVehicleDynamics.GetTelemetry(CurrentSpeed, EntryCar.RaceVehicleProfile, Status.Gear);
-            Status.EngineRpm = telemetry.EngineRpm;
-            Status.Gear = telemetry.ProtocolGear;
-        }
+            ApplyDrivetrainTelemetry(EntryCar.RaceVehicleProfile);
         else
         {
             Status.EngineRpm = (ushort)MathUtils.Lerp(EntryCar.AiIdleEngineRpm, EntryCar.AiMaxEngineRpm,
