@@ -1,0 +1,37 @@
+[Unit]
+Description=AssettoServer Race Control dedicated LAN host
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=race-control
+Group=race-control
+StateDirectory=race-control
+StateDirectoryMode=0700
+WorkingDirectory=/opt/race-control/current
+LoadCredential=admin-key:/etc/race-control/admin-key
+LoadCredential=event.json:/etc/race-control/event.json
+Environment=ASRC_WEB_PORT=8772
+EnvironmentFile=-/etc/race-control/host.env
+ExecStart=/opt/race-control/current/host/RaceControl.Dedicated %d/event.json /var/lib/race-control/ac /opt/race-control/current/server /var/lib/race-control/runtime --web ${ASRC_WEB_PORT}
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

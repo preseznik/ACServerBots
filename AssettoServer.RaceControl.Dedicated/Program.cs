@@ -20,6 +20,11 @@ try
 {
     var adminKey = Environment.GetEnvironmentVariable("ASRC_WEB_ADMIN_KEY");
     Environment.SetEnvironmentVariable("ASRC_WEB_ADMIN_KEY", null); // Never inherit it in server processes.
+    if (web && OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY") is { Length: > 0 } directory)
+    {
+        var keyFile = Path.Combine(directory, "admin-key");
+        if (File.Exists(keyFile)) adminKey = File.ReadAllText(keyFile).TrimEnd('\r', '\n');
+    }
     if (web && (adminKey is not { Length: 64 } || !adminKey.All(Uri.IsHexDigit)))
         throw new InvalidDataException("Set ASRC_WEB_ADMIN_KEY to a randomly generated 32-byte key encoded as 64 hex digits.");
     var admins = SteamIds.Parse(Environment.GetEnvironmentVariable("ASRC_WEB_ADMIN_STEAM_IDS"));

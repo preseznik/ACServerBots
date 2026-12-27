@@ -2,7 +2,34 @@
 
 Local proof of concept based on Race Control 0.1.24. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. It accepts LAN presets only. The desktop launcher and dedicated host share staging and process management. The published Windows release is unchanged.
 
-## Build
+## Linux x64 package
+
+Build on Windows or Linux with Python 3.11+ and the repository's .NET SDKs. From the repository root, run `python tools/build-race-control-linux.py dist/linux`. This creates a preview tarball and a SHA-256 file. Both runtimes are included. The archive excludes game content, FPS asset packs, presets and credentials.
+
+### First installation
+
+Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 24.04 with the standard system utilities including Bash, GNU coreutils, find, flock and useradd. Use a trusted package. Compare its SHA-256 with the build receipt before installing. Extract on a Linux filesystem in a private directory.
+
+Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
+
+```bash
+pkg=RaceControl-Dedicated-0.1.24-preview-linux-x64
+sha256sum -c "$pkg.tar.gz.sha256"
+tar -xzf "$pkg.tar.gz"
+sudo "$pkg/install.sh" "$HOME/event.json" "$HOME/ac"
+sudo systemctl enable --now race-control.service
+sudo journalctl -u race-control.service -f
+```
+
+Wait for the game server startup message and the web listener. The service runs as the dedicated `race-control` user. It reads a copy of the event and a newly generated admin key via systemd credentials. View the key privately with `sudo cat /etc/race-control/admin-key`. Use the loopback dashboard or the SSH tunnel below. Never expose the dashboard port to the internet.
+
+- Edit `/etc/race-control/event.json` for the event loaded on service start. Set `ASRC_WEB_PORT` or optional `ASRC_WEB_ADMIN_STEAM_IDS` in `/etc/race-control/host.env`. Restart the service after changes.
+- The private library is in `/var/lib/race-control/ac/content`. Presets, physics caches, staged files and logs are in `/var/lib/race-control/runtime`. Protect backups of both `/etc/race-control` and `/var/lib/race-control`.
+- **Stop server** in the GUI leaves the dashboard running. `sudo systemctl stop race-control` stops both processes. Check `sudo journalctl -u race-control -b` on errors. After correcting repeated startup failures use `sudo systemctl reset-failed race-control` and start again.
+- To upgrade, verify and extract the next archive, stop the service, run `sudo ./install.sh --upgrade` from the new extracted directory, then run `sudo systemctl start race-control`. This switches `/opt/race-control/current` and updates the unit while preserving the library, configuration, key and state. Previous build directories remain under `/opt/race-control`. To roll back, run the earlier archive's installer with `--upgrade` while stopped. Restore compatible backups if needed.
+- To retire a host, use `sudo systemctl disable --now race-control`. This leaves all files and the service account in place.
+
+## Manual build
 
 Use the repository's .NET SDKs and a clean output directory. Set `OUT` to an absolute path outside the game and state directories.
 
