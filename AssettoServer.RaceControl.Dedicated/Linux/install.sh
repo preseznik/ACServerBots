@@ -43,6 +43,9 @@ elif [[ $# == 2 ]]; then
     echo "Copying cars, tracks and weather to $tmp/ac/content"
     mkdir -p "$tmp/ac/content"
     cp -R --reflink=auto --no-preserve=mode,ownership -- "$content/cars" "$content/tracks" "$content/weather" "$tmp/ac/content/"
+    if [[ -f $2/system/data/surfaces.ini ]]; then
+        install -D -m 0600 -- "$2/system/data/surfaces.ini" "$tmp/ac/system/data/surfaces.ini"
+    fi
     useradd --system --user-group --no-create-home --home-dir "$state" --shell /usr/sbin/nologin race-control
     chown -R --no-dereference race-control:race-control "$tmp"
     mv -T "$tmp" "$state"

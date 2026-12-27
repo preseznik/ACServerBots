@@ -81,7 +81,10 @@ public class ChecksumManager
         else
         {
             AddChecksumVirtualPath(dict, realTrackPath, virtualTrackPath, $"{trackConfig}/data/surfaces.ini", surfaceFix);
-            AddChecksumVirtualPath(dict, realTrackPath, virtualTrackPath, $"models_{trackConfig}.ini", surfaceFix);
+            var models = $"models_{trackConfig}.ini";
+            if (!File.Exists(Path.Combine(realTrackPath, models)))
+                models = $"{trackConfig}/models.ini";
+            AddChecksumVirtualPath(dict, realTrackPath, virtualTrackPath, models);
         }
         
         ChecksumDirectory(dict, realTrackPath, virtualTrackPath);

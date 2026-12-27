@@ -148,7 +148,7 @@ public sealed class ServerInstanceStager
             cancellationToken);
 
         progress?.Report(new("Content", "Copying checksums and AI line…", 0.7));
-        var generatedIndexes = await Task.Run(() => CopyServerContent(root, rendered, cancellationToken), cancellationToken);
+        var generatedIndexes = await Task.Run(() => CopyServerContent(root, preset, rendered, cancellationToken), cancellationToken);
 
         var cacheHit = false;
         if (inspector is not null)
@@ -311,7 +311,39 @@ public sealed class ServerInstanceStager
         }
     }
 
-    private static Dictionary<string, byte[]> CopyServerContent(string root, RenderedServerConfiguration rendered,
+    private static void CopyTrackChecksums(string root, string acRoot, AcTrackLayout track)
+    {
+        // Keep the client's exact bytes and relative paths. Layouts have their own surface data.
+        static void CopyIfPresent(string source, string destination)
+        {
+            if (!File.Exists(source)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(source, destination, overwrite: true);
+        }
+
+        string system = Path.Combine("system", "data", "surfaces.ini");
+        CopyIfPresent(Path.Combine(acRoot, system), Path.Combine(root, system));
+
+        string target = Path.Combine(root, "content", "tracks", track.TrackId);
+        string surfaces = Path.Combine(track.LayoutId, "data", "surfaces.ini");
+        CopyIfPresent(Path.Combine(track.RootPath, surfaces), Path.Combine(target, surfaces));
+        CopyIfPresent(Path.Combine(track.RootPath, "surfaces.ini"), Path.Combine(target, "surfaces.ini"));
+
+        if (File.Exists(track.ModelsIniPath))
+        {
+            string models = Path.GetFileName(track.ModelsIniPath);
+            if (models == "models.ini") models = Path.Combine(track.LayoutId, models);
+            CopyIfPresent(track.ModelsIniPath, Path.Combine(target, models));
+        }
+        else if (track.StandaloneModelPath is { } model)
+        {
+            // Single-model tracks can have no models.ini at all.
+            CopyIfPresent(model, Path.Combine(target, Path.GetFileName(model)));
+        }
+    }
+
+    private static Dictionary<string, byte[]> CopyServerContent(string root, RaceControlPreset preset,
+        RenderedServerConfiguration rendered,
         CancellationToken cancellationToken)
     {
         var indexes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -352,6 +384,9 @@ public sealed class ServerInstanceStager
                 }
             }
         }
+
+        if (preset.Mode == EventMode.Racing)
+            CopyTrackChecksums(root, preset.AssettoCorsaRoot, rendered.Track);
 
         if (!File.Exists(rendered.Track.FastLanePath))
             return indexes;

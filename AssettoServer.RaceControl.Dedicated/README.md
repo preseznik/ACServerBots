@@ -10,7 +10,7 @@ Build on Windows or Linux with Python 3.11+ and the repository's .NET SDKs. From
 
 Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 24.04 with the standard system utilities including Bash, GNU coreutils, find, flock and useradd. Use a trusted package. Compare its SHA-256 with the build receipt before installing. Extract on a Linux filesystem in a private directory.
 
-Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
+Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
 pkg=RaceControl-Dedicated-0.1.24-preview-linux-x64
@@ -96,7 +96,7 @@ The Windows launcher can browse and rescan its local library. Use Content Manage
 
 ## Verify
 
-1. Confirm the expected slot count, car checksum count and server startup in the log.
+1. Confirm the expected slot count, track and car checksum counts, and server startup in the log. For standard Monza with global surfaces installed, expect three track checksums. These cover the model list, track surface data and global surfaces. They do not verify all geometry or textures. Check the log for the exact paths on custom layouts.
 2. Connect from Windows using the configured IP and HTTP port. Check the selected model, checksum success, CSP handshake and active human slot in the live state.
 3. Stop the host and verify a clean exit. Restart with the same preset and check the physics cache hit.
 4. For a bot-only race, disable practice and qualifying, enable bots and use Auto slots. After staging and stopping the host, run the simulator in the staged directory.
@@ -108,4 +108,4 @@ cd "$HOME/race-state/Instances/Current"
   --simulation-max-minutes 24 --simulation-max-wall-seconds 220 --simulation-sample-ms 250
 ```
 
-This preview has no Steam-authenticated public hosting, auto-update service or FPS support. The server still targets .NET 9 and carries the existing YamlDotNet advisory. Keep it off public networks.
+This preview has no Steam-authenticated public hosting, auto-update service or FPS support. The server still targets .NET 9. Keep it off public networks.

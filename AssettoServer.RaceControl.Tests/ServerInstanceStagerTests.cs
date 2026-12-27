@@ -12,6 +12,58 @@ namespace AssettoServer.RaceControl.Tests;
 
 public sealed class ServerInstanceStagerTests
 {
+    [TestCase("", "models.ini")]
+    [TestCase("short", "models_short.ini")]
+    [TestCase("short", "short/models.ini")]
+    public async Task StageAsync_CopiesOnlySelectedTrackMetadataWithoutAnAiLine(string layout, string models)
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(4, false);
+        var preset = factory.CreatePreset(2, false);
+        preset.TrackLayoutId = layout;
+        string track = Path.Combine(factory.AcRoot, "content", "tracks", preset.TrackId);
+        if (layout != "")
+        {
+            Directory.CreateDirectory(Path.Combine(track, "ui", layout));
+            File.Copy(Path.Combine(track, "ui", "ui_track.json"), Path.Combine(track, "ui", layout, "ui_track.json"));
+        }
+
+        string surfaces = Path.Combine(layout, "data", "surfaces.ini");
+        string system = Path.Combine("system", "data", "surfaces.ini");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(track, surfaces))!);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(factory.AcRoot, system))!);
+        File.WriteAllBytes(Path.Combine(factory.AcRoot, system), [0x81, 0x0d, 0x0a]);
+        File.WriteAllText(Path.Combine(track, models), "[MODEL_0]\r\nFILE=track.kn5\r\n");
+        File.WriteAllText(Path.Combine(track, surfaces), "[SURFACE_0]\r\nKEY=ROAD\r\n");
+
+        var stager = new ServerInstanceStager(new RaceControlPaths(factory.DataRoot),
+            new RaceControlValidator(), new ServerConfigurationRenderer());
+        var instance = await stager.StageAsync(preset, factory.Scan());
+        var staged = Path.Combine(instance.RootPath, "content", "tracks", preset.TrackId);
+        foreach (string file in new[] { surfaces, models })
+            Assert.That(File.ReadAllBytes(Path.Combine(staged, file)), Is.EqualTo(File.ReadAllBytes(Path.Combine(track, file))));
+        Assert.That(File.ReadAllBytes(Path.Combine(instance.RootPath, system)),
+            Is.EqualTo(File.ReadAllBytes(Path.Combine(factory.AcRoot, system))));
+        Assert.That(File.Exists(Path.Combine(staged, "track.kn5")), Is.False);
+        if (layout != "") Assert.That(File.Exists(Path.Combine(staged, "models.ini")), Is.False);
+    }
+
+    [Test]
+    public async Task StageAsync_CopiesStandaloneTrackModelWhenThereIsNoModelList()
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(4, false);
+        var preset = factory.CreatePreset(2, false);
+        string track = Path.Combine(factory.AcRoot, "content", "tracks", preset.TrackId);
+        File.Delete(Path.Combine(track, "models.ini"));
+        File.Move(Path.Combine(track, "track.kn5"), Path.Combine(track, "test_track.kn5"));
+        var stager = new ServerInstanceStager(new RaceControlPaths(factory.DataRoot),
+            new RaceControlValidator(), new ServerConfigurationRenderer());
+        var instance = await stager.StageAsync(preset, factory.Scan());
+        Assert.That(File.ReadAllText(Path.Combine(instance.RootPath, "content", "tracks", preset.TrackId, "test_track.kn5")),
+            Is.EqualTo("track"));
+    }
+
     [Test]
     public void RacePhysicsMetadataReader_ReadsPhysicalGridCapacity()
     {
