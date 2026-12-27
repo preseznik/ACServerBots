@@ -11,7 +11,7 @@ public sealed partial class MainViewModel
         if (IsBusy || _catalog == null || _catalogRoot != NormalizePath(Preset.AssettoCorsaRoot)) return null;
         var copy = Preset.ForStaging();
         copy.Grid = Grid.Select(row => row.ToPreset()).ToList();
-        return new(copy, _catalog, _processController.State == ServerProcessState.Stopped, false);
+        return new(copy, _catalog, _processController.State == ServerProcessState.Stopped, false, RunningHosting: ActiveHosting);
     }
 
     internal bool TryApplyWebEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog)

@@ -1,10 +1,10 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.25 dedicated server preview for LAN races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. It accepts LAN presets only. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.25 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 ## Windows x64 dedicated package
 
-Extract the dedicated ZIP to a new folder. Open `host\RaceControl.Dedicated.exe`. The first run asks for a LAN racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key, saves your choices and starts the event. Open the same executable again to reuse them.
+Extract the dedicated ZIP to a new folder. Open `host\RaceControl.Dedicated.exe`. The first run asks for a racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key and saves your choices. LAN events start immediately. Confirm Internet events in the Web GUI. Open the same executable again to reuse them.
 
 On the server PC, open the desktop launcher's **Settings → Web GUI → Copy admin key**. For a custom state folder, click **Choose folder** first. Paste the key into the dashboard. The desktop launcher's own Web GUI still uses a one-time code.
 
@@ -69,7 +69,7 @@ For a Windows build, replace `linux-x64` with `win-x64`. Run the resulting `host
 
 ## Run
 
-Use an unprivileged user on a private test network. Keep the executable directories separate from the game files and writable state. Supply a local copy of the AC content tree with the required cars, skins, colliders, track models, AI line and weather. Keep filenames and case intact. The proof of concept includes no game content.
+Use an unprivileged user on a private test network. Keep the executable directories separate from the game files and writable state. Supply a local copy of the AC content tree with the required cars, skins, colliders, track models, AI line and weather. Keep filenames and case intact. The package includes no game content.
 
 Save a LAN racing preset in Race Control. Use the private host interface address in the preset's `Network.BindAddress`, or loopback for local simulation. Disable UPnP and event downloads. The command replaces the two Windows root paths in memory. It leaves the preset file unchanged.
 
@@ -141,12 +141,30 @@ Environment=ASRC_WEB_CERTIFICATE=%d/web.pfx
 
 Run `sudo systemctl restart race-control`. Open `https://192.168.1.25:8772/` using the configured IP and port. If you use a self-signed certificate, verify its fingerprint independently before trusting it. Replace the PFX and restart the service before expiry.
 
+## Internet races
+
+1. Install the Steam server runtime on the host. Windows can use an installed Steam client. On Linux, run [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) once with `+quit` as a regular user. For the systemd installation, copy its 64-bit library into the service account's home. From the SteamCMD directory run the following commands.
+
+   ```bash
+   sudo -u race-control mkdir -p /var/lib/race-control/.steam/sdk64
+   sudo -u race-control tee /var/lib/race-control/.steam/sdk64/steamclient.so < linux64/steamclient.so >/dev/null
+   ```
+
+   For a manual host, use `~/.steam/sdk64/steamclient.so` under the account running the server. Keep that library up to date with SteamCMD.
+
+2. Sign in as an admin. Stop the game server under **Admin**. Open **Network** and select **Internet — Unlisted** for direct invites or **Internet — Public** to request a Kunos lobby listing. Both modes require Steam ticket validation. Drivers should use Content Manager’s Join dialog and current CSP. The Web GUI must stay on loopback or private HTTPS.
+3. Choose the server's LAN IPv4 address. Allow and forward only the game ports to that address. Defaults are TCP and UDP 9600 and HTTP over TCP 8081. UPnP is optional. Never forward the Web GUI port. Set an optional join password and a different in-game admin password. Blank fields keep stored passwords. Use **Remove password** to clear one.
+4. Save, then start the race from **Admin** and confirm the visibility and forwarding settings. In **Network**, check Steam, the public address, lobby response and mapping status. **Test connectivity** tests local TCP, UDP discovery and HTTP. Verify inbound access with a driver on another network. A rejected listing can indicate router, firewall or carrier NAT restrictions.
+5. The dedicated host restores the last applied event and network settings after restart. Internet events wait for admin confirmation unless you explicitly enable automatic hosting under **Network**. This option applies to subsequent event selections. LAN events start automatically. If you replace the original preset file with different contents or switch content roots, that selection no longer applies.
+
+Keep the state directory private. The applied snapshot in `active-event.json` includes game passwords. To reset the selection, stop the host and move this file out of the state directory. On systemd it is under `/var/lib/race-control/runtime`. The original preset stays unchanged.
+
 ## Manage an event
 
-1. Sign in, open **Presets**, and select the current event or a saved LAN race. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
+1. Sign in, open **Presets**, and select the current event or a saved race. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
 2. Open **Grid** to arrange entrants, choose skins and roles, reserve seats with Steam IDs, or auto-fill by car class. **Content** lists installed cars, physics, skins, layouts, pit capacity and AI lines. Use **Add to grid** or **Use track** to change the draft.
 3. Save the draft while the current race runs. The first save of the host event creates a separate preset. **Save changes** updates a stored preset and **Save copy** creates another. If another operator changed it, reload before saving.
-4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying replaces the selected event for this host process. The host retains its paths, ports, credentials and network policy. A host process restart uses the command-line preset again. Saved presets remain under `Presets` in the state directory.
+4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying saves the selected grid and race settings on the dedicated host. Network settings remain with the host. Editing a draft does not change the active event. Saved presets remain under `Presets` in the state directory.
 
 ### Manage the dedicated content library
 
@@ -158,7 +176,7 @@ Open **Content** as an administrator. Choose **Cars** or **Tracks** and search b
 
 **Install ZIP** accepts a single new `content/cars/id/` or `content/tracks/id/` folder. Use letters, digits, underscores and hyphens for the folder ID. Include physics and skins for cars or models for tracks. Each upload is limited to 2 GiB of files and 10,000 entries, with a 1 GiB limit for ZIP uploads. Folder transfers report skipped hidden or unsupported files. ZIP imports reject unsupported files, scripts, links and overwrites. Backups preserve all regular files. For an archive outside the import limits, restore the trusted folder directly on the host while the game is stopped and select **Rescan**. Install matching client content separately.
 
-The Windows launcher can browse and rescan its local library. Use Content Manager for local installation. FPS, public hosting and network settings remain outside the web editor.
+The Windows launcher can browse and rescan its local library. Use Content Manager for local installation. FPS and Content Manager download approvals still require the desktop launcher.
 
 ## Verify
 
@@ -174,4 +192,4 @@ cd "$HOME/race-state/Instances/Current"
   --simulation-max-minutes 24 --simulation-max-wall-seconds 220 --simulation-sample-ms 250
 ```
 
-This preview has no Steam-authenticated public hosting, auto-update service or FPS support. The server still targets .NET 9. Keep it off public networks.
+This preview has no auto-update service or FPS support. The game server still targets .NET 9. Keep the Web GUI and service credentials private.

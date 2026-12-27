@@ -194,6 +194,13 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         var launcher = _control.GetState();
         var live = launcher.CanStopServer || launcher.CanStartSession
             ? new LiveRaceControlClient(_paths.WorkingInstanceDirectory).TryReadSnapshot() : null;
+        if (_adminKey != null && launcher.CanStopServer && _control is IWebEventHost editor
+            && editor.ReadEvent()?.RunningHosting is { Internet: true } running)
+        {
+            var invite = running.Invite(live?.ServerRunning == true ? live.Network?.PublicAddress : null);
+            launcher = launcher with { JoinAddress = invite?.Endpoint ?? "", JoinLink = invite?.ContentManagerLink ?? "",
+                JoinSummary = invite?.Summary ?? "Waiting for a public IPv4 address." };
+        }
         return Results.Ok(new
         {
             schemaVersion = ApiVersion,
@@ -203,6 +210,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             webAddress = BrowserUrl,
             // Only admins can operate the server and race; others watch.
             controlToken = access.Role == WebRole.Admin ? access.Session!.CsrfToken : null,
+            networkAdmin = PrivateControl && access.Role == WebRole.Admin && _control is IWebEventHost,
             launcher,
             live,
         });
@@ -228,6 +236,13 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
 
         try
         {
+            if (parsed is (RaceControlWebAction.LaunchServer or RaceControlWebAction.RestartServer)
+                && _control is IWebEventHost editor && editor.ReadEvent() is { } host
+                && (host.Preset.Network.IsInternet || host.RunningHosting?.Internet == true))
+            {
+                if (!PrivateControl || context.Request.Headers["X-ASRC-Hosting"].ToString() != NetworkRevision(host))
+                    return Results.Conflict(new { message = "Review and confirm Internet hosting for this event." });
+            }
             RaceControlWebActionResult result = await _control.ExecuteAsync(parsed, cancellationToken);
             RecordAction(context, action, result.Accepted);
             return result.Accepted ? Results.Ok(result) : Results.Conflict(result);

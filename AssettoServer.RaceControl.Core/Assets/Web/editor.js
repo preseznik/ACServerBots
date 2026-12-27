@@ -103,9 +103,12 @@
 
   function apply() {
     const { id, revision, hostRevision, race } = draft;
-    if (!confirm("Replace the host selection with " + race.name + " for the next launch?")) return;
+    if (!confirm("Replace the host selection with " + race.name + " for the next launch?"
+        + (draft.autoStart ? " Automatic Internet hosting is enabled for this host." : ""))) return;
     run(() => api("editor/apply", { id, revision, hostRevision }), result => {
       draft = result;
+      networkState = checks = null;
+      network.replaceChildren();
       pollStatus();
       showToast("Event selected. Launch from Admin when ready.");
     });
@@ -585,9 +588,149 @@
     buttons();
   }
 
+  const network = byId("network-editor");
+  const networkTab = document.querySelector('[data-view="network"]');
+  let networkState, checks, loadingNetwork = false;
+
+  function warning(n) {
+    return [n.serverName + " · Internet — " + n.hosting,
+      n.hosting === "Public" ? "Kunos will publish your server name, public IP and event details."
+        : "Anyone with the address can attempt to join. This race stays off the public list.",
+      n.hasJoinPassword ? "Join password set." : "No join password.",
+      "Steam authentication required. " + (n.upnp ? "Request UPnP forwarding" : "Manual forwarding")
+        + " for TCP " + n.tcpPort + ", UDP " + n.udpPort + " and HTTP " + n.httpPort + "."].join("\n");
+  }
+
+  async function confirmHosting() {
+    const n = await api("network");
+    if (n.hosting !== "Lan" && !confirm(warning(n) + (n.dedicated ? "" : "\nThe Windows launcher also requires desktop confirmation.") + "\n\nStart Internet hosting?")) return null;
+    return n.revision;
+  }
+
+  function tick(title, checked, onChange) {
+    const box = el("input", "");
+    Object.assign(box, { type: "checkbox", checked, onchange: () => onChange(box.checked) });
+    return el("label", "check", box, title);
+  }
+
+  function networkStatus() {
+    if (!networkState || !network.childElementCount) return;
+    const running = status?.launcher?.serverState === "RUNNING";
+    const stopped = status?.launcher?.serverState === "STOPPED";
+    const n = networkState;
+    const live = running && status?.live?.serverRunning ? status.live.network : null;
+    const internet = n.hosting !== "Lan";
+    if (!running) checks = null;
+    network.querySelector("fieldset").disabled = !stopped;
+    byId("network-test").disabled = !running || loadingNetwork;
+    byId("network-lock").textContent = stopped ? "Applies to the host and all its race presets."
+      : "Stop the game server in Admin to edit network settings.";
+    const lines = [running ? n.serverName + " · " + (internet ? "Internet — " + n.hosting : "LAN / VPN") + " · " + n.bindAddress
+      : "Start the game server in Admin to test its ports."];
+    if (running && internet) lines.push(live
+      ? "Steam " + live.steam + "   ·   Kunos " + live.lobby + "   ·   Forwarding " + live.mapping
+        + "\n" + (live.publicAddress || "Waiting for a public IPv4 address")
+      : "Waiting for Steam and lobby status…");
+    if (running) for (const [name, key] of [["TCP", "Tcp"], ["UDP", "Udp"], ["HTTP", "Http"]]) {
+      const field = key.toLowerCase();
+      lines.push(name + " " + n[field + "Port"] + "   ·   " +
+        (!checks ? "Unchecked" : checks[field] ? "Local OK" : "Local check failed") +
+        (!internet ? "" : live?.["external" + key] ? "   ·   Outside traffic seen" : "   ·   Internet unverified"));
+    }
+    byId("network-results").textContent = lines.join("\n");
+  }
+
+  async function networkTask(task) {
+    if (loadingNetwork) return;
+    loadingNetwork = true;
+    network.inert = true;
+    const session = token;
+    try {
+      const result = await task();
+      if (session !== token) return;
+      if (result.revision) {
+        networkState = result;
+        checks = null;
+        renderNetwork();
+      } else checks = result;
+    } catch (e) {
+      if (!networkState) network.replaceChildren(panel("NETWORK UNAVAILABLE", hint(e.message), button("Retry", loadNetwork)));
+      else showToast(e.message);
+    } finally {
+      loadingNetwork = false;
+      network.inert = false;
+      networkStatus();
+    }
+  }
+
+  function loadNetwork() { return networkTask(() => api("network")); }
+
+  function renderNetwork() {
+    const n = { ...networkState };
+    function input(key, title, secret = false) {
+      const box = el("input", "");
+      if (secret) Object.assign(box, { type: "password", maxLength: 128, autocomplete: "new-password",
+        placeholder: n["has" + key[0].toUpperCase() + key.slice(1)] ? "Set · leave blank to keep" : "Not set" });
+      else Object.assign(box, { type: "number", min: 1, max: 65535, required: true, value: n[key] });
+      box.oninput = () => n[key] = secret ? box.value || null : box.valueAsNumber;
+      if (!secret) return label(title, box);
+      return el("div", "password-field", label(title, box), tick("Remove password", false, clear => {
+        box.disabled = clear;
+        box.value = "";
+        n[key] = clear ? "" : null;
+      }));
+    }
+    const note = hint("");
+    const options = el("div", "edit-fields", tick("Forward game ports with UPnP", n.upnp, v => n.upnp = v));
+    if (n.dedicated) options.append(tick("Start Internet hosting after a host restart", n.autoStart, v => n.autoStart = v));
+    const mode = select([["Lan", "LAN / VPN"], ["Unlisted", "Internet — Unlisted"], ["Public", "Internet — Public"]],
+      n.hosting, value => { n.hosting = value; explain(); });
+    function explain() {
+      options.hidden = n.hosting === "Lan";
+      note.textContent = options.hidden ? "Local discovery and private VPN invites. No public listing or UPnP."
+        : (n.hosting === "Public" ? "List this race in the Kunos lobby." : "Direct invitations only.")
+          + " Steam authentication is required. Select the host’s LAN IPv4 address. Forward only the three game ports. Keep the Web UI on port " + n.webPort + " private."
+          + (n.missingSteamRuntime ? " Steam runtime not found in ~/.steam/sdk64. See the Linux setup instructions before launching." : "");
+    }
+    explain();
+    const addresses = n.addresses.map(a => [a, a]);
+    if (!n.addresses.includes(n.bindAddress)) addresses.unshift([n.bindAddress, n.bindAddress + " (unavailable)"]);
+    const settings = el("fieldset", "",
+      fields(label("Server visibility", mode), label("Bind address", select(addresses, n.bindAddress, v => n.bindAddress = v))),
+      note, fields(input("tcpPort", "TCP port"), input("udpPort", "UDP port"), input("httpPort", "HTTP / Content Manager port")),
+      options, el("h2", "", "ACCESS"), fields(input("joinPassword", "Join password", true), input("adminPassword", "In-game admin password", true)),
+      hint("These passwords are stored on the host. The Web UI admin key stays separate."),
+      bar(button("Save network settings", () => {
+        if (!form.reportValidity()) return;
+        const body = { ...n, upnp: !options.hidden && n.upnp, autoStart: !options.hidden && n.autoStart };
+        if (body.autoStart && !confirm(warning({ ...body, hasJoinPassword: body.joinPassword == null ? n.hasJoinPassword : !!body.joinPassword })
+            + "\n\nAllow automatic Internet hosting when this host starts, including after a reboot?")) return;
+        networkTask(async () => {
+          const saved = await api("editor/network", body);
+          showToast("Network settings saved.");
+          return saved;
+        });
+      }, "primary"), button("Reload", loadNetwork)));
+    const lock = hint("");
+    lock.id = "network-lock";
+    const form = el("form", "", settings);
+    form.onsubmit = e => e.preventDefault();
+    const results = el("p", "edit-state");
+    results.id = "network-results";
+    const test = button("Test connectivity", () => networkTask(() => api("editor/check-network", {})));
+    test.id = "network-test";
+    network.replaceChildren(panel("HOSTING", lock, form), panel("NETWORK STATUS", results,
+      bar(test, hint("Only a join from another network confirms Internet access."))));
+    networkStatus();
+  }
+
   function refresh() {
+    networkTab.hidden = !(controlToken && status?.networkAdmin);
     if (token !== controlToken) {
       token = controlToken;
+      networkState = checks = null;
+      network.replaceChildren();
+      if (!token && network.parentElement.classList.contains("active")) showView("admin");
       observer?.disconnect();
       deleteDialog?.close();
       local = [];
@@ -603,6 +746,10 @@
         if (!token && byId("view-" + name).classList.contains("active")) showView("presets");
       }
     }
+    if (!networkTab.hidden && network.parentElement.classList.contains("active")) {
+      if (!network.childElementCount) loadNetwork();
+      else networkStatus();
+    }
     if (token && !busy && !preset.childElementCount && views.some(v => v.parentElement.classList.contains("active"))) {
       views.forEach(v => v.replaceChildren(hint("Loading host library…")));
       open("");
@@ -610,6 +757,6 @@
     buttons();
   }
 
-  window.raceEditor = { refresh };
+  window.raceEditor = { refresh, confirmHosting };
   refresh();
 })();

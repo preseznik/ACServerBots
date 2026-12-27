@@ -6,6 +6,7 @@ using AssettoServer.RaceControl.Core.Content;
 using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
+using AssettoServer.RaceControl.Core.Storage;
 using AssettoServer.RaceControl.Core.Web;
 
 try
@@ -74,7 +75,6 @@ try
         throw new InvalidDataException("ASRC_WEB_ADMIN_STEAM_IDS contains an invalid SteamID64.");
     var paths = new RaceControlPaths(args[3]);
     var preset = DedicatedSetup.LoadPreset(paths, args[0]);
-    if (web) DedicatedSetup.CheckPort(preset, port);
 
     var bind = saved?.Bind ?? Environment.GetEnvironmentVariable("ASRC_WEB_BIND_ADDRESS") ?? "127.0.0.1";
     var certificatePath = saved == null ? Environment.GetEnvironmentVariable("ASRC_WEB_CERTIFICATE")
@@ -86,6 +86,18 @@ try
     preset.AssettoCorsaRoot = Path.GetFullPath(args[1]);
     preset.ServerPayloadPath = Path.GetFullPath(args[2]);
     using var lease = DedicatedSetup.Lock(paths.DataRoot);
+    var store = new ActiveEventStore(paths.DataRoot,
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(args[0]))),
+        preset.AssettoCorsaRoot);
+    bool autoStart = false;
+    if (web)
+    {
+        (preset, autoStart) = store.Restore(preset);
+        DedicatedSetup.CheckPort(preset, port);
+    }
+    else if (preset.Network.IsInternet)
+        throw new InvalidDataException("Use --web to review and confirm Internet hosting.");
+
     if (web && adminKey == null)
     {
         adminKey = DedicatedAdminKey.GetOrCreate(paths.DataRoot);
@@ -99,7 +111,7 @@ try
     var catalog = new AcContentScanner().Scan(preset.AssettoCorsaRoot, shutdown.Token);
     var registrations = new PlayerRegistrationStore(paths);
     using var management = new ServerManagementService(paths, new(), new());
-    var control = new DedicatedControl(management, preset, catalog, registrations);
+    var control = new DedicatedControl(management, preset, catalog, registrations, store, autoStart);
     management.Process.LogReceived += (_, line) => Console.WriteLine(line);
     if (!web)
         management.Process.StateChanged += (_, state) =>
@@ -116,8 +128,16 @@ try
         if (web && (!catalog.Tracks.Any(t => t.TrackId == preset.TrackId && t.LayoutId == preset.TrackLayoutId)
                     || preset.Grid.Any(slot => !catalog.Cars.Any(c => c.Id == slot.CarId))))
             Console.WriteLine("Startup content is missing. Restore it or apply another preset in the Web GUI.");
+        else if (preset.Network.IsInternet && !autoStart)
+            Console.WriteLine("Internet hosting awaits confirmation in the Web GUI.");
         else
-            await control.LaunchAsync(false, shutdown.Token);
+        {
+            try { await control.LaunchAsync(false, shutdown.Token); }
+            catch (Exception error) when (web && error is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"Startup failed. Review the event and Network in the Web GUI. {error.Message}");
+            }
+        }
         if (dashboard != null)
             await dashboard.StartAsync(shutdown.Token);
         await Task.Delay(Timeout.Infinite, shutdown.Token);

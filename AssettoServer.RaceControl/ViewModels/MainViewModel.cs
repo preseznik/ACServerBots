@@ -1169,9 +1169,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ServerState: ServerStateText,
         Status: StatusText,
         IsBusy: IsBusy,
-        CanLaunchServer: !InternetSelected && !Preset.Network.ReviewDownloads && LaunchCommand.CanExecute(null),
+        CanLaunchServer: !Preset.Network.ReviewDownloads && LaunchCommand.CanExecute(null),
         CanStopServer: StopCommand.CanExecute(null),
-        CanRestartServer: ActiveHosting?.Internet != true && RestartCommand.CanExecute(null),
+        CanRestartServer: RestartCommand.CanExecute(null),
         CanStartSession: StartRaceCommand.CanExecute(null),
         CanStopSession: StopRaceCommand.CanExecute(null),
         CanRestartSession: RestartRaceCommand.CanExecute(null),
@@ -1202,8 +1202,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             case RaceControlWebAction.LaunchServer:
                 if (Preset.Network.ReviewDownloads)
                     return RaceControlWebActionResult.Rejected("Review mod downloads in the desktop launcher.");
-                if (InternetSelected)
-                    return RaceControlWebActionResult.Rejected("Confirm internet hosting in the desktop launcher.");
                 if (!LaunchCommand.CanExecute(null))
                     return RaceControlWebActionResult.Rejected("The current event cannot be launched yet.");
                 await StageAndLaunchAsync();
@@ -1216,11 +1214,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await StopServerAsync();
                 return RaceControlWebActionResult.Success("Server stopped.");
             case RaceControlWebAction.RestartServer:
-                if (ActiveHosting?.Internet == true)
-                {
-                    LogDiagnostic("restart source=web result=blocked reason=internet");
-                    return RaceControlWebActionResult.Rejected("Restart an internet server from the desktop launcher.");
-                }
                 if (!RestartCommand.CanExecute(null))
                 {
                     LogDiagnostic("restart source=web result=blocked reason=not-ready");

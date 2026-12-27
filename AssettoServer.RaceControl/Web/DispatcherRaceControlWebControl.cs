@@ -10,7 +10,7 @@ public sealed class DispatcherRaceControlWebControl(
 {
     public WebEventState? ReadEvent() => dispatcher.Invoke(viewModel.ReadWebEvent);
 
-    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog)
+    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null)
         => dispatcher.Invoke(() => viewModel.TryApplyWebEvent(revision, preset, catalog));
 
     public RaceControlWebControlState GetState() => dispatcher.CheckAccess()

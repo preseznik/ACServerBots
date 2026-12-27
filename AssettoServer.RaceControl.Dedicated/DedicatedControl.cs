@@ -2,21 +2,26 @@ using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
+using AssettoServer.RaceControl.Core.Storage;
+using AssettoServer.RaceControl.Core.Network;
 using AssettoServer.RaceControl.Core.Web;
 
 // Swap the entire selection so concurrent dashboard reads see a consistent grid and catalog.
 internal sealed class DedicatedControl(ServerManagementService management, RaceControlPreset initial,
-    AcContentCatalog initialCatalog, PlayerRegistrationStore registrations) : IRaceControlWebControl, IWebEventHost
+    AcContentCatalog initialCatalog, PlayerRegistrationStore registrations, ActiveEventStore store, bool startOnBoot) : IRaceControlWebControl, IWebEventHost
 {
-    private volatile DedicatedEvent _current = new(management, initial, initialCatalog, registrations);
+    private volatile DedicatedEvent _current = new(management, initial, initialCatalog, registrations, startOnBoot);
 
     public WebEventState ReadEvent() => _current.ReadEvent();
 
-    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog)
+    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null)
     {
         var current = ReadEvent();
         if (!current.Stopped || revision != current.Revision) return false;
-        _current = new(management, preset ?? current.Preset, catalog, registrations);
+        bool boot = autoStart ?? current.AutoStart;
+        var next = new DedicatedEvent(management, preset ?? current.Preset, catalog, registrations, boot);
+        if (preset != null) store.Save(preset, boot);
+        _current = next;
         return true;
     }
 
@@ -32,10 +37,11 @@ internal sealed class DedicatedControl(ServerManagementService management, RaceC
 }
 
 internal sealed class DedicatedEvent(ServerManagementService management, RaceControlPreset preset,
-    AcContentCatalog catalog, PlayerRegistrationStore registrations)
+    AcContentCatalog catalog, PlayerRegistrationStore registrations, bool autoStart)
 {
     public WebEventState ReadEvent() => new(preset, catalog,
-        !_staging && management.Process.State == ServerProcessState.Stopped, true);
+        !_staging && management.Process.State == ServerProcessState.Stopped, true, autoStart,
+        management.Process.State == ServerProcessState.Running ? management.Instance?.Hosting : null);
 
     private volatile bool _staging;
     private readonly Dictionary<string, AcCar> _cars =
@@ -48,6 +54,8 @@ internal sealed class DedicatedEvent(ServerManagementService management, RaceCon
         _staging = true;
         try
         {
+            if (preset.Network.IsInternet && !NetworkAddressService.GetPrivateIpv4Addresses().Contains(preset.Network.BindAddress))
+                throw new InvalidDataException("Choose this host's LAN address for Internet hosting.");
             var requirement = RaceStartRequirement.Resolve(preset, registrations.List(preset.Id).Select(x => x.SteamId));
             var instance = await management.StageAsync(preset.ForStaging(), catalog,
                 cancellationToken: token, startRequirement: requirement, restart: restart);

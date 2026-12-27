@@ -12,6 +12,7 @@ public sealed partial class RaceControlWebServer
     private void MapEditor(WebApplication app)
     {
         app.MapGet("/editor.js", context => WriteAssetAsync(context, "editor.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/api/v1/network", ReadNetwork);
         app.MapGet("/api/v1/editor", (HttpContext context, Guid? id) => ReadEditor(context, id, false));
         app.MapGet("/api/v1/content", (HttpContext context) => ReadEditor(context, null, true));
         app.MapGet("/api/v1/content/{kind}/{id}/{action}", ReadFolder);
@@ -22,7 +23,7 @@ public sealed partial class RaceControlWebServer
     {
         var host = (_control as IWebEventHost)?.ReadEvent();
         if (host == null || !WebEventEditor.Supported(host.Preset))
-            throw new EditorError("Open a LAN racing event and wait for the host to finish loading.");
+            throw new EditorError("Open a racing event without desktop download review and wait for the host to finish loading.");
         return host;
     }
 
@@ -77,7 +78,7 @@ public sealed partial class RaceControlWebServer
     private async Task<IResult> EditAsync(HttpContext context, string operation, CancellationToken token)
     {
         if (!IsAdminRequest(context)) return Results.StatusCode(403);
-        if (operation is not ("save" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
+        if (operation is not ("network" or "check-network" or "save" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
             return Results.NotFound();
         if (!await _actionLock.WaitAsync(0, token))
             return Results.Conflict(new { message = "Another web action is already running." });
@@ -106,6 +107,27 @@ public sealed partial class RaceControlWebServer
             object response;
             switch (operation)
             {
+                case "check-network":
+                    if (!PrivateControl) return Results.StatusCode(403);
+                    if (!_control.GetState().CanStopServer || host.RunningHosting == null)
+                        throw new EditorError("Start a live race server before testing connectivity.");
+                    var check = await host.RunningHosting.CheckLocalAsync();
+                    if (EventState().RunningHosting != host.RunningHosting)
+                        throw new EditorError("The server changed. Test again.");
+                    response = check;
+                    break;
+                case "network":
+                    if (!PrivateControl) return Results.StatusCode(403);
+                    if (!host.Stopped) throw new EditorError("Stop the server before changing network settings.");
+                    var edit = await Read<WebNetwork>();
+                    if (edit.Revision != NetworkRevision(host)) throw new EditorError("Host settings changed. Reload Network.");
+                    var next = host.Preset.ForStaging();
+                    next.Network = edit.Apply(next.Network, _options.Port);
+                    WebEventEditor.Validate(next, host.Catalog, Registered);
+                    if (!((IWebEventHost)_control).TryApplyEvent(host.Revision, next, host.Catalog, edit.AutoStart))
+                        throw new EditorError("Host settings changed. Reload Network.");
+                    response = DescribeNetwork(EventState());
+                    break;
                 case "save":
                     var id = editor.Save(host, await Read<WebSave>(), Registered);
                     response = editor.Describe(host, id);

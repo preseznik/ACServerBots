@@ -40,7 +40,7 @@ fi
 wizard=false
 if [[ $# == 0 || ( $# == 1 && $1 == --setup ) ]]; then
     wizard=true
-    read -r -p "LAN preset JSON path > " preset
+    read -r -p "Racing preset JSON path > " preset
     read -r -p "Private Assetto Corsa folder (contains content) > " ac
     [[ -n $preset && -n $ac ]] || die "Both paths are required."
     set -- "$preset" "$ac"
@@ -55,7 +55,7 @@ if [[ $# == 1 && $1 == --upgrade ]]; then
 elif [[ $# == 2 ]]; then
     preset=$1
     content=$2/content
-    [[ -s $preset && -f $preset ]] || die "Provide a LAN event JSON file."
+    [[ -s $preset && -f $preset ]] || die "Provide a racing event JSON file."
     for kind in cars tracks weather; do
         [[ -d $content/$kind ]] || die "Missing $content/$kind"
     done

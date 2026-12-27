@@ -9,7 +9,7 @@ using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Web;
 
-public sealed record WebEventState(RaceControlPreset Preset, AcContentCatalog Catalog, bool Stopped, bool CanInstall)
+public sealed record WebEventState(RaceControlPreset Preset, AcContentCatalog Catalog, bool Stopped, bool CanInstall, bool AutoStart = false, Network.ServerHosting? RunningHosting = null)
 {
     public string Revision => WebEventEditor.Revision(Preset);
 }
@@ -17,12 +17,12 @@ public sealed record WebEventState(RaceControlPreset Preset, AcContentCatalog Ca
 public interface IWebEventHost
 {
     WebEventState? ReadEvent();
-    bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog);
+    bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null);
 }
 
 internal sealed class EditorError(string message) : Exception(message);
 
-// Only racing options travel over HTTP. Paths, network policy and secrets always come from the host.
+// Race drafts never carry host paths, network policy or secrets over HTTP.
 internal sealed record WebRace(string Name, string ServerName, string Track, string Weather, int Hour,
     int Practice, int Qualifying, int Laps, bool Bots, double Difficulty, double Aggression,
     RaceDriverModel DriverModel, List<GridSlotPreset> Grid)
@@ -99,7 +99,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
     private readonly PresetStore _store = new(paths);
 
     public static bool Supported(RaceControlPreset p) => p.Mode == EventMode.Racing &&
-        p.Network.Hosting == HostingMode.Lan && !p.Network.EnableUpnp && !p.Network.ReviewDownloads;
+        Enum.IsDefined(p.Network.Hosting) && (p.Network.IsInternet || !p.Network.EnableUpnp) && !p.Network.ReviewDownloads;
 
     // Include the grid and the event identity so stale tabs cannot overwrite another operator's work.
     public static string Revision(RaceControlPreset p) =>
@@ -132,7 +132,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         var p = Read(host, id);
         return new
         {
-            id, revision = Revision(p), hostRevision = Revision(host.Preset),
+            id, revision = Revision(p), hostRevision = Revision(host.Preset), host.AutoStart,
             race = WebRace.From(p),
             saved = _store.List(EventMode.Racing, Supported).DistinctBy(x => x.Id).Select(x => new { x.Id, x.Name }),
         };
@@ -167,6 +167,8 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         var candidate = p.ForStaging();
         UseHostSettings(host, candidate);
         Validate(candidate, host.Catalog, registered);
+        // Dedicated drafts must not copy host passwords or Internet hosting consent.
+        if (host.CanInstall) candidate.Network = new();
         _store.Save(edit.Copy || edit.Id == null ? candidate : p);
         return p.Id;
     }
@@ -183,7 +185,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         return p;
     }
 
-    private static void Validate(RaceControlPreset p, AcContentCatalog catalog, Func<Guid, IEnumerable<string>> registered)
+    internal static void Validate(RaceControlPreset p, AcContentCatalog catalog, Func<Guid, IEnumerable<string>> registered)
     {
         var result = new RaceControlValidator().Validate(p, catalog, RaceStartRequirement.Resolve(p, registered(p.Id)));
         if (result.IsValid) return;

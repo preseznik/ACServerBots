@@ -1,5 +1,5 @@
 [Unit]
-Description=AssettoServer Race Control dedicated LAN host
+Description=AssettoServer Race Control dedicated host
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=120

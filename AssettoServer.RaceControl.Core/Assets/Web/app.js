@@ -253,9 +253,15 @@ async function executeAction(action) {
   renderButtons();
   renderAdmin();
   try {
+    const headers = { "X-ASRC-Control": controlToken };
+    if (status.networkAdmin && status.launcher.mode === "RACING" && ["launch-server", "restart-server"].includes(action)) {
+      const approval = await window.raceEditor.confirmHosting();
+      if (!approval) return;
+      headers["X-ASRC-Hosting"] = approval;
+    }
     const response = await fetch(`/api/v1/actions/${action}`, {
       method: "POST",
-      headers: { "X-ASRC-Control": controlToken },
+      headers,
     });
     const payload = await response.json().catch(() => ({ message: response.statusText }));
     if (!response.ok) throw new Error(payload.message || "Action was rejected.");

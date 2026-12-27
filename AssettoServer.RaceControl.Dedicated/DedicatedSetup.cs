@@ -29,15 +29,15 @@ internal sealed record DedicatedSetup(string Preset, string Content, string Bind
     public static RaceControlPreset LoadPreset(RaceControlPaths paths, string file)
     {
         var preset = new PresetStore(paths).Load(file);
-        if (preset.Mode != EventMode.Racing || preset.Network.Hosting != HostingMode.Lan ||
-            preset.Network.EnableUpnp || preset.Network.ReviewDownloads)
-            throw new InvalidDataException("This preview supports LAN races without UPnP or event downloads.");
+        if (preset.Mode != EventMode.Racing || !Enum.IsDefined(preset.Network.Hosting) ||
+            (!preset.Network.IsInternet && preset.Network.EnableUpnp) || preset.Network.ReviewDownloads)
+            throw new InvalidDataException("Choose a racing preset without desktop download review. UPnP requires Internet hosting.");
         return preset;
     }
 
     public static void CheckPort(RaceControlPreset preset, int port)
     {
-        if (port == preset.Network.HttpPort || port == preset.Network.TcpPort)
+        if (port == preset.Network.HttpPort || port == preset.Network.TcpPort || port == preset.Network.UdpPort)
             throw new InvalidDataException("Choose a Web GUI port separate from the game server ports.");
     }
 
@@ -52,7 +52,7 @@ internal sealed record DedicatedSetup(string Preset, string Content, string Bind
     {
         Console.WriteLine("Race Control dedicated server setup");
         if (servicePreset == null) Console.WriteLine($"Private settings folder: {state}");
-        string presetFile = servicePreset ?? Path.GetFullPath(Ask("LAN preset JSON"));
+        string presetFile = servicePreset ?? Path.GetFullPath(Ask("Racing preset JSON"));
         var preset = LoadPreset(new RaceControlPaths(state), presetFile);
         string content = "";
         if (servicePreset == null)
