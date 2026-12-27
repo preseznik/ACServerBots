@@ -252,9 +252,8 @@ public static class RaceBotMath
 
     public static bool CanBeginGridPathBlend(SessionType sessionType, long serverTimeMilliseconds,
         long startTimeMilliseconds, float forwardDistanceMeters) =>
-        sessionType != SessionType.Race
-        || (CanTransitionLane(sessionType, serverTimeMilliseconds, startTimeMilliseconds)
-            && forwardDistanceMeters >= RaceGridForwardLaunchDistanceMeters);
+        CanTransitionLane(sessionType, serverTimeMilliseconds, startTimeMilliseconds)
+        && forwardDistanceMeters >= RaceGridForwardLaunchDistanceMeters;
 
     public static bool OccupiesGridLineMergeCorridor(float longitudinalMeters,
         float participantOffsetMeters, float targetOffsetMeters) =>

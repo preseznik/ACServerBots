@@ -382,9 +382,12 @@ public partial class AiState : IDisposable
                 PhysicalLateralOffsetMeters = _lateralOffsetMeters;
             }
             _gridLaunchLateralOffsetMeters = _lateralOffsetMeters;
-            _gridLineMergePending = gridPose.HasValue
-                                    && _sessionManager.CurrentSession.Configuration.Type == SessionType.Race;
-            _launchRpmActive = _gridLineMergePending && _sessionManager.CurrentSession.SessionTimeMilliseconds <= 0;
+            // Authored grid boxes can lie outside the AI lane in any session. Applying
+            // off-road drag before the grid merge can cancel a slower car's acceleration.
+            _gridLineMergePending = gridPose.HasValue;
+            _launchRpmActive = _gridLineMergePending
+                               && _sessionManager.CurrentSession.Configuration.Type == SessionType.Race
+                               && _sessionManager.CurrentSession.SessionTimeMilliseconds <= 0;
             _gridLineMergeBlocked = _gridLineMergePending;
             _gridPathBlendStarted = !_gridLineMergePending;
             _gridPathBlend = _gridLineMergePending ? 0 : 1;

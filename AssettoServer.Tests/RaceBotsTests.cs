@@ -1847,23 +1847,25 @@ public class RaceBotsTests
         });
     }
 
-    [Test]
-    public void RaceGridLaunchRequiresForwardDistanceAndAnOpenMergeCorridor()
+    [TestCase(SessionType.Practice)]
+    [TestCase(SessionType.Qualifying)]
+    [TestCase(SessionType.Race)]
+    public void GridLaunchRequiresForwardDistanceAndAnOpenMergeCorridor(SessionType session)
     {
         const long start = 10_000;
 
         Assert.Multiple(() =>
         {
-            Assert.That(RaceBotMath.CanBeginGridLineMerge(SessionType.Race, start + 10_000, start,
+            Assert.That(RaceBotMath.CanBeginGridLineMerge(session, start + 10_000, start,
                 RaceBotMath.RaceGridForwardLaunchDistanceMeters - 0.1f, corridorOccupied: false), Is.False,
                 "elapsed time alone must not pull a bot off its grid line");
-            Assert.That(RaceBotMath.CanBeginGridLineMerge(SessionType.Race, start + 10_000, start,
+            Assert.That(RaceBotMath.CanBeginGridLineMerge(session, start + 10_000, start,
                 RaceBotMath.RaceGridForwardLaunchDistanceMeters, corridorOccupied: true), Is.False,
                 "a bot must not merge into an occupied line");
-            Assert.That(RaceBotMath.CanBeginGridLineMerge(SessionType.Race,
+            Assert.That(RaceBotMath.CanBeginGridLineMerge(session,
                 start + RaceBotMath.RaceLaneTransitionDelayMilliseconds, start,
                 RaceBotMath.RaceGridForwardLaunchDistanceMeters, corridorOccupied: false), Is.True);
-            Assert.That(RaceBotMath.CanBeginGridPathBlend(SessionType.Race,
+            Assert.That(RaceBotMath.CanBeginGridPathBlend(session,
                 start + RaceBotMath.RaceLaneTransitionDelayMilliseconds, start,
                 RaceBotMath.RaceGridForwardLaunchDistanceMeters), Is.True,
                 "track-course blending must not wait for lateral merge space");
