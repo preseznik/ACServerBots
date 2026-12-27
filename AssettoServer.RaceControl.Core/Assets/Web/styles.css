@@ -30,6 +30,10 @@ button { font: inherit; }
 .signin input { min-width: 0; width: 100%; padding: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--border); font-size: 16px; }
 .signin input:focus { outline: 2px solid var(--cyan); }
 .signin [role=alert] { color: var(--amber); font-size: 14px; }
+.key-help { font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.key-help summary { color: var(--cyan); cursor: pointer; }
+.key-help strong, .key-help code { color: var(--text); }
+.key-help p:last-child { margin-bottom: 0; }
 
 .app-shell {
   min-height: 100vh;

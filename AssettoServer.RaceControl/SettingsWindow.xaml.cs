@@ -175,6 +175,33 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
         }
     }
 
+    private string _keyDirectory = DedicatedAdminKey.DefaultDirectory;
+
+    private void ChooseKeyFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFolderDialog { Title = "Choose the dedicated server state folder containing admin-key" };
+        if (picker.ShowDialog(this) != true) return;
+        _keyDirectory = picker.FolderName;
+        KeyStatus.Text = _keyDirectory;
+    }
+
+    private void CopyAdminKey_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(DedicatedAdminKey.Read(_keyDirectory));
+            KeyStatus.Text = "Admin key copied. Paste it into the dedicated server sign-in page.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            KeyStatus.Text = "No readable admin key. Run dedicated setup or choose the server state folder.";
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            KeyStatus.Text = "Clipboard busy. Try again.";
+        }
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_installing) return;

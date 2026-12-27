@@ -4,18 +4,19 @@ Race Control 0.1.25 dedicated server preview for LAN races. It reads a trusted r
 
 ## Windows x64 dedicated package
 
-Extract the dedicated ZIP into a new directory. It includes both the host and the matching server. Supply a LAN racing preset JSON saved with the 0.1.25 desktop launcher and a private AC content copy. Keep the state directory separate and empty on first launch. From the extracted directory in PowerShell 7, run
+Extract the dedicated ZIP to a new folder. Open `host\RaceControl.Dedicated.exe`. The first run asks for a LAN racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key, saves your choices and starts the event. Open the same executable again to reuse them.
+
+On the server PC, open the desktop launcher's **Settings → Web GUI → Copy admin key**. For a custom state folder, click **Choose folder** first. Paste the key into the dashboard. The desktop launcher's own Web GUI still uses a one-time code.
+
+Alternatively, run these commands from the extracted directory in PowerShell. Use `--setup` to configure without starting and `--run` to start with saved settings.
 
 ```powershell
-$env:ASRC_WEB_ADMIN_KEY = Read-Host 'Admin key' -MaskInput
-try {
-    .\host\RaceControl.Dedicated.exe C:\Racing\event.json C:\Racing\ac .\server C:\Racing\state --web 8772
-} finally {
-    Remove-Item Env:ASRC_WEB_ADMIN_KEY
-}
+.\host\RaceControl.Dedicated.exe --setup
+.\host\RaceControl.Dedicated.exe --show-admin-key
+.\host\RaceControl.Dedicated.exe --run
 ```
 
-Generate and save a random 64-character hexadecimal key before starting. Open `http://127.0.0.1:8772/` and sign in under **Admin**. For a graphical installation, use the separate Windows Setup or Full package.
+The default state folder is `%LOCALAPPDATA%\RaceControl.Dedicated`. Append a custom state path to each command for additional instances. To replace a key, stop that instance, run `.\host\RaceControl.Dedicated.exe --regenerate-admin-key`, then show or copy the replacement and restart. Never post the key in chat or logs.
 
 ## Linux x64 package
 
@@ -31,12 +32,22 @@ Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP
 pkg=RaceControl-Dedicated-0.1.25-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
-sudo "$pkg/install.sh" "$HOME/event.json" "$HOME/ac"
+sudo "$pkg/install.sh" --setup
+sudo /opt/race-control/current/install.sh --show-admin-key
 sudo systemctl enable --now race-control.service
 sudo journalctl -u race-control.service -f
 ```
 
-Wait for the game server startup message and the web listener. The service runs as the dedicated `race-control` user. It reads a copy of the event and a newly generated admin key via systemd credentials. View the key privately with `sudo cat /etc/race-control/admin-key`. Use the loopback dashboard or the SSH tunnel below. Never expose the dashboard port to the internet.
+Enter absolute paths for the preset and the AC folder. Use the local defaults or choose a listed private IP and a web port for HTTPS. The installer generates a 64-digit hexadecimal key. The service reads it using systemd credentials. The unattended command `sudo "$pkg/install.sh" "$HOME/event.json" "$HOME/ac"` still uses loopback. Never expose the dashboard port to the internet.
+
+To rotate a managed key, run the following on the server. Stopping the service ends the race and revokes existing browser sessions.
+
+```bash
+sudo systemctl stop race-control
+sudo /opt/race-control/current/install.sh --regenerate-admin-key
+sudo /opt/race-control/current/install.sh --show-admin-key
+sudo systemctl start race-control
+```
 
 - Edit `/etc/race-control/event.json` for the event loaded on service start. Set `ASRC_WEB_PORT` or optional `ASRC_WEB_ADMIN_STEAM_IDS` in `/etc/race-control/host.env`. Restart the service after changes.
 - The private library is in `/var/lib/race-control/ac/content`. Presets, physics caches, staged files and logs are in `/var/lib/race-control/runtime`. Protect backups of both `/etc/race-control` and `/var/lib/race-control`.
@@ -75,13 +86,10 @@ Use a new empty state directory for each instance. Subsequent runs reuse the sam
 
 The four-argument command runs without a browser listener and exits when the server exits. Add `--web 8772` to keep the dashboard running independently, even when an admin stops the game server. The web port must be separate from the game's TCP and HTTP ports.
 
-Generate a random 32-byte key once, keep it in a password manager and provide its 64 hexadecimal characters through `ASRC_WEB_ADMIN_KEY`. For example, generate a key on a trusted machine with `openssl rand -hex 32`. The host rejects a missing or malformed key before it starts a web-enabled server. Do not put keys in your preset or command-line arguments.
+With the manual four-path command and `--web`, the host automatically creates `admin-key` in the state directory. Use `--show-admin-key STATE_DIR` to view it and `--regenerate-admin-key STATE_DIR` while stopped to rotate it. If you explicitly set `ASRC_WEB_ADMIN_KEY`, the manual command uses your 64 hexadecimal digits instead. That override is never saved or printed. Do not put keys in presets or command-line arguments.
 
 ```bash
-read -rsp 'Admin key: ' ASRC_WEB_ADMIN_KEY
-export ASRC_WEB_ADMIN_KEY
 host/RaceControl.Dedicated "$HOME/event.json" "$HOME/ac" "$OUT/server" "$HOME/race-state" --web 8772
-unset ASRC_WEB_ADMIN_KEY
 ```
 
 Open `http://127.0.0.1:8772/`, choose **Admin**, and enter the key. To manage another machine with SSH access, forward the same loopback port and open that URL on your computer.
@@ -99,6 +107,10 @@ Administrator sessions last two hours. Sign out on shared devices. The Admin pag
 The desktop **WEB GUI** button issues a single-use two-minute code for a loopback listener. The dedicated key flow works independently of the desktop application.
 
 ## Optional direct LAN administration
+
+The wizard generates a self-signed certificate for the selected LAN address, valid for one year. Check the SHA-256 fingerprint shown during setup before trusting it. Only distribute `web.cer`. Keep `web.pfx` and `admin-key` private. Files are in the state folder for a manual installation or `/etc/race-control` for systemd. The wizard never changes OS trust settings. Rerunning the standalone wizard generates a fresh LAN certificate and preserves the admin key. For a managed installation, replace the PFX before expiry and restart the service.
+
+### Advanced manual configuration
 
 Set `ASRC_WEB_BIND_ADDRESS` to a specific private IPv4 address on the host. Set `ASRC_WEB_CERTIFICATE` to a passwordless PFX containing the TLS certificate and private key. The certificate must be in date and include the exact IP as a subject alternative name. Restrict the PFX to the service account and keep it outside the game library. Use a certificate trusted by your admin devices. Never forward the dashboard port to the internet.
 

@@ -1,57 +1,96 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Content;
 using AssettoServer.RaceControl.Core.Infrastructure;
-using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
-using AssettoServer.RaceControl.Core.Storage;
 using AssettoServer.RaceControl.Core.Web;
-
-int port = 0;
-bool web = args.Length == 6 && args[4] == "--web" && int.TryParse(args[5], out port) && port is > 0 and <= 65535;
-if (args.Length != 4 && !web)
-{
-    Console.Error.WriteLine("Usage: RaceControl.Dedicated PRESET.json AC_ROOT SERVER_DIR STATE_DIR [--web PORT]");
-    return 2;
-}
 
 try
 {
-    var adminKey = Environment.GetEnvironmentVariable("ASRC_WEB_ADMIN_KEY");
+    if (args is ["--setup-service", var config, var servicePreset] && OperatingSystem.IsLinux())
+    {
+        DedicatedSetup.Configure(config, servicePreset);
+        return 0;
+    }
+
+    DedicatedSetup? saved = null;
+    if (args.Length <= 2)
+    {
+        string state = args.Length == 2 ? Path.GetFullPath(args[1]) : DedicatedAdminKey.DefaultDirectory;
+        var file = Path.Combine(state, "dedicated.json");
+        string command = args.Length == 0 ? "--run" : args[0];
+        switch (command)
+        {
+            case "--show-admin-key":
+                Console.WriteLine(DedicatedAdminKey.Read(state));
+                return 0;
+            case "--regenerate-admin-key":
+                if (!File.Exists(Path.Combine(state, ".dedicated")))
+                    throw new InvalidDataException("Select an existing dedicated state directory.");
+                using (DedicatedSetup.Lock(state)) DedicatedAdminKey.GetOrCreate(state, regenerate: true);
+                Console.WriteLine("Replaced admin key. Use --show-admin-key to view it privately.");
+                return 0;
+            case "--setup":
+            case "--run":
+                if (command == "--setup" || (args.Length == 0 && !File.Exists(file)))
+                {
+                    using var setupLock = DedicatedSetup.Lock(state);
+                    DedicatedSetup.Configure(state);
+                    if (command == "--setup") return 0;
+                }
+                if (!File.Exists(file)) throw new InvalidDataException("Run --setup first.");
+                saved = JsonSerializer.Deserialize<DedicatedSetup>(File.ReadAllText(file))
+                    ?? throw new InvalidDataException("Run --setup first.");
+                args = [saved.Preset, saved.Content, Path.Combine(AppContext.BaseDirectory, "..", "server"),
+                    state, "--web", saved.Port.ToString()];
+                break;
+            default:
+                Console.WriteLine(DedicatedSetup.Usage);
+                return command == "--help" ? 0 : 2;
+        }
+    }
+    int port = 0;
+    bool web = args.Length == 6 && args[4] == "--web" && int.TryParse(args[5], out port) && port is > 0 and <= 65535;
+    if (args.Length != 4 && !web)
+    {
+        Console.Error.WriteLine(DedicatedSetup.Usage);
+        return 2;
+    }
+
+    var adminKey = saved == null ? Environment.GetEnvironmentVariable("ASRC_WEB_ADMIN_KEY") : null;
     Environment.SetEnvironmentVariable("ASRC_WEB_ADMIN_KEY", null); // Never inherit it in server processes.
-    if (web && OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY") is { Length: > 0 } directory)
+    if (web && saved == null && OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY") is { Length: > 0 } directory)
     {
         var keyFile = Path.Combine(directory, "admin-key");
         if (File.Exists(keyFile)) adminKey = File.ReadAllText(keyFile).TrimEnd('\r', '\n');
     }
-    if (web && (adminKey is not { Length: 64 } || !adminKey.All(Uri.IsHexDigit)))
+    if (web && adminKey != null && (adminKey.Length != 64 || !adminKey.All(Uri.IsHexDigit)))
         throw new InvalidDataException("Set ASRC_WEB_ADMIN_KEY to a randomly generated 32-byte key encoded as 64 hex digits.");
     var admins = SteamIds.Parse(Environment.GetEnvironmentVariable("ASRC_WEB_ADMIN_STEAM_IDS"));
     if (web && admins.Any(id => !SteamIds.IsValid(id)))
         throw new InvalidDataException("ASRC_WEB_ADMIN_STEAM_IDS contains an invalid SteamID64.");
     var paths = new RaceControlPaths(args[3]);
-    var preset = new PresetStore(paths).Load(args[0]);
-    if (preset.Mode != EventMode.Racing || preset.Network.Hosting != HostingMode.Lan ||
-        preset.Network.EnableUpnp || preset.Network.ReviewDownloads)
-        throw new InvalidDataException("This preview supports LAN races without UPnP or event downloads.");
-    if (web && (port == preset.Network.HttpPort || port == preset.Network.TcpPort))
-        throw new InvalidDataException("Choose a Web GUI port separate from the game server ports.");
+    var preset = DedicatedSetup.LoadPreset(paths, args[0]);
+    if (web) DedicatedSetup.CheckPort(preset, port);
 
-    var bind = Environment.GetEnvironmentVariable("ASRC_WEB_BIND_ADDRESS") ?? "127.0.0.1";
-    var certificatePath = Environment.GetEnvironmentVariable("ASRC_WEB_CERTIFICATE");
+    var bind = saved?.Bind ?? Environment.GetEnvironmentVariable("ASRC_WEB_BIND_ADDRESS") ?? "127.0.0.1";
+    var certificatePath = saved == null ? Environment.GetEnvironmentVariable("ASRC_WEB_CERTIFICATE")
+        : bind != "127.0.0.1" ? Path.Combine(paths.DataRoot, "web.pfx") : null;
     using var certificate = web && certificatePath != null
         ? X509CertificateLoader.LoadPkcs12FromFile(certificatePath, "") : null;
     var webOptions = new RaceControlWebServerOptions(web, bind, port, admins) { Certificate = certificate };
 
     preset.AssettoCorsaRoot = Path.GetFullPath(args[1]);
     preset.ServerPayloadPath = Path.GetFullPath(args[2]);
-    Directory.CreateDirectory(paths.DataRoot);
-    string marker = Path.Combine(paths.DataRoot, ".dedicated");
-    if (!File.Exists(marker) && Directory.EnumerateFileSystemEntries(paths.DataRoot).Any())
-        throw new IOException("Use an empty state directory or a previous dedicated server directory.");
-    using var lease = File.Open(marker, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    using var lease = DedicatedSetup.Lock(paths.DataRoot);
+    if (web && adminKey == null)
+    {
+        adminKey = DedicatedAdminKey.GetOrCreate(paths.DataRoot);
+        Console.WriteLine($"Show the key with RaceControl.Dedicated --show-admin-key \"{paths.DataRoot}\"");
+    }
     using var shutdown = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
     using var terminate = OperatingSystem.IsWindows() ? null :

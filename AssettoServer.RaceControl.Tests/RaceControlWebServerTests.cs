@@ -248,6 +248,8 @@ public sealed class RaceControlWebServerTests
         }) { BaseAddress = new Uri(server.BrowserUrl) };
         Assert.That(client.BaseAddress.Scheme, Is.EqualTo("https"));
         Assert.That(await client.GetStringAsync("/"), Does.Contain("signin.js").And.Not.Contain("app.js"));
+        Assert.That(await client.GetStringAsync("/"), Does.Contain("Where do I find my admin key?")
+            .And.Contain("Copy admin key").And.Contain("install.sh --show-admin-key").And.Not.Contain(secret));
         foreach (var path in new[] { "app.js", "editor.js", "api/v1/status", "api/v1/health", "api/v1/me",
             "api/v1/media", "api/v1/event", "api/v1/overview", "api/v1/track", "api/v1/admin", "auth/steam/login" })
             Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), path);

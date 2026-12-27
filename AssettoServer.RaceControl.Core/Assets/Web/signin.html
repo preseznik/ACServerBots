@@ -17,6 +17,12 @@
       <button class="action primary" type="submit">SIGN IN</button>
       <div role="alert"></div>
     </form>
+    <details class="key-help">
+      <summary>Where do I find my admin key?</summary>
+      <p><strong>Windows</strong> · In the launcher on the server PC, open Settings → Web GUI → Copy admin key. For a custom setup, choose the state folder first.</p>
+      <p><strong>Linux service</strong> · On the server, run <code>sudo /opt/race-control/current/install.sh --show-admin-key</code></p>
+      <p><strong>Manual host</strong> · Run <code>RaceControl.Dedicated --show-admin-key</code> from the host directory, adding your state folder if needed. If you supplied an environment key, use that key.</p>
+    </details>
   </main>
 </body>
 </html>

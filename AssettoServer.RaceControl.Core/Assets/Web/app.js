@@ -141,6 +141,7 @@ function renderAdmin() {
   adminSignOut.hidden = !loggedIn;
   if (!loggedIn) {
     const mode = me?.adminLogin;
+    document.getElementById("key-help").hidden = mode !== "key";
     adminForm.hidden = !mode || mode === "steam" || Boolean(controlToken);
     document.getElementById("admin-label").textContent = mode === "code" ? "ONE-TIME CODE" : "ADMIN KEY";
     document.getElementById("admin-help").textContent = controlToken || !mode ? "Checking access…"
