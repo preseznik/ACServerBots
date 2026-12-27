@@ -18,6 +18,8 @@ public class NativeSteam : BackgroundService, ISteam
     private readonly ACServerConfiguration _configuration;
 
     private bool _firstRun = true;
+    private readonly object _lifecycle = new();
+    private bool _stopping;
     
     private readonly RaceControlNetwork _network;
 
@@ -154,8 +156,18 @@ public class NativeSteam : BackgroundService, ISteam
 
     private void SteamServer_OnSteamServersDisconnected(Result result)
     {
-        _network.Steam = "Disconnected · reconnecting";
-        Log.Error("Disconnected from Steam Servers ({Reason})", result);
+        lock (_lifecycle)
+        {
+            if (_stopping) return;
+            _network.Steam = "Disconnected · reconnecting";
+            Log.Error("Disconnected from Steam Servers ({Reason})", result);
+            Shutdown();
+            Initialize();
+        }
+    }
+
+    private void Shutdown()
+    {
         SteamServer.OnSteamServersConnected -= SteamServer_OnSteamServersConnected;
         SteamServer.OnSteamServersDisconnected -= SteamServer_OnSteamServersDisconnected;
         SteamServer.OnSteamServerConnectFailure -= SteamServer_OnSteamServerConnectFailure;
@@ -177,8 +189,6 @@ public class NativeSteam : BackgroundService, ISteam
         {
             // ignored
         }
-
-        Initialize();
     }
 
     private void SteamServer_OnSteamServerConnectFailure(Result result, bool stillTrying)
@@ -191,10 +201,13 @@ public class NativeSteam : BackgroundService, ISteam
     {
         await Task.Run(Initialize, stoppingToken);
         await Task.Delay(Timeout.Infinite, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        
-        SteamServer.OnSteamServersConnected -= SteamServer_OnSteamServersConnected;
-        SteamServer.OnSteamServersDisconnected -= SteamServer_OnSteamServersDisconnected;
-        SteamServer.OnSteamServerConnectFailure -= SteamServer_OnSteamServerConnectFailure;
+
+        // Release the native Steam worker threads before the host process exits.
+        lock (_lifecycle)
+        {
+            _stopping = true;
+            Shutdown();
+        }
     }
 }
 
