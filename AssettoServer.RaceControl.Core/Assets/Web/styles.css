@@ -241,7 +241,7 @@ dd { margin: 0; }
 .edit-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .edit-bar label { flex: 1 1 180px; }
 .editor .action { width: auto; margin: 0; padding: 8px 16px; }
-.editor .primary { background: var(--accent-dark); border-color: var(--accent); }
+.editor .primary:not(:disabled) { background: var(--accent-dark); border-color: var(--accent); }
 .grid-edit { display: grid; grid-template-columns: minmax(235px,1fr) minmax(0,2fr); gap: 16px; }
 .grid-edit.inventory { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .edit-list { overflow: auto; max-height: 52vh; }
@@ -249,6 +249,23 @@ dd { margin: 0; }
 .edit-list .selected { color: var(--text); background: #302129; box-shadow: inset 3px 0 var(--accent); }
 .edit-list .edit-bar { align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-soft); }
 .edit-list .edit-bar > div { flex: 1 1 175px; min-width: 0; overflow-wrap: anywhere; }
+.manager .edit-list { flex: 1; min-height: 60px; max-height: 58vh; }
+.manager .folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-soft); }
+.manager .folder-row > div:not(.folder-thumb) { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.manager .folder-row strong { color: var(--text); font-size: 14px; }
+.manager .folder-row .edit-bar { gap: 7px; padding: 9px 0 0; border: 0; }
+.manager .folder-row .action { padding: 6px 10px; min-height: 34px; }
+.manager .folder-row select { height: 36px; font-size: 13px; }
+.manager input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.manager label.folder-row:has(:checked) { background: #302129; }
+.manager label.folder-row:has(:enabled) { cursor: pointer; }
+.manager .installed { color: var(--green); }
+.manager .folder-thumb { width: 92px; aspect-ratio: 1.65; display: grid; place-items: center; background: var(--bg); color: var(--muted); font-size: 11px; }
+.manager .folder-thumb img { width: 100%; height: 56px; object-fit: contain; }
+.editor .danger:not(:disabled) { color: #ff9396; border-color: #95444a; }
+.remove-folder { background: var(--panel); border: 1px solid var(--border); border-top: 4px solid var(--accent); color: var(--text); width: min(94vw,520px); padding: 24px; overflow-wrap: anywhere; }
+.remove-folder[open] { display: grid; gap: 18px; }
+.remove-folder::backdrop { background: #030609c9; }
 @media (max-width: 950px) {
   .grid-edit, .grid-edit.inventory { grid-template-columns: minmax(0,1fr); }
   .grid-edit:not(.inventory) .edit-list { max-height: 165px; }

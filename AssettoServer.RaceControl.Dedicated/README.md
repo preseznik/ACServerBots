@@ -148,7 +148,15 @@ Run `sudo systemctl restart race-control`. Open `https://192.168.1.25:8772/` usi
 3. Save the draft while the current race runs. The first save of the host event creates a separate preset. **Save changes** updates a stored preset and **Save copy** creates another. If another operator changed it, reload before saving.
 4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying replaces the selected event for this host process. The host retains its paths, ports, credentials and network policy. A host process restart uses the command-line preset again. Saved presets remain under `Presets` in the state directory.
 
-Stop the game server before using **Rescan** or **Install ZIP**. Only dedicated hosts accept uploads. Use a private, writable copy of the game content and trusted archives. Each ZIP must contain a single new `content/cars/id/` or `content/tracks/id/` folder. Use letters, digits, underscores and hyphens for the folder ID. Include physics and skins for cars or models for tracks. Uploads are limited to 1 GiB compressed, 2 GiB expanded and 10,000 entries. The importer accepts common data assets and rejects scripts, links and overwrites. Catalog checks do not guarantee that a mod will drive correctly. Install matching client content separately.
+### Manage the dedicated content library
+
+Open **Content** as an administrator. Choose **Cars** or **Tracks** and search by name or folder ID. A track folder includes every layout. Use a private, writable content directory for the host.
+
+1. **Back up** a server folder with **Download ZIP**, even while the game is running. The host needs free space to prepare the archive. Check the saved ZIP before removing the original.
+2. **Transfer** from another PC by stopping the game under **Admin** and choosing **Choose content folder** under **Content**. Select the local `assettocorsa/content` directory. The browser lists cars and tracks locally with previews. Select the folders you want and click **Upload selected**. The browser sends only the selected folders, one at a time. Already installed IDs are protected. **Disconnect** clears the local selection.
+3. **Delete** removes one server folder, including its skins or layouts. Stop the game first. The dialog offers a backup and requires a separate confirmation. Update any presets that reference removed items. If the startup preset is missing a car or track on restart, the Web GUI stays available for recovery.
+
+**Install ZIP** accepts a single new `content/cars/id/` or `content/tracks/id/` folder. Use letters, digits, underscores and hyphens for the folder ID. Include physics and skins for cars or models for tracks. Each upload is limited to 2 GiB of files and 10,000 entries, with a 1 GiB limit for ZIP uploads. Folder transfers report skipped hidden or unsupported files. ZIP imports reject unsupported files, scripts, links and overwrites. Backups preserve all regular files. For an archive outside the import limits, restore the trusted folder directly on the host while the game is stopped and select **Rescan**. Install matching client content separately.
 
 The Windows launcher can browse and rescan its local library. Use Content Manager for local installation. FPS, public hosting and network settings remain outside the web editor.
 

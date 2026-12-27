@@ -251,6 +251,7 @@ public sealed class RaceControlWebServerTests
         Assert.That(await client.GetStringAsync("/"), Does.Contain("Where do I find my admin key?")
             .And.Contain("Copy admin key").And.Contain("install.sh --show-admin-key").And.Not.Contain(secret));
         foreach (var path in new[] { "app.js", "editor.js", "api/v1/status", "api/v1/health", "api/v1/me",
+            "api/v1/content/cars/car_one/backup", "api/v1/content/tracks/test_track/preview",
             "api/v1/media", "api/v1/event", "api/v1/overview", "api/v1/track", "api/v1/admin", "auth/steam/login" })
             Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), path);
         const string action = "api/v1/actions/stop-server";
@@ -265,6 +266,9 @@ public sealed class RaceControlWebServerTests
         Assert.That(login.Headers.GetValues("Set-Cookie").Single().ToLowerInvariant(),
             Does.StartWith("__host-").And.Contain("secure").And.Contain("httponly").And.Contain("samesite=strict"));
         Assert.That(await client.GetStringAsync("/"), Does.Contain("app.js"));
+        Assert.That((await client.GetAsync("api/v1/content/cars/car_one/backup")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await client.PostAsync("api/v1/editor/delete", null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await client.PostAsync("api/v1/editor/upload", null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That((await client.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         using var status = JsonDocument.Parse(await client.GetStringAsync("api/v1/status"));
         var token = status.RootElement.GetProperty("controlToken").GetString();

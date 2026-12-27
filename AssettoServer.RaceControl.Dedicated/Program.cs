@@ -111,7 +111,13 @@ try
         paths, control, Console.WriteLine, registrations, adminKey: adminKey) : null;
     try
     {
-        await control.LaunchAsync(false, shutdown.Token);
+        // An admin may remove a folder used by the startup preset. Keep the editor
+        // accessible so the missing content can be restored after a service restart.
+        if (web && (!catalog.Tracks.Any(t => t.TrackId == preset.TrackId && t.LayoutId == preset.TrackLayoutId)
+                    || preset.Grid.Any(slot => !catalog.Cars.Any(c => c.Id == slot.CarId))))
+            Console.WriteLine("Startup content is missing. Restore it or apply another preset in the Web GUI.");
+        else
+            await control.LaunchAsync(false, shutdown.Token);
         if (dashboard != null)
             await dashboard.StartAsync(shutdown.Token);
         await Task.Delay(Timeout.Infinite, shutdown.Token);

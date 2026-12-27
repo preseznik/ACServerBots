@@ -141,6 +141,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
     public static object Content(WebEventState host) => new
     {
         host.CanInstall,
+        extensions = WebContentInstaller.Extensions,
         cars = host.Catalog.Cars.Select(car => new
         {
             car.Id, name = car.Name.StartsWith(car.Brand + " ", StringComparison.OrdinalIgnoreCase)
@@ -150,7 +151,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         }),
         tracks = host.Catalog.Tracks.Select(t => new
         {
-            t.Key, name = t.DisplayName, t.PitBoxes, t.HasModels, t.HasFastLane,
+            t.Key, t.TrackId, name = t.DisplayName, t.PitBoxes, t.HasModels, t.HasFastLane,
         }),
         weather = host.Catalog.Weather.Select(w => new { w.Id, w.Name }),
     };

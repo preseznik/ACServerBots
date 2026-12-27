@@ -3,6 +3,7 @@ using AssettoServer.RaceControl.Core.Content;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Net.Http.Headers;
 
 namespace AssettoServer.RaceControl.Core.Web;
 
@@ -13,6 +14,7 @@ public sealed partial class RaceControlWebServer
         app.MapGet("/editor.js", context => WriteAssetAsync(context, "editor.js", "text/javascript; charset=utf-8"));
         app.MapGet("/api/v1/editor", (HttpContext context, Guid? id) => ReadEditor(context, id, false));
         app.MapGet("/api/v1/content", (HttpContext context) => ReadEditor(context, null, true));
+        app.MapGet("/api/v1/content/{kind}/{id}/{action}", ReadFolder);
         app.MapPost("/api/v1/editor/{operation}", EditAsync);
     }
 
@@ -35,12 +37,48 @@ public sealed partial class RaceControlWebServer
         catch (EditorError error) { return Results.Conflict(new { message = error.Message }); }
     }
 
+    private async Task<IResult> ReadFolder(HttpContext context, string kind, string id, string action)
+    {
+        if (!IsAdminRequest(context)) return Results.StatusCode(403);
+        try
+        {
+            var host = EventState();
+            if (!host.CanInstall) return Results.StatusCode(403);
+            var folder = new WebContentFolder(host, kind, id);
+            if (action == "preview" && folder.Preview() is { } path)
+                return Results.File(path, path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg");
+            if (action != "backup") return Results.NotFound();
+            // Finish and close the ZIP before sending any bytes. A failed backup must never
+            // look like a successful download. The response disposes the temporary file.
+            if (!await _actionLock.WaitAsync(0, context.RequestAborted))
+                return Results.Conflict(new { message = "Another web action is already running." });
+            try
+            {
+                var name = Path.Combine(host.Preset.AssettoCorsaRoot, ".asrc-" + Guid.NewGuid().ToString("N"));
+                var file = new FileStream(name, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                    65536, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                context.Response.RegisterForDispose(file);
+                await folder.BackupAsync(file, context.RequestAborted);
+                file.Position = 0;
+                return Results.Stream(file, "application/zip", $"{kind}-{id}.zip");
+            }
+            finally { _actionLock.Release(); }
+        }
+        catch (EditorError error) { return Results.Conflict(new { message = error.Message }); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Results.Conflict(new { message = "Cannot read this content folder." });
+        }
+    }
+
     private sealed record GridFill(int Count, string? ClassName);
+    private sealed record DeleteFolder(string Kind, string Id, string Confirmation);
 
     private async Task<IResult> EditAsync(HttpContext context, string operation, CancellationToken token)
     {
         if (!IsAdminRequest(context)) return Results.StatusCode(403);
-        if (operation is not ("save" or "apply" or "populate" or "rescan" or "install")) return Results.NotFound();
+        if (operation is not ("save" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
+            return Results.NotFound();
         if (!await _actionLock.WaitAsync(0, token))
             return Results.Conflict(new { message = "Another web action is already running." });
 
@@ -53,7 +91,12 @@ public sealed partial class RaceControlWebServer
         }
         try
         {
-            long limit = operation == "install" ? WebContentInstaller.MaxUpload : 1024 * 1024;
+            long limit = operation switch
+            {
+                "install" => WebContentInstaller.MaxUpload,
+                "upload" => 2 * WebContentInstaller.MaxUpload + 32 * 1024 * 1024,
+                _ => 1024 * 1024
+            };
             if (context.Request.ContentLength > limit) return Results.StatusCode(413);
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
                 size.MaxRequestBodySize = limit;
@@ -86,11 +129,25 @@ public sealed partial class RaceControlWebServer
                 default:
                     if (!host.Stopped) throw new EditorError("Stop the server before changing content.");
                     var root = host.Preset.AssettoCorsaRoot;
-                    if (operation == "install")
+                    if (operation != "rescan" && !host.CanInstall) return Results.StatusCode(403);
+                    if (operation == "delete")
                     {
-                        if (!host.CanInstall) return Results.StatusCode(403);
+                        var request = await Read<DeleteFolder>();
+                        new WebContentFolder(host, request.Kind, request.Id).Delete(request.Confirmation, token);
+                    }
+                    if (operation is "install" or "upload")
+                    {
                         if (context.Request.ContentLength is not > 0) return Results.StatusCode(411);
-                        await WebContentInstaller.InstallAsync(root, context.Request.Body, token);
+                        string? boundary = null;
+                        if (operation == "upload")
+                        {
+                            if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var type)
+                                || type.MediaType != "multipart/form-data"
+                                || HeaderUtilities.RemoveQuotes(type.Boundary).Value is not { Length: > 0 and <= 128 } value)
+                                throw new EditorError("Expected a folder upload.");
+                            boundary = value;
+                        }
+                        await WebContentInstaller.InstallAsync(root, context.Request.Body, token, boundary);
                     }
                     var catalog = await new AcContentScanner(_paths.PackageRoot).ScanAsync(root, token);
                     if (!((IWebEventHost)_control).TryApplyEvent(host.Revision, null, catalog))

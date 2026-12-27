@@ -45,19 +45,21 @@
     for (const view of views) {
       view.inert = busy;
       view.querySelectorAll(".needs-stop").forEach(b => {
-        b.disabled = !stopped || (b.classList.contains("apply") && (!draft?.id || dirty));
+        b.disabled = !stopped || (b.classList.contains("apply") && (!draft?.id || dirty))
+          || (b.classList.contains("transfer") && !selected.size);
       });
       view.querySelectorAll(".edit-state").forEach(node => {
-        node.textContent = busy ? "Working…" : (dirty ? "Unsaved changes" : draft?.id ? "Saved preset" : "Host event")
-          + (stopped ? " · Server stopped" : " · Stop the server to apply or rescan");
+        node.textContent = busy ? progress || "Working…" : (dirty ? "Unsaved changes" : draft?.id ? "Saved preset" : "Host event")
+          + (stopped ? " · Server stopped" : view === library && catalog?.canInstall
+            ? " · Stop the server to upload, delete or rescan" : " · Stop the server to apply or rescan");
       });
     }
   }
 
   async function api(path, body) {
     const headers = { "X-ASRC-Control": token };
-    const upload = body instanceof File;
-    if (body) headers["Content-Type"] = upload ? "application/zip" : "application/json";
+    const upload = body instanceof File || body instanceof FormData;
+    if (body && !(body instanceof FormData)) headers["Content-Type"] = upload ? "application/zip" : "application/json";
     const response = await fetch("/api/v1/" + path, {
       method: body ? "POST" : "GET", headers, body: upload ? body : JSON.stringify(body)
     });
@@ -206,6 +208,272 @@
     grid.append(actions());
     buttons();
   }
+  let local = [], kind = "cars", progress = "", deleteDialog;
+  const selected = new Set();
+  const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GiB" : (n / 1048576).toFixed(1) + " MiB";
+  const folderUrl = (item, action) => "/api/v1/content/" + item.kind + "/" + encodeURIComponent(item.id) + "/" + action;
+
+  function readSource(files) {
+    const groups = new Map(), allowed = new Set(catalog.extensions);
+    for (const file of files) {
+      const [, type, id, ...parts] = file.webkitRelativePath.split("/");
+      if (!["cars", "tracks"].includes(type) || !id || !parts.length) continue;
+      const key = type + "/" + id;
+      if (!groups.has(key)) groups.set(key, { key, kind: type, id, files: [], size: 0, skipped: 0 });
+      const folder = groups.get(key);
+      const path = parts.join("/").toLowerCase();
+      if (!allowed.has(path.slice(path.lastIndexOf("."))) || parts.some(p => p.startsWith("."))) {
+        folder.skipped++;
+        continue;
+      }
+      if (/^(skins\/[^/]+\/preview\.(jpg|jpeg|png)|ui\/(?:[^/]+\/)?preview\.png)$/.test(path))
+        folder.preview ??= file;
+      if (/^ui\/(badge|outline)\.png$/.test(path)) folder.fallback = file;
+      folder.files.push(file);
+      folder.size += file.size;
+    }
+    if (!groups.size) return showToast("Choose the Assetto Corsa content folder containing cars or tracks.", true);
+    local = [...groups.values()].sort((a,b) => a.id.localeCompare(b.id));
+    if (!local.some(f => f.kind === kind)) kind = local[0].kind;
+    selected.clear();
+    search = "";
+    renderContent();
+    buttons();
+  }
+
+  let observer;
+  function thumbnail(item, source) {
+    const frame = el("div", "folder-thumb", item.kind === "cars" ? "CAR" : "TRACK");
+    const file = item.preview || item.fallback;
+    if (source && !file) return frame;
+    const img = el("img", "");
+    img.alt = "";
+    img.onload = () => frame.replaceChildren(img);
+    frame.loadPreview = async () => {
+      try {
+        let image = file;
+        if (!source) {
+          const r = await fetch(folderUrl(item, "preview"), { headers: { "X-ASRC-Control": token } });
+          if (!r.ok) return;
+          image = await r.blob();
+        }
+        if (image.size > 8388608 || !image.type.startsWith("image/")) return;
+        const reader = new FileReader();
+        reader.onload = () => { if (frame.isConnected) img.src = reader.result; };
+        reader.readAsDataURL(image);
+      } catch { /* Optional preview. Keep the text fallback. */ }
+    };
+    observer.observe(frame);
+    return frame;
+  }
+
+  async function download(item) {
+    progress = "Backing up " + item.id + "…";
+    buttons();
+    try {
+      const response = await fetch(folderUrl(item, "backup"), { headers: { "X-ASRC-Control": token } });
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip"))
+        throw new Error("Backup failed. Check free space, folder permissions and links.");
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("The backup was empty.");
+      const link = el("a", "");
+      link.href = URL.createObjectURL(blob);
+      link.download = item.kind + "-" + item.id + ".zip";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } finally { progress = ""; buttons(); }
+  }
+
+  function confirmDelete(item, updated) {
+    const path = "content/" + item.kind + "/" + item.id;
+    const dialog = deleteDialog = el("dialog", "remove-folder");
+    const note = hint("Download a ZIP backup first. Deleting permanently removes this folder and " +
+      (item.kind === "cars" ? "all its skins" : "all its layouts") + ". Presets that use it will need a replacement.");
+    const cancel = button("Cancel", () => dialog.close());
+    const remove = button("Delete without backup", () => {
+      if (!confirm("Are you sure you want to permanently delete " + path + " from the server?")) return;
+      dialog.close();
+      run(() => api("editor/delete", { kind: item.kind, id: item.id, confirmation: path }), updated);
+    }, "danger");
+    const backup = button("Download ZIP first", async () => {
+      backup.disabled = remove.disabled = true;
+      note.textContent = "Preparing backup…";
+      try {
+        await download(item);
+        note.textContent = "Check that the ZIP was saved and opens correctly before deleting.";
+        remove.textContent = "Delete from server";
+      } catch (e) { note.textContent = e.message; }
+      finally { backup.disabled = remove.disabled = false; }
+    }, "primary");
+    dialog.append(el("h2", "", "Delete from server?"), el("strong", "", path), note,
+      hint("Backups keep all files. Archives containing scripts or unsupported files require a manual restore."),
+      bar(cancel, backup, remove));
+    dialog.onclose = () => { dialog.remove(); deleteDialog = null; };
+    library.append(dialog);
+    dialog.showModal();
+    cancel.focus();
+  }
+
+  function renderManager(input, tools, updated) {
+    const source = el("input", "");
+    source.type = "file";
+    source.webkitdirectory = true;
+    source.multiple = true;
+    source.hidden = true;
+    source.onchange = () => readSource(source.files);
+    const zip = el("input", "");
+    zip.type = "file";
+    zip.accept = ".zip";
+    zip.hidden = true;
+    zip.onchange = () => {
+      const file = zip.files[0];
+      zip.value = "";
+      if (!file || file.size > 1073741824) return showToast("Choose a ZIP up to 1 GiB.", true);
+      if (confirm("Install new content from " + file.name + " on the host?"))
+        run(() => api("editor/install", file), updated);
+    };
+    const types = select([["cars", "Cars"], ["tracks", "Tracks"]], kind, value => {
+      kind = value;
+      search = "";
+      renderContent();
+      buttons();
+    });
+    tools.prepend(label("Show", types));
+    const localList = el("div", "edit-list"), remoteList = el("div", "edit-list");
+    const transfer = button("Upload selected", upload, "primary needs-stop transfer");
+    const count = el("span", "edit-note");
+    const localTitle = el("h2", ""), remoteTitle = el("h2", "");
+    const choose = button(local.length ? "Change folder" : "Choose content folder", () => source.click());
+    const clear = button("Disconnect", () => { local = []; selected.clear(); renderContent(); buttons(); });
+    const left = el("article", "panel", localTitle, bar(choose, ...(local.length ? [clear] : [])), source,
+      local.length ? hint("content / " + kind + " · Only selected folders are sent.") :
+        hint("Choose assettocorsa / content on this computer. The browser reads the list locally."), localList,
+      bar(transfer, count));
+    const right = el("article", "panel", remoteTitle, zip,
+      bar(button("Install ZIP", () => zip.click(), "needs-stop"), ...tools.querySelectorAll("button")),
+      hint("Back up a whole folder, including its skins or layouts."), remoteList);
+    const installed = new Map();
+    for (const car of catalog.cars) installed.set("cars/" + car.id.toLowerCase(), { ...car, kind: "cars" });
+    for (const t of catalog.tracks) {
+      const key = "tracks/" + t.trackId.toLowerCase();
+      if (!installed.has(key)) installed.set(key, { kind: "tracks", id: t.trackId, name: t.name, layouts: [] });
+      installed.get(key).layouts.push(t);
+    }
+    for (const key of selected) if (installed.has(key.toLowerCase())) selected.delete(key);
+    const chosen = () => local.filter(f => selected.has(f.key));
+    function total() {
+      const items = chosen();
+      count.textContent = items.length + " selected · " + sizeText(items.reduce((n,f) => n + f.size, 0));
+      buttons();
+    }
+    function upload() {
+      const items = chosen();
+      if (!items.length) return;
+      const skipped = items.reduce((n,f) => n + f.skipped, 0);
+      if (!confirm("Upload " + items.length + " folder(s) to the server?\n" + items.map(f => f.key).join("\n") +
+        (skipped ? "\n" + skipped + " hidden or unsupported files will be skipped." : ""))) return;
+      const session = token;
+      run(async () => {
+        let completed = 0;
+        for (const item of items) {
+          if (token !== session) return;
+          progress = "Uploading " + (completed + 1) + "/" + items.length + " · " + item.id;
+          buttons();
+          const form = new FormData();
+          for (const file of item.files) {
+            const path = "content/" + file.webkitRelativePath.split("/").slice(1).join("/");
+            form.append("file", file, encodeURIComponent(path));
+          }
+          try {
+            const result = await api("editor/upload", form);
+            if (token !== session) return;
+            catalog = result;
+            selected.delete(item.key);
+            completed++;
+          } catch (error) {
+            if (token === session) render();
+            throw new Error(completed + " uploaded. " + item.id + " — " + error.message);
+          } finally { progress = ""; }
+        }
+        return catalog;
+      }, updated);
+    }
+    function sourceRow(item) {
+      const known = installed.has(item.key.toLowerCase());
+      const reason = known ? "Installed" : !/^[a-zA-Z0-9_-]+$/.test(item.id) ? "Unsupported ID" :
+        !item.files.length ? "No supported files" : item.files.length > 10000 ? "Over 10,000 files" :
+        item.size > 2147483648 ? "Over 2 GiB" : "";
+      const box = el("input", "");
+      box.type = "checkbox";
+      box.disabled = !!reason;
+      box.checked = selected.has(item.key);
+      box.onchange = () => { if (box.checked) selected.add(item.key); else selected.delete(item.key); total(); };
+      const detail = sizeText(item.size) + " · " + item.files.length + " files" +
+        (item.skipped ? " · " + item.skipped + " excluded" : "");
+      return el("label", "folder-row", box, thumbnail(item, true),
+        el("div", "", el("strong", "", item.id), hint(detail)),
+        ...(reason ? [el("span", known ? "installed" : "edit-note", reason)] : []));
+    }
+    function serverRow(item) {
+      const actions = bar();
+      let detail;
+      if (item.layouts) {
+        const layouts = item.layouts;
+        detail = layouts.length + (layouts.length === 1 ? " layout" : " layouts");
+        let track = layouts[0];
+        const use = button("Use track", () => { draft.race.track = track.key; changed(); render(); showView("presets"); });
+        use.disabled = !track.hasModels;
+        const dropdown = select(layouts.map(t => [t.key, t.name + " · " + t.pitBoxes + " pits" +
+          (t.hasModels ? "" : " · Missing models") + (t.hasFastLane ? "" : " · No AI line")]), track.key,
+          value => { track = layouts.find(t => t.key === value); use.disabled = !track.hasModels; });
+        dropdown.setAttribute("aria-label", "Layout for " + item.id);
+        actions.append(dropdown, use);
+      } else {
+        detail = item.physics + " · " + item.skins.length + " skins · " + (item.hasCollider ? "Collider" : "No collider");
+        const use = button("Add to grid", () => add(item));
+        use.disabled = item.physics === "Missing" || !item.skins.length;
+        actions.append(use);
+      }
+      actions.append(button("Download ZIP", () => run(() => download(item), () => showToast("Download requested."))),
+        button("Delete", () => confirmDelete(item, updated), "danger needs-stop"));
+      return el("div", "folder-row", thumbnail(item, false),
+        el("div", "", el("strong", "", item.name), hint(item.id + " · " + detail), actions));
+    }
+    function filter() {
+      observer?.disconnect();
+      observer = new IntersectionObserver(entries => {
+        for (const e of entries) if (e.isIntersecting) {
+          observer.unobserve(e.target);
+          e.target.loadPreview();
+        }
+      });
+      const match = item => item.kind === kind && [item.id, item.name, item.className, item.brand,
+        ...item.layouts?.map(t => t.name) || []].join(" ").toLowerCase().includes(search.trim().toLowerCase());
+      function list(node, title, caption, items, describe) {
+        const matches = items.filter(match);
+        title.textContent = caption + " · " + matches.length;
+        node.replaceChildren();
+        let offset = 0;
+        const more = button("Show more", next);
+        function next() {
+          more.remove();
+          node.append(...matches.slice(offset, offset + 40).map(describe));
+          offset += 40;
+          if (offset < matches.length) node.append(more);
+          buttons();
+        }
+        next();
+        if (!matches.length && (items !== local || local.length)) node.append(hint("No matching " + kind + "."));
+      }
+      list(localList, localTitle, "THIS COMPUTER", local, sourceRow);
+      list(remoteList, remoteTitle, "SERVER", [...installed.values()], serverRow);
+    }
+    input.oninput = () => { search = input.value; filter(); };
+    library.append(el("div", "grid-edit inventory manager", left, right));
+    filter();
+    total();
+  }
+
   function renderContent() {
     const input = el("input", "");
     input.type = "search";
@@ -215,19 +483,7 @@
     const tools = bar(label("Search library", input),
       button("Rescan", () => run(() => api("editor/rescan", {}), updated), "needs-stop"), el("span", "edit-state"));
     library.replaceChildren(tools);
-    if (catalog.canInstall) {
-      const file = el("input", "");
-      file.type = "file";
-      file.accept = ".zip";
-      const install = () => {
-        const zip = file.files[0];
-        if (!zip || zip.size > 1073741824) return showToast("Choose a ZIP up to 1 GiB.", true);
-        if (confirm("Install new content from " + zip.name + " on the host?"))
-          run(() => api("editor/install", zip), updated);
-      };
-      library.append(panel("INSTALL NEW CONTENT", bar(label("ZIP archive", file), button("Install ZIP", install, "needs-stop")),
-        hint("Use a trusted ZIP up to 1 GiB with one content/cars/id or content/tracks/id folder. Existing folders are protected.")));
-    }
+    if (catalog.canInstall) return renderManager(input, tools, updated);
     const results = el("div", "grid-edit inventory");
     library.append(results);
     function filter() {
@@ -274,6 +530,10 @@
   function refresh() {
     if (token !== controlToken) {
       token = controlToken;
+      observer?.disconnect();
+      deleteDialog?.close();
+      local = [];
+      selected.clear();
       draft = catalog = null;
       dirty = false;
       search = "";

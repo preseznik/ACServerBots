@@ -112,4 +112,85 @@ public sealed class WebEventEditorTests
         await WebContentInstaller.InstallAsync(files.AcRoot, track, default);
         Assert.That(files.Scan().Tracks.Any(t => t.TrackId == "new_track"), Is.True);
     }
+
+    [TestCase("cars", "car_one")]
+    [TestCase("tracks", "test_track")]
+    public async Task BackupPreservesFilesAndDeleteRequiresExactFolder(string kind, string id)
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, true);
+        var item = new WebContentFolder(host, kind, id);
+        var root = Path.Combine(files.AcRoot, "content", kind, id);
+        var original = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(p => Path.GetRelativePath(files.AcRoot, p).Replace('\\', '/'), File.ReadAllBytes);
+        using var backup = new MemoryStream();
+        await item.BackupAsync(backup, default);
+        using (var zip = new ZipArchive(backup, ZipArchiveMode.Read, true))
+        {
+            Assert.That(zip.Entries.Where(e => e.Name != "").Select(e => e.FullName), Is.EquivalentTo(original.Keys));
+            foreach (var (name, bytes) in original)
+            {
+                using var data = new MemoryStream();
+                zip.GetEntry(name)!.Open().CopyTo(data);
+                Assert.That(data.ToArray(), Is.EqualTo(bytes));
+            }
+        }
+        Assert.Throws<EditorError>(() => item.Delete(id, default));
+        Assert.That(Directory.Exists(root), Is.True);
+        item.Delete($"content/{kind}/{id}", default);
+        Assert.That(Directory.Exists(root), Is.False);
+        Assert.That(Directory.Exists(Path.Combine(files.AcRoot, "content", "weather")), Is.True);
+    }
+
+    [Test]
+    public void FolderManagementIsRestrictedToDedicatedCatalogEntries()
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, true);
+        Assert.Throws<EditorError>(() => new WebContentFolder(host with { CanInstall = false }, "cars", "car_one"));
+        Assert.Throws<EditorError>(() => new WebContentFolder(host, "cars", "../tracks"));
+        Assert.Throws<EditorError>(() => new WebContentFolder(host, "weather", "3_clear"));
+        Assert.Throws<EditorError>(() => new WebContentFolder(host, "tracks", "test_track/layout"));
+        Assert.Throws<EditorError>(() => new WebContentFolder(host, "cars", "unknown"));
+        Assert.That(new WebContentFolder(host, "cars", "car_one").Preview(), Does.EndWith("preview.jpg"));
+    }
+
+    private static async Task<Stream> Folder(params string[] names)
+    {
+        using var form = new MultipartFormDataContent("test-upload");
+        foreach (string name in names)
+            form.Add(new StringContent("{}"), "file", Uri.EscapeDataString(name));
+        var result = new MemoryStream();
+        await form.CopyToAsync(result);
+        result.Position = 0;
+        return result;
+    }
+
+    [Test]
+    public async Task FolderUploadHandlesUnicodeAndRefusesOverwrites()
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        using var body = await Folder("content/cars/new/data/car.ini", "content/cars/new/skins/red/ui_skin.json",
+            "content/cars/new/ui/Žiga 1.txt");
+        await WebContentInstaller.InstallAsync(files.AcRoot, body, default, "test-upload");
+        Assert.That(File.Exists(Path.Combine(files.AcRoot, "content/cars/new/ui/Žiga 1.txt")), Is.True);
+        body.Position = 0;
+        Assert.ThrowsAsync<EditorError>(() => WebContentInstaller.InstallAsync(files.AcRoot, body, default, "test-upload"));
+    }
+
+    [TestCase("content/cars/new/../other/data/car.ini")]
+    [TestCase("content/cars/new/extension/test.lua")]
+    [TestCase("content/tracks/new/ui/ui_track.json")]
+    public async Task InvalidFolderUploadLeavesNoPartialFiles(string bad)
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        using var body = await Folder("content/cars/new/data/car.ini", bad);
+        Assert.ThrowsAsync<EditorError>(() => WebContentInstaller.InstallAsync(files.AcRoot, body, default, "test-upload"));
+        Assert.That(Directory.Exists(Path.Combine(files.AcRoot, "content/cars/new")), Is.False);
+        Assert.That(Directory.GetDirectories(files.AcRoot, ".asrc-*"), Is.Empty);
+    }
 }
