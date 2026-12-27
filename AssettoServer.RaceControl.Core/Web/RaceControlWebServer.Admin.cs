@@ -20,6 +20,7 @@ public sealed partial class RaceControlWebServer
     });
 
     private bool IsLoopback => IPAddress.IsLoopback(IPAddress.Parse(_options.BindAddress));
+    private bool RequireAdmin => _adminKey != null && _options.Certificate != null;
 
     // Only the desktop application can issue a code. Never send it in a URL or write it to logs.
     public string? IssueDesktopCode()
@@ -34,8 +35,7 @@ public sealed partial class RaceControlWebServer
 
     private IResult AdminLogin(HttpContext context)
     {
-        if (!IsLoopback || context.Connection.RemoteIpAddress is not { } address ||
-            !IPAddress.IsLoopback(address))
+        if (!RequireAdmin && (!IsLoopback || !IPAddress.IsLoopback(context.Connection.RemoteIpAddress!)))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         using var attempt = _attempts.AttemptAcquire();
         if (!attempt.IsAcquired)
@@ -62,6 +62,9 @@ public sealed partial class RaceControlWebServer
     private WebAccess ResolveAccess(HttpContext context)
     {
         var session = Sessions.Find(context.Request.Cookies[SessionCookie]);
+        if (RequireAdmin)
+            return session is { SteamId: null } && context.Request.IsHttps
+                ? new(WebRole.Admin, session) : new(WebRole.Visitor, null);
         var address = context.Connection.RemoteIpAddress!;
         bool privateAdmin = IsLoopback && IPAddress.IsLoopback(address)
             || RaceControlValidator.IsVpnOverlayAddress(_options.BindAddress)

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Diagnostics;
 using System.Text.Json;
 using AssettoServer.RaceControl.Core.Infrastructure;
@@ -211,6 +213,64 @@ public sealed class RaceControlWebServerTests
         for (int i = 0; i < 8; i++)
             Assert.That((await LoginAsync(client, "wrong")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         Assert.That((await LoginAsync(client, new string('a', 64))).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+    }
+
+    [Test]
+    public void DedicatedLanCannotStartWithoutHttps()
+    {
+        using var factory = new TestContentFactory();
+        var config = new RaceControlWebServerOptions(true, "192.168.1.25", 8772);
+        Assert.Throws<InvalidOperationException>(() => new RaceControlWebServer(config,
+            new RaceControlPaths(factory.DataRoot), new StubWebControl(), adminKey: new string('a', 64)));
+    }
+
+    [Test]
+    public async Task HttpsDedicatedHostRequiresAdminForEveryDashboardRoute()
+    {
+        using var factory = new TestContentFactory();
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Race Control", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using var cert = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx, ""), "");
+        var config = new RaceControlWebServerOptions(true, "127.0.0.1", ReserveLoopbackPort()) { Certificate = cert };
+        Assert.That((config with { BindAddress = "192.168.1.25" }).TryValidate(out _), Is.False);
+        string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        await using var server = new RaceControlWebServer(config, new RaceControlPaths(factory.DataRoot),
+            new StubWebControl(), adminKey: secret);
+        await server.StartAsync();
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false,
+            ServerCertificateCustomValidationCallback = (_, peer, _, _) => cert.Equals(peer),
+        }) { BaseAddress = new Uri(server.BrowserUrl) };
+        Assert.That(client.BaseAddress.Scheme, Is.EqualTo("https"));
+        Assert.That(await client.GetStringAsync("/"), Does.Contain("signin.js").And.Not.Contain("app.js"));
+        foreach (var path in new[] { "app.js", "editor.js", "api/v1/status", "api/v1/health", "api/v1/me",
+            "api/v1/media", "api/v1/event", "api/v1/overview", "api/v1/track", "api/v1/admin", "auth/steam/login" })
+            Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), path);
+        const string action = "api/v1/actions/stop-server";
+        Assert.That((await client.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await LoginAsync(client, "wrong")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        client.DefaultRequestHeaders.Add("Origin", server.BrowserUrl.Replace("https:", "http:").TrimEnd('/'));
+        Assert.That((await LoginAsync(client, secret)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", server.BrowserUrl.TrimEnd('/'));
+        var login = await LoginAsync(client, secret);
+        Assert.That(login.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(login.Headers.GetValues("Set-Cookie").Single().ToLowerInvariant(),
+            Does.StartWith("__host-").And.Contain("secure").And.Contain("httponly").And.Contain("samesite=strict"));
+        Assert.That(await client.GetStringAsync("/"), Does.Contain("app.js"));
+        Assert.That((await client.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        using var status = JsonDocument.Parse(await client.GetStringAsync("api/v1/status"));
+        var token = status.RootElement.GetProperty("controlToken").GetString();
+        client.DefaultRequestHeaders.Add("X-ASRC-Control", token);
+        Assert.That((await client.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        client.DefaultRequestHeaders.Add("X-ASRC-Session", token);
+        Assert.That((await client.PostAsync("auth/logout", null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await client.GetAsync("api/v1/status")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
     private static int ReserveLoopbackPort()

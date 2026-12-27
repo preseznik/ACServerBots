@@ -90,13 +90,44 @@ Open `http://127.0.0.1:8772/`, choose **Admin**, and enter the key. To manage an
 ssh -N -L 127.0.0.1:8772:127.0.0.1:8772 operator@server
 ```
 
-The dedicated listener only binds to loopback. Keep the port private. The listener uses HTTP and rejects forwarded headers and mismatched hosts or origins. Use an encrypted tunnel for remote access. The game server still uses the private address in the event preset.
+The default listener uses HTTP on loopback. The game server uses the address in the event preset independently. The dashboard rejects forwarded headers and mismatched hosts or origins.
 
-Optionally set `ASRC_WEB_ADMIN_STEAM_IDS` to a comma-separated list of trusted SteamID64 values before starting the host. Listed operators can use Steam sign-in on **Players**. A key login alone cannot register a player. Steam sign-in for the dashboard is independent of game server authentication.
+For loopback HTTP only, optionally set `ASRC_WEB_ADMIN_STEAM_IDS` to a comma-separated list of trusted SteamID64 values before starting the host. Listed operators can use Steam sign-in on **Players**. A key login alone cannot register a player. Steam sign-in for the dashboard is independent of game server authentication.
 
 Administrator sessions last two hours. Sign out on shared devices. The Admin page shows host and server state, the current grid counts, controls and the last 20 admin actions in memory. Server logs also record the action and outcome. Key sign-ins share the label “Operator”. To revoke a key, restart the host with a new one. Stopping only the game server leaves the dashboard sessions intact.
 
 The desktop **WEB GUI** button issues a single-use two-minute code for a loopback listener. The dedicated key flow works independently of the desktop application.
+
+## Optional direct LAN administration
+
+Set `ASRC_WEB_BIND_ADDRESS` to a specific private IPv4 address on the host. Set `ASRC_WEB_CERTIFICATE` to a passwordless PFX containing the TLS certificate and private key. The certificate must be in date and include the exact IP as a subject alternative name. Restrict the PFX to the service account and keep it outside the game library. Use a certificate trusted by your admin devices. Never forward the dashboard port to the internet.
+
+With HTTPS enabled, sign in with the dedicated admin key before viewing any race data. There is no spectator or Steam login on this listener. A non-loopback bind without a usable certificate stops startup. To return to loopback HTTP, remove both settings and restart the host.
+
+On Windows set these variables before running the dedicated host with `--web 8772`.
+
+```powershell
+$env:ASRC_WEB_BIND_ADDRESS = '192.168.1.25'
+$env:ASRC_WEB_CERTIFICATE = 'C:\Racing\private\web.pfx'
+```
+
+On Linux, copy your PFX into the private configuration directory and run `sudo systemctl edit race-control.service`.
+
+```bash
+sudo install -m 0600 web.pfx /etc/race-control/web.pfx
+sudo systemctl edit race-control.service
+```
+
+Add these lines to the override, replacing the example address with your host's LAN IP.
+
+```ini
+[Service]
+LoadCredential=web.pfx:/etc/race-control/web.pfx
+Environment=ASRC_WEB_BIND_ADDRESS=192.168.1.25
+Environment=ASRC_WEB_CERTIFICATE=%d/web.pfx
+```
+
+Run `sudo systemctl restart race-control`. Open `https://192.168.1.25:8772/` using the configured IP and port. If you use a self-signed certificate, verify its fingerprint independently before trusting it. Replace the PFX and restart the service before expiry.
 
 ## Manage an event
 

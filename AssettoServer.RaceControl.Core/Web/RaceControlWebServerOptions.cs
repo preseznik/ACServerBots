@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Validation;
 
@@ -10,7 +11,8 @@ namespace AssettoServer.RaceControl.Core.Web;
 public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddress, int Port,
     IReadOnlyCollection<string>? AdminSteamIds = null)
 {
-    public string ListenerUrl => $"http://{BindAddress}:{Port}";
+    public X509Certificate2? Certificate { get; init; }
+    public string ListenerUrl => $"{(Certificate == null ? "http" : "https")}://{BindAddress}:{Port}";
     public string BrowserUrl => ListenerUrl + "/";
 
     public IReadOnlyCollection<string> Admins { get; } = (AdminSteamIds ?? [])
@@ -28,9 +30,17 @@ public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddres
         // The listener also serves spectators. Administrative access requires a separate sign-in.
         if (!IPAddress.TryParse(BindAddress, out var address)
             || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork
-            || !RaceControlValidator.TryHostAddress(address.ToString(), out _, out _))
+            || address.ToString() != BindAddress
+            || !RaceControlValidator.TryHostAddress(BindAddress, out _, out _))
         {
             error = "Web GUI address must be loopback, a private LAN address or a VPN (100.64.0.0/10) address.";
+            return false;
+        }
+
+        if (Certificate != null && (!Certificate.HasPrivateKey || !Certificate.MatchesHostname(BindAddress)
+            || DateTime.Now < Certificate.NotBefore || DateTime.Now > Certificate.NotAfter))
+        {
+            error = "Web GUI requires a valid TLS certificate with a private key and the bind IP in its subject alternative names.";
             return false;
         }
 

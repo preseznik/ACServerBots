@@ -206,6 +206,7 @@ window.addEventListener("resize", drawMap);
 
 async function fetchJson(path) {
   const response = await fetch(path, { cache: "no-store" });
+  if (response.status === 401 && path === "/api/v1/status") location.replace("/");
   if (response.status === 204) return null;
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.json();
@@ -668,7 +669,8 @@ function renderPlayers() {
   ui.signOut.hidden = !signedIn;
   renderAdmin();
   if (signedIn && !me.steamId) {
-    ui.accountStatus.textContent = "Signed in as operator. Sign out and use Steam to register.";
+    ui.accountStatus.textContent = me.adminOnly ? "Signed in as operator. This dashboard is for administrators only."
+      : "Signed in as operator. Sign out and use Steam to register.";
   } else if (signedIn) {
     const roleText = role === "admin" ? "admin" : "player";
     ui.accountStatus.textContent = `Signed in with Steam (${me.steamId}) as ${roleText}.`;

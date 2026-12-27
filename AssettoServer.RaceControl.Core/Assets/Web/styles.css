@@ -21,6 +21,16 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--te
 body { min-width: 320px; }
 button { font: inherit; }
 
+.signin { display: grid; min-height: 100dvh; place-items: center; padding: 16px; }
+.signin main { width: min(100%, 430px); padding: clamp(20px, 5vw, 36px); background: var(--panel); border: 1px solid var(--border); border-top: 3px solid var(--accent); }
+.signin .brand { flex-wrap: wrap; gap: 8px 18px; }
+.signin h1 { font-size: 24px; margin: 32px 0 20px; }
+.signin form { display: grid; gap: 12px; }
+.signin label { color: var(--muted); font-size: 14px; }
+.signin input { min-width: 0; width: 100%; padding: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--border); font-size: 16px; }
+.signin input:focus { outline: 2px solid var(--cyan); }
+.signin [role=alert] { color: var(--amber); font-size: 14px; }
+
 .app-shell {
   min-height: 100vh;
   display: grid;

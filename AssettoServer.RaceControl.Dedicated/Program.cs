@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Content;
 using AssettoServer.RaceControl.Core.Infrastructure;
@@ -38,6 +39,12 @@ try
     if (web && (port == preset.Network.HttpPort || port == preset.Network.TcpPort))
         throw new InvalidDataException("Choose a Web GUI port separate from the game server ports.");
 
+    var bind = Environment.GetEnvironmentVariable("ASRC_WEB_BIND_ADDRESS") ?? "127.0.0.1";
+    var certificatePath = Environment.GetEnvironmentVariable("ASRC_WEB_CERTIFICATE");
+    using var certificate = web && certificatePath != null
+        ? X509CertificateLoader.LoadPkcs12FromFile(certificatePath, "") : null;
+    var webOptions = new RaceControlWebServerOptions(web, bind, port, admins) { Certificate = certificate };
+
     preset.AssettoCorsaRoot = Path.GetFullPath(args[1]);
     preset.ServerPayloadPath = Path.GetFullPath(args[2]);
     Directory.CreateDirectory(paths.DataRoot);
@@ -61,7 +68,7 @@ try
             if (state == ServerProcessState.Stopped) shutdown.Cancel();
         };
 
-    await using var dashboard = web ? new RaceControlWebServer(new(true, "127.0.0.1", port, admins),
+    await using var dashboard = web ? new RaceControlWebServer(webOptions,
         paths, control, Console.WriteLine, registrations, adminKey: adminKey) : null;
     try
     {

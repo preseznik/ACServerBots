@@ -19,7 +19,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
     public const int ApiVersion = 1;
     private const string ControlHeader = "X-ASRC-Control";
     private const string SessionHeader = "X-ASRC-Session";
-    internal string SessionCookie => $"asrc_session_{_options.Port}";
+    internal string SessionCookie => (_options.Certificate == null ? "" : "__Host-") + $"asrc_session_{_options.Port}";
     private const string SignInCookie = "asrc_signin";
     private const string AccessKey = "asrc.access";
     private const string CallbackPath = "/auth/steam/callback";
@@ -44,6 +44,12 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             throw new ArgumentException("Expected a 32-byte administrator key in hex.", nameof(adminKey));
         _adminKey = adminKey;
         _options = options;
+        if (adminKey != null && options.Enabled)
+        {
+            if (!options.TryValidate(out var error)) throw new InvalidOperationException(error);
+            if (!IsLoopback && options.Certificate == null)
+                throw new InvalidOperationException("Set ASRC_WEB_CERTIFICATE to a private HTTPS certificate file for LAN access.");
+        }
         _paths = paths;
         _control = control;
         _log = log;
@@ -76,7 +82,10 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(kestrel =>
-            kestrel.Listen(IPAddress.Parse(_options.BindAddress), _options.Port));
+            kestrel.Listen(IPAddress.Parse(_options.BindAddress), _options.Port, endpoint =>
+            {
+                if (_options.Certificate != null) endpoint.UseHttps(_options.Certificate);
+            }));
 
         var app = builder.Build();
         app.Use(async (context, next) =>
@@ -107,19 +116,37 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
                 + "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
             context.Response.Headers.CacheControl = "no-store";
-            context.Items[AccessKey] = ResolveAccess(context);
+            var access = ResolveAccess(context);
+            context.Items[AccessKey] = access;
+            if (RequireAdmin && access.Role != WebRole.Admin)
+            {
+                // Deny new routes by default. Only the sign-in page and its dependencies are public.
+                var path = context.Request.Path.Value;
+                if (HttpMethods.IsGet(context.Request.Method) && path == "/")
+                {
+                    await WriteAssetAsync(context, "signin.html", "text/html; charset=utf-8");
+                    return;
+                }
+                if (!(HttpMethods.IsGet(context.Request.Method) && path is "/styles.css" or "/signin.js")
+                    && !(HttpMethods.IsPost(context.Request.Method) && path == "/auth/admin"))
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+            }
             await next();
         });
 
         app.MapGet("/", context => WriteAssetAsync(context, "index.html", "text/html; charset=utf-8"));
         app.MapGet("/styles.css", context => WriteAssetAsync(context, "styles.css", "text/css; charset=utf-8"));
         app.MapGet("/app.js", context => WriteAssetAsync(context, "app.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/signin.js", context => WriteAssetAsync(context, "signin.js", "text/javascript; charset=utf-8"));
         app.MapGet("/api/v1/health", () => Results.Ok(new
         {
             status = "ok",
             apiVersion = ApiVersion,
             localOwnerOnly = false,
-            steamSignIn = true,
+            steamSignIn = !RequireAdmin,
         }));
         app.MapPost("/auth/admin", AdminLogin);
         app.MapGet("/api/v1/admin", AdminStatus);
@@ -129,8 +156,11 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);
         app.MapPost("/api/v1/environment", SetEnvironmentAsync);
 
-        app.MapGet("/auth/steam/login", BeginSteamSignIn);
-        app.MapGet(CallbackPath, CompleteSteamSignInAsync);
+        if (!RequireAdmin)
+        {
+            app.MapGet("/auth/steam/login", BeginSteamSignIn);
+            app.MapGet(CallbackPath, CompleteSteamSignInAsync);
+        }
         app.MapPost("/auth/logout", SignOut);
         app.MapGet("/api/v1/me", GetMe);
         app.MapGet("/api/v1/overview", GetOverview);
@@ -253,6 +283,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         context.Response.Cookies.Append(SignInCookie, state, new CookieOptions
         {
             HttpOnly = true,
+            Secure = context.Request.IsHttps,
             SameSite = SameSiteMode.Lax,
             Path = "/auth/steam",
             MaxAge = WebSessionStore.SignInLifetime,
@@ -285,6 +316,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         context.Response.Cookies.Append(SessionCookie, session.Id, new CookieOptions
         {
             HttpOnly = true,
+            Secure = context.Request.IsHttps,
             SameSite = SameSiteMode.Lax,
             Path = "/",
             MaxAge = session.ExpiresAt - DateTimeOffset.UtcNow,
@@ -301,7 +333,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (access.Role == WebRole.Admin) RecordAction(context, "Sign out", true);
         Sessions.Remove(access.Session.Id);
-        context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+        context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/", Secure = context.Request.IsHttps });
         return Results.Ok(new { message = "Signed out." });
     }
 
@@ -315,8 +347,10 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         bool loopbackListener = IPAddress.TryParse(_options.BindAddress, out var bind) && IPAddress.IsLoopback(bind);
         bool knownHost = string.Equals(host.Host, _options.BindAddress, StringComparison.OrdinalIgnoreCase)
                          || (loopbackListener && string.Equals(host.Host, "localhost", StringComparison.OrdinalIgnoreCase));
-        origin = $"http://{host.Host}" + (_options.Port == 80 ? "" : $":{_options.Port}");
-        return knownHost && (host.Port ?? 80) == _options.Port;
+        int defaultPort = context.Request.IsHttps ? 443 : 80;
+        origin = $"{context.Request.Scheme}://{host.Host}" + (_options.Port == defaultPort ? "" : $":{_options.Port}");
+        return knownHost && (host.Port ?? defaultPort) == _options.Port
+            && context.Request.IsHttps == (_options.Certificate != null);
     }
 
     // ---- Overview ------------------------------------------------------------------------------
@@ -347,7 +381,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return;
         }
         context.Response.ContentType = contentType;
-        context.Response.Headers.CacheControl = "private, max-age=300";
+        context.Response.Headers.CacheControl = RequireAdmin ? "no-store" : "private, max-age=300";
         await using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         await stream.CopyToAsync(context.Response.Body, context.RequestAborted);
     }
@@ -364,7 +398,8 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             signedIn = access.Session is not null,
             steamId = access.SteamId,
             sessionToken = access.Session?.CsrfToken,
-            adminLogin = IsLoopback ? (_adminKey is null ? "code" : "key") : "steam",
+            adminOnly = RequireAdmin,
+            adminLogin = _adminKey != null ? "key" : IsLoopback ? "code" : "steam",
         });
     }
 
@@ -471,10 +506,10 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         return Enum.IsDefined(action);
     }
 
-    private static async Task WriteAssetAsync(HttpContext context, string filename, string contentType)
+    private async Task WriteAssetAsync(HttpContext context, string filename, string contentType)
     {
         context.Response.ContentType = contentType;
-        context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers.CacheControl = RequireAdmin ? "no-store" : "no-cache";
         string resourceName = $"AssettoServer.RaceControl.Core.Assets.Web.{filename}";
         await using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
         if (stream is null)

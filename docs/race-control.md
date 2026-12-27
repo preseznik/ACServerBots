@@ -271,13 +271,13 @@ The Web GUI provides an **Overview** of the event (track picture and outline, th
 
 The listener accepts loopback, a specific RFC1918 private IPv4 address, or a VPN overlay address (`100.64.0.0/10`, e.g. Tailscale). It never binds to `0.0.0.0` or a public address, publishes no saved game/admin passwords, sends no permissive CORS headers, and denies framing.
 
-Access has three roles:
+The Windows and Linux dedicated hosts also support [direct HTTPS administration on a private address](../AssettoServer.RaceControl.Dedicated/README.md#optional-direct-lan-administration). That mode requires the dedicated admin key even to view the dashboard. The following three roles apply to the desktop listener and default loopback HTTP mode.
 
 - **Admin** can manage the server, race and environment and see player Steam IDs. A local browser starts as a visitor. With the desktop listener on loopback, click **WEB GUI** in the launcher and enter the one-time code on **Admin** within two minutes. An administrator listed under **Settings → Web GUI → Admins** can also sign in through Steam on loopback or a VPN overlay. Plain LAN connections have spectator and player access.
 - **Player**: anyone else signed in through Steam. Players can register for the event, update their entry or withdraw.
 - **Visitor**: not signed in. Visitors can watch the live view and sign in.
 
-Steam sign-in uses Steam's OpenID: the browser goes to steamcommunity.com and returns with a SteamID64 that Race Control confirms with Steam directly. No Steam password or Web API key passes through Race Control, but the host needs internet access. Administrator sessions last two hours and player sessions last up to seven days. Sign-out revokes the current session. Restarting the Web GUI ends all sessions. The Web GUI is plain HTTP, so on a shared LAN someone watching the network could copy a signed-in session; Tailscale encrypts the traffic.
+Steam sign-in uses Steam's OpenID: the browser goes to steamcommunity.com and returns with a SteamID64 that Race Control confirms with Steam directly. No Steam password or Web API key passes through Race Control, but the host needs internet access. Administrator sessions last two hours and player sessions last up to seven days. Sign-out revokes the current session. Restarting the Web GUI ends all sessions. The desktop listener uses plain HTTP. Use a private VPN for remote desktop access.
 
 The Admin page shows server state, connected players and bots, session expiration and the last 20 administrative actions. Start, stop and restart controls operate on the active event. Server control requests need an authenticated session and its matching control token. Local key and code sign-ins are limited to eight attempts per minute. For a headless Windows or Linux host, see the [dedicated server guide](../AssettoServer.RaceControl.Dedicated/README.md).
 
