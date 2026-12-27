@@ -15,6 +15,85 @@ public sealed class EventDownloadTests
         new(new RaceControlPaths(factory.DataRoot), new RaceControlValidator(), new ServerConfigurationRenderer());
 
     [Test]
+    public async Task UnpackedCarStagesAndSharesOnlyReviewedPhysicsWithoutEditingTheInstallation()
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(4, true, "unpacked", "packed");
+        string root = Path.Combine(factory.AcRoot, "content", "cars", "unpacked");
+        File.Delete(Path.Combine(root, "data.acd"));
+        string data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
+        File.WriteAllText(Path.Combine(data, "car.ini"), "[BASIC]");
+        File.WriteAllBytes(Path.Combine(data, "power.lut"), [0, 1, 255]);
+        var preset = factory.CreatePreset(bots: false);
+        preset.Network.ReviewDownloads = true;
+        var catalog = factory.Scan();
+        var staged = await Stager(factory).StageAsync(preset, catalog, reviewDownloads: items =>
+        {
+            var item = items.Single(i => i.Id == "unpacked");
+            Assert.That(item.UnpackedPhysics, Is.True);
+            return new([item], 1);
+        });
+
+        string cars = Path.Combine(staged.RootPath, "content", "cars");
+        Assert.That(File.ReadAllBytes(Path.Combine(cars, "unpacked", "data", "power.lut")), Is.EqualTo(new byte[] { 0, 1, 255 }));
+        Assert.That(File.Exists(Path.Combine(cars, "unpacked", "data.acd")), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(cars, "packed", "data.acd")), Is.EqualTo("checksum"));
+        Assert.That(File.Exists(Path.Combine(root, "data.acd")), Is.False);
+        Assert.That(Directory.GetFiles(data), Has.Length.EqualTo(2));
+        using var zip = ZipFile.OpenRead(Path.Combine(staged.RootPath, "presets", staged.PresetName, "cm_content", "car-unpacked.zip"));
+        Assert.That(zip.GetEntry("content/cars/unpacked/data/car.ini"), Is.Not.Null);
+        Assert.That(zip.GetEntry("content/cars/unpacked/data/power.lut")?.Length, Is.EqualTo(3));
+
+        File.WriteAllText(Path.Combine(data, "private.bak"), "private");
+        var rendered = new ServerConfigurationRenderer().Render(preset, catalog);
+        var downloads = EventDownload.Inspect(factory.AcRoot, rendered, default);
+        Assert.That(downloads.Single(item => item.Id == "unpacked").Unavailable, Does.Contain("excluded"));
+    }
+
+    [Test]
+    public async Task FirstLoadIndexUsesTheSelectedSkinAndIsIncludedOnlyInStagingAndReviewedZip()
+    {
+        using var factory = new TestContentFactory();
+        factory.CreateInstallation(4, true, "custom");
+        string car = Path.Combine(factory.AcRoot, "content", "cars", "custom");
+        string data = Directory.CreateDirectory(Path.Combine(car, "data")).FullName;
+        File.Delete(Path.Combine(car, "data.acd"));
+        File.WriteAllText(Path.Combine(data, "car.ini"), "[BASIC]");
+        File.WriteAllText(Path.Combine(data, "lods.ini"), "[LOD_0]\nFILE=body.kn5");
+        Directory.CreateDirectory(Path.Combine(car, "extension"));
+        File.WriteAllText(Path.Combine(car, "extension", "ext_config.ini"),
+            "[MODEL_REPLACEMENT_0]\nFILE=body.kn5\nSKINS=skin_00\nHIDE=HIDDEN");
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(car, "body.kn5"))))
+        {
+            writer.Write("sc6969"u8);
+            writer.Write(5);
+            writer.Write(0); // textures
+            writer.Write(0); // materials
+            foreach (var (name, children) in new[] { ("ROOT", 2), ("BODY", 1), ("DOOR", 0), ("HIDDEN", 1), ("CHILD", 0) })
+            {
+                writer.Write(1); // transform
+                writer.Write(name.Length);
+                writer.Write(System.Text.Encoding.ASCII.GetBytes(name));
+                writer.Write(children);
+                writer.Write(true);
+                writer.Write(new byte[64]);
+            }
+        }
+
+        var preset = factory.CreatePreset(bots: false);
+        preset.Network.ReviewDownloads = true;
+        var staged = await Stager(factory).StageAsync(preset, factory.Scan(),
+            reviewDownloads: items => new([items.Single(i => i.Id == "custom")], 1));
+        const string relative = "content/cars/custom/data/proview_nodes.ini";
+        const string expected = "[NODES]\r\nBODY=0\r\n____DOOR=0\r\nSUSP_LF=0\r\nSUSP_RF=0\r\nSUSP_LR=0\r\nSUSP_RR=0\r\n";
+        Assert.That(File.Exists(Path.Combine(factory.AcRoot, relative)), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(staged.RootPath, relative)), Is.EqualTo(expected));
+        using var zip = ZipFile.OpenRead(Path.Combine(staged.RootPath, "presets", staged.PresetName, "cm_content", "car-custom.zip"));
+        using var reader = new StreamReader(zip.GetEntry(relative)!.Open());
+        Assert.That(reader.ReadToEnd(), Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task OptInPackagesOnlyReviewedEventModsOnceInInstallableZipRoots()
     {
         using var factory = new TestContentFactory();

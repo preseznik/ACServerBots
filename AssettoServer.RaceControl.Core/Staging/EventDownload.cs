@@ -12,14 +12,16 @@ public sealed record DownloadSelection(IReadOnlyList<EventDownload> Items, int M
 public sealed class EventDownload
 {
     private readonly List<FileInfo> _files = [];
+    private byte[]? _generatedIndex;
     private string _acRoot = string.Empty;
     public string Id { get; }
     public string Name { get; }
     public bool IsTrack { get; }
+    public bool UnpackedPhysics { get; private set; }
     public string? Version { get; private set; }
     public string? Unavailable { get; private set; }
     public long Bytes { get; private set; }
-    public int FileCount => _files.Count;
+    public int FileCount => _files.Count + (_generatedIndex is null ? 0 : 1);
 
     private EventDownload(string id, string name, bool isTrack) => (Id, Name, IsTrack) = (id, name, isTrack);
 
@@ -55,7 +57,7 @@ public sealed class EventDownload
     };
 
     internal static IReadOnlyList<EventDownload> Inspect(string acRoot, RenderedServerConfiguration rendered,
-        CancellationToken token)
+        CancellationToken token, IReadOnlyDictionary<string, byte[]>? generatedIndexes = null)
     {
         var track = rendered.Track;
         var items = new List<EventDownload>();
@@ -71,6 +73,13 @@ public sealed class EventDownload
             try
             {
                 item.Unavailable = item.Scan(acRoot, folder, metadata, token);
+                if (item.UnpackedPhysics && generatedIndexes?.TryGetValue(item.Id, out var index) == true)
+                {
+                    if (File.Exists(Path.Combine(folder, "data", "proview_nodes.ini")))
+                        item.Unavailable = "Physics changed during staging";
+                    item._generatedIndex = index;
+                    item.Bytes += index.Length;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -91,6 +100,13 @@ public sealed class EventDownload
             || IsLink(root) || IsLink(root.Parent!) || IsLink(root.Parent!.Parent!))
             return "Outside the installed content folders or linked";
 
+        string archive = Path.Combine(root.FullName, "data.acd");
+        string data = Path.Combine(root.FullName, "data");
+        UnpackedPhysics = !IsTrack && !File.Exists(archive);
+        if (UnpackedPhysics && (!Directory.Exists(data) || IsLink(new DirectoryInfo(data))
+            || !File.Exists(Path.Combine(data, "car.ini"))))
+            return "Missing or linked physics data";
+
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true, IgnoreInaccessible = false,
@@ -106,15 +122,19 @@ public sealed class EventDownload
                     || part.Equals("backup", StringComparison.OrdinalIgnoreCase)
                     || part.Equals("backups", StringComparison.OrdinalIgnoreCase)))
                 continue;
-            if (!IsTrack && relative.StartsWith("data" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                continue; // Race Control cars use data.acd, never share an unpacked work copy.
+            if (!IsTrack && !UnpackedPhysics && relative.StartsWith("data" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                continue; // A packed car may also contain a private working copy.
             _files.Add(file);
             Bytes += file.Length;
         }
 
+        // A filtered-out file would make the download fail the server's folder checksum.
+        if (UnpackedPhysics && Directory.GetFiles(data).Length != _files.Count(file =>
+                data.Equals(file.DirectoryName, StringComparison.OrdinalIgnoreCase)))
+            return "Unpacked physics contains files excluded from sharing";
         if (metadata == null || !_files.Any(file => file.FullName.Equals(metadata, StringComparison.OrdinalIgnoreCase))
             || !_files.Any(file => file.Extension.Equals(".kn5", StringComparison.OrdinalIgnoreCase))
-            || !IsTrack && !_files.Any(file => file.Name.Equals("data.acd", StringComparison.OrdinalIgnoreCase)))
+            || !IsTrack && !UnpackedPhysics && !_files.Any(file => file.FullName.Equals(archive, StringComparison.OrdinalIgnoreCase)))
             return "Missing model, data or UI metadata";
         using var ui = AcContentScanner.LooseJson.TryRead(metadata);
         if (AcContentScanner.LooseJson.String(ui?.RootElement, "author")?.Contains("Kunos", StringComparison.OrdinalIgnoreCase) == true)
@@ -175,6 +195,12 @@ public sealed class EventDownload
     {
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var zip = new ZipArchive(output, ZipArchiveMode.Create);
+        if (_generatedIndex != null)
+        {
+            var entry = zip.CreateEntry($"content/cars/{Id}/data/proview_nodes.ini", CompressionLevel.Fastest);
+            await using var nodes = entry.Open();
+            await nodes.WriteAsync(_generatedIndex, token);
+        }
         foreach (var file in _files)
         {
             token.ThrowIfCancellationRequested();

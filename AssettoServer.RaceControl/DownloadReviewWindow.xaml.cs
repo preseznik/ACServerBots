@@ -14,6 +14,7 @@ public partial class DownloadReviewWindow : Window
         public bool Selected { get; set; }
         public string Size => item.Unavailable ?? FormatSize(item.Bytes);
         public string Detail => $"{(item.IsTrack ? "TRACK" : "CAR")}   ·   {item.Id}"
+            + (item.UnpackedPhysics ? "   ·   Unpacked physics" : "")
             + (item.Version != null ? $"   ·   v{item.Version}" : "")
             + (Available ? $"   ·   {item.FileCount:N0} files" : "");
     }

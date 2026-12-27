@@ -40,11 +40,11 @@ public class ChecksumManager
 
             if (_configuration.Extra.IgnoreConfigurationErrors.MissingCarChecksums)
             {
-                Log.Warning("No data.acd found for {CarModels}. This will allow players to cheat using modified data. More info: https://assettoserver.org/docs/common-configuration-errors#missing-car-checksums", models);
+                Log.Warning("No data.acd or unpacked data/car.ini found for {CarModels}. This will allow players to cheat using modified data. More info: https://assettoserver.org/docs/common-configuration-errors#missing-car-checksums", models);
             }
             else
             {
-                throw new ConfigurationException($"No data.acd found for {models}. This will allow players to cheat using modified data. More info: https://assettoserver.org/docs/common-configuration-errors#missing-car-checksums")
+                throw new ConfigurationException($"No data.acd or unpacked data/car.ini found for {models}. This will allow players to cheat using modified data. More info: https://assettoserver.org/docs/common-configuration-errors#missing-car-checksums")
                 {
                     HelpLink = "https://assettoserver.org/docs/common-configuration-errors#missing-car-checksums"
                 };
@@ -122,11 +122,30 @@ public class ChecksumManager
                 }
             }
 
+            string data = Path.Join(carFolder, "data");
+            if (checksums.Count == 0 && File.Exists(Path.Join(data, "car.ini")))
+                checksums.Add(data, CalculateUnpackedChecksum(data));
+
             carDataChecksums.Add(car, checksums);
         }
 
         CarChecksums = carDataChecksums;
         AdditionalCarChecksums = additionalChecksums;
+    }
+
+    internal static byte[] CalculateUnpackedChecksum(string data)
+    {
+        // AC sends a single MD5 over the raw bytes of top-level files in case-sensitive
+        // filename order. No names, separators, subdirectories or text conversion.
+        using var md5 = MD5.Create();
+        using var hash = new CryptoStream(Stream.Null, md5, CryptoStreamMode.Write);
+        foreach (var path in Directory.EnumerateFiles(data).Order(StringComparer.Ordinal))
+        {
+            using var file = File.OpenRead(path);
+            file.CopyTo(hash);
+        }
+        hash.FlushFinalBlock();
+        return md5.Hash!;
     }
 
     private static bool TryCreateChecksum(string filePath, [MaybeNullWhen(false)] out byte[] checksum, bool surfaceFix = false)

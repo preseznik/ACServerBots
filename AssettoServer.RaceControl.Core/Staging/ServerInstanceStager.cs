@@ -148,7 +148,7 @@ public sealed class ServerInstanceStager
             cancellationToken);
 
         progress?.Report(new("Content", "Copying checksums and AI line…", 0.7));
-        CopyServerContent(root, rendered);
+        var generatedIndexes = await Task.Run(() => CopyServerContent(root, rendered, cancellationToken), cancellationToken);
 
         var cacheHit = false;
         if (inspector is not null)
@@ -214,7 +214,7 @@ public sealed class ServerInstanceStager
         if (preset.Mode == EventMode.Racing && preset.Network.ReviewDownloads && reviewDownloads != null)
         {
             progress?.Report(new("Downloads", "Checking event files and sizes…", 0.93));
-            var items = await Task.Run(() => EventDownload.Inspect(preset.AssettoCorsaRoot, rendered, cancellationToken),
+            var items = await Task.Run(() => EventDownload.Inspect(preset.AssettoCorsaRoot, rendered, cancellationToken, generatedIndexes),
                 cancellationToken);
             if (reviewDownloads(items) is { } selection)
                 downloadSummary = await Task.Run(() => EventDownload.PackageAsync(root, presetRoot,
@@ -309,28 +309,57 @@ public sealed class ServerInstanceStager
         }
     }
 
-    private static void CopyServerContent(string root, RenderedServerConfiguration rendered)
+    private static Dictionary<string, byte[]> CopyServerContent(string root, RenderedServerConfiguration rendered,
+        CancellationToken cancellationToken)
     {
+        var indexes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var car in rendered.Cars)
         {
-            if (car.DataAcdPath is null)
-            {
-                throw new InvalidOperationException($"Car has no data.acd: {car.Id}");
-            }
-
+            cancellationToken.ThrowIfCancellationRequested();
             var carDestination = Path.Combine(root, "content", "cars", car.Id);
             Directory.CreateDirectory(carDestination);
-            File.Copy(car.DataAcdPath, Path.Combine(carDestination, "data.acd"), true);
+            if (car.HasDataAcd)
+            {
+                File.Copy(car.DataAcdPath!, Path.Combine(carDestination, "data.acd"), true);
+                continue;
+            }
+
+            var source = new DirectoryInfo(Path.Combine(car.RootPath, "data"));
+            if (!car.HasPhysics || source.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException($"Missing or linked physics data for {car.Id}.");
+
+            // Never mix a custom server payload's old checksum files with the selected car.
+            string data = Path.Combine(carDestination, "data");
+            if (File.Exists(Path.Combine(carDestination, "data.acd")) || Directory.Exists(data))
+                throw new InvalidDataException($"The server payload already contains physics for {car.Id}. Use a clean server payload.");
+            Directory.CreateDirectory(data);
+            foreach (var file in source.EnumerateFiles())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new InvalidDataException($"Linked physics file for {car.Id}: {file.Name}");
+                file.CopyTo(Path.Combine(data, file.Name));
+            }
+            if (!File.Exists(Path.Combine(data, "proview_nodes.ini")))
+            {
+                var slot = rendered.EffectiveGrid.First(s => s.CarId.Equals(car.Id, StringComparison.OrdinalIgnoreCase));
+                if (ProviewNodes.Generate(car, data, slot.SkinId) is { } nodes)
+                {
+                    File.WriteAllBytes(Path.Combine(data, "proview_nodes.ini"), nodes);
+                    indexes.Add(car.Id, nodes);
+                }
+            }
         }
 
         if (!File.Exists(rendered.Track.FastLanePath))
-            return;
+            return indexes;
 
         var aiDestination = string.IsNullOrEmpty(rendered.Track.LayoutId)
             ? Path.Combine(root, "content", "tracks", rendered.Track.TrackId, "ai")
             : Path.Combine(root, "content", "tracks", rendered.Track.TrackId, rendered.Track.LayoutId, "ai");
         Directory.CreateDirectory(aiDestination);
         File.Copy(rendered.Track.FastLanePath, Path.Combine(aiDestination, "fast_lane.ai"), true);
+        return indexes;
     }
 
     private static async Task<RaceGridReport?> PreparePhysicsAsync(

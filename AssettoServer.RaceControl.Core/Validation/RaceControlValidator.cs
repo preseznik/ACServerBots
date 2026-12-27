@@ -109,6 +109,7 @@ public sealed class RaceControlValidator
             ValidateFps(messages, preset, catalog);
         }
 
+        bool unpackedCars = false;
         for (var index = 0; index < preset.Grid.Count; index++)
         {
             var slot = preset.Grid[index];
@@ -128,7 +129,8 @@ public sealed class RaceControlValidator
 
             if (car is not null)
             {
-                ErrorIf(messages, !car.HasDataAcd, $"Grid[{index}]", $"{car.DisplayName} has no data.acd checksum source.");
+                ErrorIf(messages, !car.HasPhysics, $"Grid[{index}]", $"{car.DisplayName} needs data.acd or data/car.ini.");
+                unpackedCars |= !car.HasDataAcd && car.HasPhysics;
                 ErrorIf(messages, preset.Bots.Enabled
                                   && (slot.Mode is SlotMode.Auto or SlotMode.Fixed)
                                   && slot.DriverSteamIds.Count == 0
@@ -149,6 +151,10 @@ public sealed class RaceControlValidator
             ErrorIf(messages, invalidSteamIds.Length > 0, $"Grid[{index}]",
                 $"'{string.Join("', '", invalidSteamIds)}' is not a Steam ID. Use each driver's 17-digit SteamID64 (7656119…).");
         }
+
+        if (unpackedCars)
+            messages.Add(new(ValidationSeverity.Information, "Grid",
+                "Unpacked cars need matching data folders. Use the event ZIP or load the car offline once before joining so Assetto Corsa creates proview_nodes.ini."));
 
         if (!isFps)
         {
@@ -304,7 +310,7 @@ public sealed class RaceControlValidator
 
         var carrier = catalog?.Cars.FirstOrDefault(car => car.Id.Equals(fps.CarrierCarId, StringComparison.OrdinalIgnoreCase));
         ErrorIf(messages, catalog is not null && carrier is null, "Fps.CarrierCarId", $"FPS carrier car '{fps.CarrierCarId}' is not installed.");
-        ErrorIf(messages, catalog is not null && carrier?.HasDataAcd != true, "Fps.CarrierCarId", "The FPS carrier car has no data.acd checksum source.");
+        ErrorIf(messages, catalog is not null && carrier?.HasPhysics != true, "Fps.CarrierCarId", "The FPS carrier car needs data.acd or data/car.ini.");
 
         var arena = fps.Arena;
         ErrorIf(messages, arena is null, "Fps.Arena", "Prepare this layout as an FPS arena before launching it.");

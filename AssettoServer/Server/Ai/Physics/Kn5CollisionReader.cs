@@ -24,6 +24,7 @@ internal sealed class Kn5CollisionData
     public List<Vector3> Vertices { get; } = [];
     public Matrix4x4? SingleMeshTransform { get; set; }
     public List<Kn5NamedTransform> NamedTransforms { get; } = [];
+    public List<(string Name, int Depth)>? Hierarchy { get; init; }
     public List<Kn5CollisionMeshRange> MeshRanges { get; } = [];
     public HashSet<string> MeshNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -37,12 +38,12 @@ internal static class Kn5CollisionReader
     private const int MaxCollectionCount = 50_000_000;
 
     public static Kn5CollisionData Read(string path, Func<string, bool> includeMesh, bool includeTriangles = true,
-        bool includeInactiveMeshes = false)
+        bool includeInactiveMeshes = false, bool hierarchyOnly = false)
     {
         bool hasLeadingEmptyTexture = false;
         try
         {
-            return ReadFile(path, includeMesh, includeTriangles, includeInactiveMeshes, false, out hasLeadingEmptyTexture);
+            return ReadFile(path, includeMesh, includeTriangles, includeInactiveMeshes, hierarchyOnly, false, out hasLeadingEmptyTexture);
         }
         catch (InvalidDataException) when (hasLeadingEmptyTexture)
         {
@@ -50,7 +51,7 @@ internal static class Kn5CollisionReader
             // Try the full record first so ordinary inactive textures retain their layout.
             try
             {
-                return ReadFile(path, includeMesh, includeTriangles, includeInactiveMeshes, true, out _);
+                return ReadFile(path, includeMesh, includeTriangles, includeInactiveMeshes, hierarchyOnly, true, out _);
             }
             catch (InvalidDataException)
             {
@@ -61,7 +62,7 @@ internal static class Kn5CollisionReader
     }
 
     private static Kn5CollisionData ReadFile(string path, Func<string, bool> includeMesh,
-        bool includeTriangles, bool includeInactiveMeshes, bool skipLeadingEmptyTexture, out bool hasLeadingEmptyTexture)
+        bool includeTriangles, bool includeInactiveMeshes, bool hierarchyOnly, bool skipLeadingEmptyTexture, out bool hasLeadingEmptyTexture)
     {
         hasLeadingEmptyTexture = false;
         using var stream = File.OpenRead(path);
@@ -102,7 +103,7 @@ internal static class Kn5CollisionReader
                 SkipMaterial(reader, ref stage);
             }
 
-            var result = new Kn5CollisionData();
+            var result = new Kn5CollisionData { Hierarchy = hierarchyOnly ? [] : null };
             stage = "root node header";
             ReadNode(reader, Matrix4x4.Identity, includeMesh, includeTriangles, includeInactiveMeshes, result, ref stage);
             return result;
@@ -117,8 +118,10 @@ internal static class Kn5CollisionReader
 
     private static void ReadNode(BinaryReader reader, Matrix4x4 parentTransform,
         Func<string, bool> includeMesh, bool includeTriangles, bool includeInactiveMeshes,
-        Kn5CollisionData result, ref string stage)
+        Kn5CollisionData result, ref string stage, int depth = 0)
     {
+        if (depth > 256)
+            throw new InvalidDataException("KN5 node hierarchy is too deep");
         var nodeClass = (Kn5NodeClass)reader.ReadInt32();
         if (nodeClass is < Kn5NodeClass.Base or > Kn5NodeClass.SkinnedMesh)
             throw new InvalidDataException($"Unsupported KN5 node class: {(int)nodeClass}");
@@ -134,6 +137,7 @@ internal static class Kn5CollisionReader
             case Kn5NodeClass.Base:
             {
                 stage = $"node '{name}' transform";
+                if (depth > 0) result.Hierarchy?.Add((name, depth));
                 var localTransform = ReadMatrix(reader);
                 worldTransform = localTransform * parentTransform;
                 if (active)
@@ -152,7 +156,7 @@ internal static class Kn5CollisionReader
         for (int i = 0; i < childCount; i++)
         {
             stage = $"child {i} header of node '{name}'";
-            ReadNode(reader, worldTransform, includeMesh, includeTriangles, includeInactiveMeshes, result, ref stage);
+            ReadNode(reader, worldTransform, includeMesh, includeTriangles, includeInactiveMeshes, result, ref stage, depth + 1);
         }
     }
 
@@ -180,6 +184,13 @@ internal static class Kn5CollisionReader
         stage = $"mesh '{name}' vertices";
         int vertexCount = checked((int)reader.ReadUInt32());
         ValidateCount(vertexCount, "vertex");
+        if (result.Hierarchy != null)
+        {
+            Skip(reader, checked(vertexCount * (skinned ? 76 : 44)));
+            Skip(reader, checked(ReadCount(reader, "index") * sizeof(ushort)));
+            Skip(reader, skinned ? 16 : 33);
+            return;
+        }
         var vertices = new Vector3[vertexCount];
         for (int i = 0; i < vertexCount; i++)
         {

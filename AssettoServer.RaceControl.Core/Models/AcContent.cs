@@ -35,6 +35,8 @@ public sealed record AcCar(
         : $"{DisplayName} · {Version} · {Id}";
     [JsonIgnore]
     public bool HasDataAcd => File.Exists(DataAcdPath);
+    [JsonIgnore]
+    public bool HasPhysics => HasDataAcd || File.Exists(Path.Combine(RootPath, "data", "car.ini"));
     public double? PowerToWeightHpPerTonne =>
         PowerHp is > 0 && MassKg is > 0 ? PowerHp / (MassKg / 1000d) : null;
 }

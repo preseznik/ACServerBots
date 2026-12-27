@@ -454,7 +454,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<AcCar> GridCarMatches { get; private set; } = [];
 
     public string GridCarMatchHint => GridCarMatches.Count > 0 ? "Choose a car"
-        : Cars.Count == 0 ? "No installed cars with data.acd" : "No matching cars";
+        : Cars.Count == 0 ? "No installed cars with physics data" : "No matching cars";
 
     public AcCar? SelectedGridCar
     {
@@ -1370,7 +1370,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _catalog = catalog;
         _catalogRoot = NormalizePath(assettoCorsaRoot);
-        Replace(Cars, catalog.Cars.Where(car => car.HasDataAcd));
+        Replace(Cars, catalog.Cars.Where(car => car.HasPhysics));
         RefreshGridCarMatches();
         RefreshCarClassOptions();
         _allTracks.Clear();

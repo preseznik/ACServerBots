@@ -683,6 +683,7 @@ public class ACTcpClient : IClient
         }
 
         ChecksumStatus = passedChecksum ? ChecksumStatus.Succeeded : ChecksumStatus.Failed;
+        Logger.Debug("Checksum {ChecksumStatus} for {CarModel} (slot {SessionId})", ChecksumStatus, EntryCar.Model, SessionId);
 
         if (!passedChecksum)
         {

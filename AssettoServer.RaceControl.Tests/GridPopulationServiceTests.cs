@@ -7,19 +7,22 @@ namespace AssettoServer.RaceControl.Tests;
 public sealed class GridPopulationServiceTests
 {
     [Test]
-    public void Populate_RequiresDataAcdEvenForUnpackedOrPreviouslyScannedCars()
+    public void Populate_AcceptsUnpackedPhysicsButSkipsEmptyOrRemovedData()
     {
         using var factory = new TestContentFactory();
-        factory.CreateInstallation(carIds: ["packed", "unpacked", "removed"]);
+        factory.CreateInstallation(carIds: ["packed", "unpacked", "removed", "empty"]);
         string cars = Path.Combine(factory.AcRoot, "content", "cars");
         File.Delete(Path.Combine(cars, "unpacked", "data.acd"));
         Directory.CreateDirectory(Path.Combine(cars, "unpacked", "data"));
+        File.WriteAllText(Path.Combine(cars, "unpacked", "data", "car.ini"), "[BASIC]");
+        File.Delete(Path.Combine(cars, "empty", "data.acd"));
+        Directory.CreateDirectory(Path.Combine(cars, "empty", "data"));
         var catalog = factory.Scan();
         File.Delete(Path.Combine(cars, "removed", "data.acd"));
 
         var result = new GridPopulationService().Populate(catalog, new GridPopulationRequest(2, GridPopulationCategory.Any));
 
-        Assert.That(result.Slots.Select(slot => slot.CarId), Is.EqualTo(new[] { "packed", "packed" }));
+        Assert.That(result.Slots.Select(slot => slot.CarId), Is.EqualTo(new[] { "packed", "unpacked" }));
     }
 
     [Test]

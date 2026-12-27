@@ -543,7 +543,7 @@
                         <Grid Grid.Column="2">
                             <ComboBox x:Name="GridCarPicker" ItemsSource="{Binding GridCarMatches}" SelectedItem="{Binding SelectedGridCar}"
                                       DisplayMemberPath="PickerLabel" AutomationProperties.Name="Matching cars"
-                                      ToolTip="Select an installed car with data.acd. The version and folder ID distinguish cars with the same name." />
+                                      ToolTip="Select a car with packed or unpacked physics. The version and folder ID distinguish cars with the same name." />
                             <TextBlock Text="{Binding GridCarMatchHint}" Foreground="{DynamicResource MutedTextBrush}" Margin="8,0,24,0"
                                        IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
