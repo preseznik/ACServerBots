@@ -1,6 +1,6 @@
 # Release packaging
 
-Version **0.1.23** builds from the published 0.1.22 baseline.
+Version **0.1.24** builds from the published 0.1.23 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
 The launcher and server share version
 metadata in `Release/Release.props`.
@@ -11,13 +11,15 @@ Build all Windows x64 artifacts with:
 pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
 ```
 
-Output directory for this build is `dist/v0.1.23/`. An existing version directory is never overwritten.
+Output directory for this build is `dist/v0.1.24/`. An existing version directory is never overwritten.
 `-LocalReview` produces a local-only package. The default public build checks the
 Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
 the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
+
+Race Control 0.1.24 adds [unpacked car physics](race-control.md) to the launcher and server. Install both components together and stage the event again. The server verifies the staged data folder, and reviewed event ZIPs include the generated visual index. The FPS client and map packs are unchanged.
 
 Race Control 0.1.23 fixes race bots staying at idle during standing starts. Classic and Learned Racecraft build revs before lights out and hold an estimated launch RPM for each car. This changes engine RPM telemetry without changing acceleration or shift timing. The FPS client and map packs are unchanged.
 
