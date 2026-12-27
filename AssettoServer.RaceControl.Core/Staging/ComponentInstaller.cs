@@ -135,7 +135,7 @@ public sealed class ComponentInstaller(RaceControlPaths paths)
     public static async Task ValidateServerBinaryAsync(string directory, CancellationToken cancellationToken = default)
     {
         await VerifyPayloadAsync(directory, cancellationToken);
-        var start = new ProcessStartInfo(Path.Combine(directory, "AssettoServer.exe"), "--capabilities-json")
+        var start = new ProcessStartInfo(Path.Combine(directory, ServerPayloadLocator.ExecutableName), "--capabilities-json")
         {
             WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -165,7 +165,7 @@ public sealed class ComponentInstaller(RaceControlPaths paths)
         string path = Path.Combine(directory, "payload-sha256.json");
         if (!File.Exists(path)) throw new InvalidDataException("The component file manifest is missing.");
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, cancellationToken));
-        string required = File.Exists(Path.Combine(directory, "AssettoServer.exe"))
+        string required = File.Exists(Path.Combine(directory, ServerPayloadLocator.ExecutableName))
             ? "AssettoServer.dll" : File.Exists(Path.Combine(directory, "asrc-fps-maps.json"))
                 ? "asrc-fps-maps.json" : "asrc-fps-client.json";
         if (!document.RootElement.TryGetProperty(required, out _))

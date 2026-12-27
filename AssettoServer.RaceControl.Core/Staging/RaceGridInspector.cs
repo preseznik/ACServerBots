@@ -68,7 +68,7 @@ public sealed class RaceGridInspector(RaceControlPaths paths, string acRoot, str
 
     public async Task<RaceGridReport> CheckAsync(AcTrackLayout track, CancellationToken cancellationToken)
     {
-        string executable = Path.Combine(server, "AssettoServer.exe");
+        string executable = Path.Combine(server, ServerPayloadLocator.ExecutableName);
         if (string.IsNullOrWhiteSpace(server) || !File.Exists(executable))
             throw new InvalidOperationException("Select the Race Control server in Settings to check this grid.");
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild)
@@ -106,7 +106,7 @@ public sealed class RaceGridInspector(RaceControlPaths paths, string acRoot, str
 
     internal static ProcessStartInfo CreateProcess(string directory, string command, string root, AcTrackLayout track)
     {
-        var start = new ProcessStartInfo(Path.Combine(directory, "AssettoServer.exe"))
+        var start = new ProcessStartInfo(Path.Combine(directory, ServerPayloadLocator.ExecutableName))
         {
             WorkingDirectory = directory,
             UseShellExecute = false,

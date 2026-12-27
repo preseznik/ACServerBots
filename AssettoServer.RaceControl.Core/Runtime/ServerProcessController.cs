@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.ComponentModel;
 using System.Globalization;
+using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Runtime;
@@ -208,7 +209,7 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
 
     internal static bool IsOwnedServerExecutable(string executablePath, string instancesDirectory)
     {
-        if (!Path.GetFileName(executablePath).Equals("AssettoServer.exe",
+        if (!Path.GetFileName(executablePath).Equals(ServerPayloadLocator.ExecutableName,
                 StringComparison.OrdinalIgnoreCase))
             return false;
         string root = Path.GetFullPath(instancesDirectory);

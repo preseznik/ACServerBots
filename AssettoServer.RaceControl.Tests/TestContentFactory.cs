@@ -1,4 +1,5 @@
 using AssettoServer.RaceControl.Core.Content;
+using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Models;
 
 namespace AssettoServer.RaceControl.Tests;
@@ -61,7 +62,7 @@ internal sealed class TestContentFactory : IDisposable
         File.WriteAllText(Path.Combine(AcRoot, "content", "weather", "3_clear", "weather.ini"), "[LAUNCHER]\nNAME=Clear\n");
 
         Directory.CreateDirectory(PayloadRoot);
-        File.WriteAllText(Path.Combine(PayloadRoot, "AssettoServer.exe"), "fake server");
+        File.WriteAllText(Path.Combine(PayloadRoot, ServerPayloadLocator.ExecutableName), "fake server");
         File.WriteAllText(Path.Combine(PayloadRoot, "support.dll"), "fake support");
     }
 

@@ -27,7 +27,7 @@ public sealed class ServerPayloadLocatorTests
             presets.Load(presets.List().Single().Path).ServerPayloadPath, bundled);
 
         Assert.That(selected, Is.EqualTo(bundled));
-        Assert.That(File.Exists(Path.Combine(previous, "AssettoServer.exe")), Is.True);
+        Assert.That(File.Exists(Path.Combine(previous, ServerPayloadLocator.ExecutableName)), Is.True);
     }
 
     [Test]
@@ -66,7 +66,7 @@ public sealed class ServerPayloadLocatorTests
         string manifest = Path.Combine(directory, "race-control-server.json");
         if (problem == "missing-manifest") File.Delete(manifest);
         if (problem == "invalid-manifest") File.WriteAllText(manifest, "{invalid");
-        if (problem == "missing-executable") File.Delete(Path.Combine(directory, "AssettoServer.exe"));
+        if (problem == "missing-executable") File.Delete(Path.Combine(directory, ServerPayloadLocator.ExecutableName));
 
         Assert.That(ServerPayloadLocator.Find(true, directory), Is.Null);
     }
@@ -76,7 +76,7 @@ public sealed class ServerPayloadLocatorTests
     {
         using var factory = new TestContentFactory();
         Directory.CreateDirectory(factory.PayloadRoot);
-        File.WriteAllText(Path.Combine(factory.PayloadRoot, "AssettoServer.exe"), "development server");
+        File.WriteAllText(Path.Combine(factory.PayloadRoot, ServerPayloadLocator.ExecutableName), "development server");
 
         Assert.That(ServerPayloadLocator.Find(false, factory.PayloadRoot), Is.EqualTo(factory.PayloadRoot));
     }
@@ -85,7 +85,7 @@ public sealed class ServerPayloadLocatorTests
         string product = ReleaseIdentity.Product, int protocol = ReleaseIdentity.ControlProtocol)
     {
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "AssettoServer.exe"), "test server");
+        File.WriteAllText(Path.Combine(directory, ServerPayloadLocator.ExecutableName), "test server");
         File.WriteAllText(Path.Combine(directory, "race-control-server.json"), JsonSerializer.Serialize(new
         {
             product, version = version ?? ReleaseIdentity.Version, controlProtocol = protocol

@@ -24,7 +24,7 @@ public sealed class RaceGridInspectorTests
         Assert.That(inspector.ReadCached(track), Is.EqualTo(report));
 
         foreach (var input in new[] { track.FastLanePath, Path.Combine(track.RootPath, "track.kn5"),
-                     track.ModelsIniPath, Path.Combine(factory.PayloadRoot, "AssettoServer.exe"),
+                     track.ModelsIniPath, Path.Combine(factory.PayloadRoot, ServerPayloadLocator.ExecutableName),
                      Path.Combine(factory.PayloadRoot, "AssettoServer.dll") })
         {
             File.AppendAllText(input, "changed");

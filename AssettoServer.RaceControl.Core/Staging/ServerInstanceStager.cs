@@ -254,7 +254,7 @@ public sealed class ServerInstanceStager
         string current = _paths.WorkingInstanceDirectory;
         return new StagedInstance(
             current,
-            Path.Combine(current, "AssettoServer.exe"),
+            Path.Combine(current, ServerPayloadLocator.ExecutableName),
             PresetName,
             Path.Combine(current, "shutdown.signal"),
             rendered.EffectiveGrid.Count,
@@ -302,6 +302,8 @@ public sealed class ServerInstanceStager
             await using var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
             await using var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true);
             await input.CopyToAsync(output, cancellationToken);
+            if (!OperatingSystem.IsWindows() && relative == ServerPayloadLocator.ExecutableName)
+                File.SetUnixFileMode(destinationPath, File.GetUnixFileMode(destinationPath) | UnixFileMode.UserExecute);
             if (index % 20 == 0 || index + 1 == files.Length)
             {
                 progress?.Report(new("Copy", $"Copied {index + 1} of {files.Length} server files…", files.Length == 0 ? 0.6 : 0.6 * (index + 1) / files.Length));
@@ -427,7 +429,7 @@ public sealed class ServerInstanceStager
         var metadataOutput = Path.Combine(Path.GetDirectoryName(output)!, "fps-arena-generated.json");
         var startInfo = new ProcessStartInfo
         {
-            FileName = Path.Combine(root, "AssettoServer.exe"),
+            FileName = Path.Combine(root, ServerPayloadLocator.ExecutableName),
             WorkingDirectory = root,
             UseShellExecute = false,
             CreateNoWindow = true,

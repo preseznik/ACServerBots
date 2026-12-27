@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using AssettoServer.RaceControl.Core.Configuration;
+using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.Shared.Model;
@@ -17,7 +18,7 @@ public sealed class RaceControlValidator
         ErrorIf(messages, string.IsNullOrWhiteSpace(preset.Name), "Name", "Give this event a name.");
         ErrorIf(messages, !Directory.Exists(preset.AssettoCorsaRoot), "AssettoCorsaRoot", "Assetto Corsa installation was not found.");
         ErrorIf(messages, !Directory.Exists(preset.ServerPayloadPath), "ServerPayloadPath", "Published AssettoServer payload was not found.");
-        ErrorIf(messages, !File.Exists(Path.Combine(preset.ServerPayloadPath, "AssettoServer.exe")), "ServerPayloadPath", "The payload does not contain AssettoServer.exe.");
+        ErrorIf(messages, !File.Exists(Path.Combine(preset.ServerPayloadPath, ServerPayloadLocator.ExecutableName)), "ServerPayloadPath", $"The payload does not contain {ServerPayloadLocator.ExecutableName}.");
 
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild)
         {

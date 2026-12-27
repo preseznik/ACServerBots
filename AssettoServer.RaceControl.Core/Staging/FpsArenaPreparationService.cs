@@ -24,9 +24,9 @@ public sealed class FpsArenaPreparationService
             throw new ArgumentException("The FPS preparation track does not match the selected preset.",
                 nameof(track));
 
-        string executable = Path.Combine(preset.ServerPayloadPath, "AssettoServer.exe");
+        string executable = Path.Combine(preset.ServerPayloadPath, ServerPayloadLocator.ExecutableName);
         if (!File.Exists(executable))
-            throw new FileNotFoundException("Published AssettoServer.exe was not found.", executable);
+            throw new FileNotFoundException($"Published {ServerPayloadLocator.ExecutableName} was not found.", executable);
 
         if (AssettoServer.Release.ReleaseIdentity.IsReleaseBuild)
             await ComponentInstaller.ValidateServerBinaryAsync(preset.ServerPayloadPath, cancellationToken);

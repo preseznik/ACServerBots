@@ -50,6 +50,10 @@ public sealed class ServerInstanceStagerTests
             new ServerConfigurationRenderer());
 
         var instance = await stager.StageAsync(preset, factory.Scan());
+        Assert.That(Path.GetFileName(instance.ExecutablePath), Is.EqualTo(
+            OperatingSystem.IsWindows() ? "AssettoServer.exe" : "AssettoServer"));
+        if (OperatingSystem.IsLinux())
+            Assert.That(File.GetUnixFileMode(instance.ExecutablePath).HasFlag(UnixFileMode.UserExecute), Is.True);
         var recent = new InstanceCatalog(new RaceControlPaths(factory.DataRoot)).List();
 
         var presetRoot = Path.Combine(instance.RootPath, "presets", ServerInstanceStager.PresetName);
@@ -118,7 +122,7 @@ public sealed class ServerInstanceStagerTests
             Assert.That(File.Exists(Path.Combine(archive, "logs", "server.txt")), Is.True);
             Assert.That(File.Exists(Path.Combine(archive, "race-control-live", "results",
                 "race-20261110-200000-session2.json")), Is.True, "real race results must be kept in History");
-            Assert.That(File.Exists(Path.Combine(archive, "AssettoServer.exe")), Is.False,
+            Assert.That(File.Exists(Path.Combine(archive, ServerPayloadLocator.ExecutableName)), Is.False,
                 "compact history must not duplicate the standalone server payload");
             Assert.That(File.Exists(Path.Combine(archive, "support.dll")), Is.False);
             Assert.That(restoredSamples, Is.EqualTo("sample-one\nsample-two\n"));
@@ -193,7 +197,7 @@ public sealed class ServerInstanceStagerTests
         var track = catalog.Tracks.Single();
 
         var initial = PreparedPhysicsAssetCache.GetFpsPaths(paths, preset, track);
-        File.AppendAllText(Path.Combine(factory.PayloadRoot, "AssettoServer.exe"), " rebuilt");
+        File.AppendAllText(Path.Combine(factory.PayloadRoot, ServerPayloadLocator.ExecutableName), " rebuilt");
         var afterServerRebuild = PreparedPhysicsAssetCache.GetFpsPaths(paths, preset, track);
         preset.Fps.ArenaBoundsPaddingMeters = 20;
         var afterPaddingChange = PreparedPhysicsAssetCache.GetFpsPaths(paths, preset, track);
@@ -225,7 +229,7 @@ public sealed class ServerInstanceStagerTests
         var entries = archive.Entries.Select(entry => entry.FullName).ToArray();
         Assert.Multiple(() =>
         {
-            Assert.That(entries, Does.Contain("AssettoServer.exe"));
+            Assert.That(entries, Does.Contain(ServerPayloadLocator.ExecutableName));
             Assert.That(entries, Does.Contain("support.dll"));
             Assert.That(entries, Does.Contain("race-control-instance.json"));
             Assert.That(entries, Does.Contain("presets/race-control/server_cfg.ini"));

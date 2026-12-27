@@ -1,3 +1,4 @@
+using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Runtime;
 using NUnit.Framework;
 
@@ -13,14 +14,14 @@ public sealed class ServerProcessControllerTests
         Assert.Multiple(() =>
         {
             Assert.That(ServerProcessController.IsOwnedServerExecutable(
-                Path.Combine(instances, "race-123", "AssettoServer.exe"), instances), Is.True);
+                Path.Combine(instances, "race-123", ServerPayloadLocator.ExecutableName), instances), Is.True);
             Assert.That(ServerProcessController.IsOwnedServerExecutable(
                 Path.Combine(instances, "race-123", "unrelated.exe"), instances), Is.False);
             Assert.That(ServerProcessController.IsOwnedServerExecutable(
-                Path.Combine(Path.GetDirectoryName(instances)!, "Instances-old", "race-123", "AssettoServer.exe"),
+                Path.Combine(Path.GetDirectoryName(instances)!, "Instances-old", "race-123", ServerPayloadLocator.ExecutableName),
                 instances), Is.False, "a path-prefix match must not claim a server outside the owned directory");
             Assert.That(ServerProcessController.IsOwnedServerExecutable(
-                Path.Combine(Path.GetTempPath(), "Content Manager", "AssettoServer.exe"), instances), Is.False,
+                Path.Combine(Path.GetTempPath(), "Content Manager", ServerPayloadLocator.ExecutableName), instances), Is.False,
                 "Content Manager or manually launched servers must not be terminated");
         });
     }

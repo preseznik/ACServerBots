@@ -65,7 +65,7 @@ internal static class PreparedPhysicsAssetCache
     private static List<string> GetRaceTrackInputs(AcTrackLayout track, string server)
     {
         var inputs = GetTrackModelInputs(track);
-        inputs.Add(Path.Combine(server, "AssettoServer.exe"));
+        inputs.Add(Path.Combine(server, ServerPayloadLocator.ExecutableName));
         inputs.Add(Path.Combine(server, "AssettoServer.dll"));
         inputs.Add(track.FastLanePath);
         if (track.TrackId.Equals("ks_nordschleife", StringComparison.OrdinalIgnoreCase)
