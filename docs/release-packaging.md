@@ -1,23 +1,25 @@
 # Release packaging
 
-Version **0.1.24** builds from the published 0.1.23 baseline.
+Version **0.1.25** builds from the published 0.1.24 baseline.
 FPS content uses **client pack 60** and **map pack 2**, including six maps.
 The launcher and server share version
 metadata in `Release/Release.props`.
 
-Build all Windows x64 artifacts with:
+Build the Windows release and both [dedicated x64 previews](../AssettoServer.RaceControl.Dedicated/README.md) using PowerShell 7, Python 3.11+, the .NET 10 SDK and Inno Setup 7. Omit `-IncludeDedicated` for the desktop release alone.
 
 ```powershell
-pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1
+pwsh -NoProfile -File tools/Build-RaceControlRelease.ps1 -IncludeDedicated
 ```
 
-Output directory for this build is `dist/v0.1.24/`. An existing version directory is never overwritten.
+Output directory for this build is `dist/v0.1.25/`. An existing version directory is never overwritten.
 `-LocalReview` produces a local-only package. The default public build checks the
 Ghost redistribution record in the Modern asset manifest.
 The builder retains isolated staging under .artifacts for inspection, packages
 the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
+
+Race Control 0.1.25 adds dedicated LAN hosts on Linux and Windows, authenticated Web GUI controls, racing preset and grid editing, and dedicated content imports. It also stages track checksums and updates YamlDotNet and System.Text.Json. The FPS client and map packs are unchanged.
 
 Race Control 0.1.24 adds [unpacked car physics](race-control.md) to the launcher and server. Install both components together and stage the event again. The server verifies the staged data folder, and reviewed event ZIPs include the generated visual index. The FPS client and map packs are unchanged.
 

@@ -267,7 +267,7 @@ in-flight dashboard requests and asynchronously stops Kestrel before WPF exits; 
 UI dispatcher waiting for a request which is itself waiting on that dispatcher. This prevents the
 headless `AssettoServer Race Control.exe` process and port `8772` listener from surviving the window.
 
-The Web GUI provides an **Overview** of the event (track picture and outline, the cars with their skin previews, the teams and the entry list from the desktop Grid, with connected players' names), launcher and server state, responsive desktop/mobile views, the authoritative live race or match map, real participant names and results, guarded server/session start, stop, and restart actions, and the **Players** page for event registration. Preset authoring remains in the desktop launcher. The browser reads the same `state.json` and `track.json` files used by the desktop Live view; it does not infer positions from carrier cars or client visuals.
+The Web GUI provides an **Overview** of the event (track picture and outline, the cars with their skin previews, the teams and the entry list from the desktop Grid, with connected players' names), launcher and server state, responsive desktop/mobile views, the authoritative live race or match map, real participant names and results, guarded server/session start, stop, and restart actions, and the **Players** page for event registration. Administrators can edit LAN racing presets, configure the grid and browse installed cars and tracks. Save a draft while the current session runs. Stop the server before applying a saved preset or rescanning content. [Dedicated hosts on Windows and Linux](../AssettoServer.RaceControl.Dedicated/README.md) can also install new car and track ZIPs. The browser reads the same `state.json` and `track.json` files used by the desktop Live view; it does not infer positions from carrier cars or client visuals.
 
 The listener accepts loopback, a specific RFC1918 private IPv4 address, or a VPN overlay address (`100.64.0.0/10`, e.g. Tailscale). It never binds to `0.0.0.0` or a public address, publishes no saved game/admin passwords, sends no permissive CORS headers, and denies framing.
 
@@ -281,7 +281,7 @@ Steam sign-in uses Steam's OpenID: the browser goes to steamcommunity.com and re
 
 The Admin page shows server state, connected players and bots, session expiration and the last 20 administrative actions. Start, stop and restart controls operate on the active event. Server control requests need an authenticated session and its matching control token. Local key and code sign-ins are limited to eight attempts per minute. For a headless Windows or Linux host, see the [dedicated server guide](../AssettoServer.RaceControl.Dedicated/README.md).
 
-The versioned routes are `/api/v1/health`, `/api/v1/status`, `/api/v1/track`, `/api/v1/actions/{action}`, `/api/v1/environment`, `/api/v1/me`, `/api/v1/event` and `/api/v1/registration`, plus `/api/v1/admin`, `/auth/admin`, `/auth/steam/login`, `/auth/steam/callback` and `/auth/logout` for sign-in.
+The versioned routes are `/api/v1/health`, `/api/v1/status`, `/api/v1/track`, `/api/v1/actions/{action}`, `/api/v1/environment`, `/api/v1/editor`, `/api/v1/editor/{operation}`, `/api/v1/content`, `/api/v1/me`, `/api/v1/event` and `/api/v1/registration`, plus `/api/v1/admin`, `/auth/admin`, `/auth/steam/login`, `/auth/steam/callback` and `/auth/logout` for sign-in.
 
 ## Player registration
 

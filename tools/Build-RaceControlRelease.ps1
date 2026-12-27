@@ -2,6 +2,7 @@
 param(
     [string]$InnoCompiler = (Join-Path $env:LOCALAPPDATA 'Programs/Inno Setup 7/ISCC.exe'),
     [string]$OutputRoot = 'dist',
+    [switch]$IncludeDedicated,
     [switch]$LocalReview
 )
 $ErrorActionPreference = 'Stop'
@@ -94,6 +95,7 @@ $modified = if ($hasGit) { [bool](& git -C $repo status --porcelain) } else { $t
 $release = [ordered]@{ product='preseznik/ACServerBots'; version=$version; runtime='win-x64'; sourceCommit=$commit; workingTreeModified=$modified; localReview=[bool]$LocalReview; fpsPackVersion=$packVersion; mapsPackVersion=$mapPackVersion; maps=$mapManifest.maps; controlProtocol=1 }
 Save-Json (Join-Path $launcher 'release-build.json') $release
 $buildModeArgument = if ($LocalReview) { ' -LocalReview' } else { '' }
+if ($IncludeDedicated) { $buildModeArgument += ' -IncludeDedicated' }
 $reviewNotice = if ($LocalReview) { 'Local review package. This build does not confirm asset redistribution rights.' } else { '' }
 $readme = @"
 AssettoServer Race Control $version - Windows x64 preview
@@ -151,6 +153,7 @@ Source: RaceControl-$version-Source.zip accompanies this release and contains
 the matching modified source, assets and build scripts. Build with .NET 10 SDK
 (the server targets .NET 9), PowerShell 7 and Inno Setup 7:
 pwsh -NoProfile -File tools\Build-RaceControlRelease.ps1$buildModeArgument
+The dedicated packages also require Python 3.11+ at build time.
 Retain LICENSE, THIRD_PARTY_NOTICES.md and individual asset attributions.
 Before public distribution, publish the matching source and binaries together.
 
@@ -176,6 +179,22 @@ $names = [ordered]@{
     fps = "RaceControl-$version-FPS-client-v$packVersion.zip"
     maps = "RaceControl-$version-FPS-maps-v$mapPackVersion.zip"
     source = "RaceControl-$version-Source.zip"
+}
+if ($IncludeDedicated) {
+    Write-Host 'Packaging Windows and Linux dedicated hosts...'
+    $dedicated = Join-Path $stage 'dedicated-win'
+    $hostProject = Join-Path $repo 'AssettoServer.RaceControl.Dedicated'
+    & dotnet publish $hostProject -c Release -r win-x64 --self-contained true -o (Join-Path $dedicated 'host') -v quiet -p:PublishSingleFile=false -p:ExternalFpsAssets=true -p:DebugType=None -p:DebugSymbols=false
+    if ($LASTEXITCODE) { throw 'Windows dedicated host build failed.' }
+    Copy-Tree (Join-Path $full 'lib\Server') (Join-Path $dedicated 'server')
+    Copy-Item -LiteralPath (Join-Path $hostProject 'README.md'),(Join-Path $repo 'LICENSE'),(Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination $dedicated
+    $names.dedicatedWindows = "RaceControl-Dedicated-$version-preview-win-x64.zip"
+    Write-Zip $dedicated (Join-Path $assets $names.dedicatedWindows)
+
+    & python (Join-Path $repo 'tools/build-race-control-linux.py') $assets
+    if ($LASTEXITCODE) { throw 'Linux dedicated host build failed.' }
+    $names.dedicatedLinux = "RaceControl-Dedicated-$version-preview-linux-x64.tar.gz"
+    $names.dedicatedLinuxChecksum = $names.dedicatedLinux + '.sha256'
 }
 Write-Host 'Creating portable and client archives...'
 Write-Zip $full (Join-Path $assets $names.full)

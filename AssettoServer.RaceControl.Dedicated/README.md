@@ -1,6 +1,21 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Local proof of concept based on Race Control 0.1.24. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. It accepts LAN presets only. The desktop launcher and dedicated host share staging and process management. The published Windows release is unchanged.
+Race Control 0.1.25 dedicated server preview for LAN races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. It accepts LAN presets only. The desktop launcher and dedicated host share staging and process management.
+
+## Windows x64 dedicated package
+
+Extract the dedicated ZIP into a new directory. It includes both the host and the matching server. Supply a LAN racing preset JSON saved with the 0.1.25 desktop launcher and a private AC content copy. Keep the state directory separate and empty on first launch. From the extracted directory in PowerShell 7, run
+
+```powershell
+$env:ASRC_WEB_ADMIN_KEY = Read-Host 'Admin key' -MaskInput
+try {
+    .\host\RaceControl.Dedicated.exe C:\Racing\event.json C:\Racing\ac .\server C:\Racing\state --web 8772
+} finally {
+    Remove-Item Env:ASRC_WEB_ADMIN_KEY
+}
+```
+
+Generate and save a random 64-character hexadecimal key before starting. Open `http://127.0.0.1:8772/` and sign in under **Admin**. For a graphical installation, use the separate Windows Setup or Full package.
 
 ## Linux x64 package
 
@@ -13,7 +28,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.24-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.25-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" "$HOME/event.json" "$HOME/ac"
