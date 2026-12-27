@@ -5,7 +5,7 @@ using AssettoServer.RaceControl.Core.Validation;
 namespace AssettoServer.RaceControl.Core.Web;
 
 /// <param name="AdminSteamIds">
-/// SteamID64s that get admin controls when signed in from another device. The host PC itself is always admin.
+/// Verified SteamID64s allowed to administer the event over loopback or a private VPN.
 /// </param>
 public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddress, int Port,
     IReadOnlyCollection<string>? AdminSteamIds = null)
@@ -25,7 +25,7 @@ public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddres
         }
 
         // Loopback, LAN or a VPN overlay such as Tailscale: never the 0.0.0.0 wildcard or a public address.
-        // Controls are admin-only (host PC or listed Steam IDs); other devices can only watch and register.
+        // The listener also serves spectators. Administrative access requires a separate sign-in.
         if (!IPAddress.TryParse(BindAddress, out var address)
             || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork
             || !RaceControlValidator.TryHostAddress(address.ToString(), out _, out _))

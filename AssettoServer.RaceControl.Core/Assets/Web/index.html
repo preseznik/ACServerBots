@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AssettoServer Race Control</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2310151a'/%3E%3Cpath d='M4 26L14 6h6l8 20h-6l-6-13-6 13z' fill='%23ef353b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -21,6 +22,7 @@
     <aside class="sidebar" aria-label="Primary navigation">
       <button class="nav-item" data-view="overview"><span aria-hidden="true">◫</span>OVERVIEW</button>
       <button class="nav-item active" data-view="live"><span aria-hidden="true">◉</span>LIVE SESSION</button>
+      <button class="nav-item" data-view="admin"><span aria-hidden="true">◇</span>ADMIN</button>
       <button class="nav-item" data-view="presets"><span aria-hidden="true">▱</span>PRESETS</button>
       <button class="nav-item" data-view="players"><span aria-hidden="true">♙</span>PLAYERS</button>
       <button class="nav-item" data-view="settings"><span aria-hidden="true">⚙</span>SETTINGS</button>
@@ -69,8 +71,8 @@
               <button class="action" id="copy-join-address" type="button" title="IP and HTTP port for Content Manager's direct join">COPY ADDRESS</button>
               <button class="action" id="copy-join-link" type="button" title="acmanager:// link that opens Content Manager's join dialog (no password included)">COPY CM LINK</button>
             </div>
-            <p id="viewer-note" class="control-status" hidden>Server and race controls are for the host. Sign in on the Players page to register for the event.</p>
-            <p id="launcher-status" class="control-status">Connecting to the desktop launcher…</p>
+            <p id="viewer-note" class="control-status" hidden>Sign in on the Admin page to control the server.</p>
+            <p id="launcher-status" class="control-status">Connecting to Race Control…</p>
           </section>
 
           <details id="environment-panel" class="panel collapsible" open hidden>
@@ -203,9 +205,58 @@
         </div>
       </section>
 
+      <section id="view-admin" class="view">
+        <div class="page-heading">
+          <div><p class="eyebrow">RACE CONTROL</p><h1>ADMIN</h1></div>
+          <button class="action" id="admin-logout" hidden>SIGN OUT</button>
+        </div>
+        <article class="panel detail-card admin-login" id="admin-login">
+          <h2>ADMINISTRATOR SIGN-IN</h2>
+          <p id="admin-help" class="muted">Checking access…</p>
+          <form id="admin-form" class="registration-form" hidden>
+            <input type="text" autocomplete="username" value="Operator" hidden readonly>
+            <label id="admin-label" for="admin-secret">ADMIN KEY</label>
+            <input id="admin-secret" type="password" maxlength="64" required autocomplete="off" spellcheck="false">
+            <button type="submit" class="action primary">SIGN IN</button>
+          </form>
+          <p id="admin-error" role="alert"></p>
+        </article>
+        <div id="admin-console" hidden>
+          <div class="metric-grid">
+            <article class="metric"><span id="admin-host-type">HOST</span><strong id="admin-host">—</strong></article>
+            <article class="metric"><span>WEB UPTIME</span><strong id="admin-uptime">—</strong></article>
+            <article class="metric"><span>SERVER</span><strong id="admin-state">—</strong></article>
+            <article class="metric"><span>PLAYERS / BOTS</span><strong id="admin-grid">—</strong></article>
+            <article class="metric"><span>ACCESS EXPIRES</span><strong id="admin-expires">—</strong></article>
+          </div>
+          <section class="panel">
+            <div class="panel-heading"><h2 id="admin-event"></h2><span id="admin-track"></span></div>
+            <div class="admin-actions">
+              <div class="control-group">
+                <h2>SERVER</h2>
+                <button class="action primary" data-action="launch-server">START SERVER</button>
+                <button class="action" data-action="restart-server">RESTART SERVER</button>
+                <button class="action" data-action="stop-server">STOP SERVER</button>
+              </div>
+              <div class="control-group">
+                <h2>SESSION</h2>
+                <button class="action primary" data-action="start-session">START SESSION</button>
+                <button class="action" data-action="restart-session">RESTART SESSION</button>
+                <button class="action" data-action="stop-session">STOP SESSION</button>
+              </div>
+            </div>
+            <p class="control-status" id="admin-status" role="status"></p>
+          </section>
+          <section class="panel admin-history">
+            <div class="panel-heading"><h2>RECENT ADMIN ACTIVITY</h2><span>Last 20 actions</span></div>
+            <ol id="admin-actions"></ol>
+          </section>
+        </div>
+      </section>
+
       <section id="view-settings" class="view">
         <div class="page-heading"><div><p class="eyebrow">WEB GUI</p><h1>SETTINGS</h1></div></div>
-        <article class="panel placeholder"><h2>LISTENER</h2><dl><dt>Address</dt><dd id="settings-address">—</dd><dt>Your access</dt><dd id="settings-role">—</dd><dt>API</dt><dd>Version 1</dd></dl><p>Enablement, bind address, and port are configured in the desktop launcher under <strong>Settings → Web GUI</strong>. Changes restart this listener without changing the game-server ports. Admins are this PC and the Steam IDs listed there; everyone else can watch and register.</p></article>
+        <article class="panel placeholder"><h2>LISTENER</h2><dl><dt>Address</dt><dd id="settings-address">—</dd><dt>Your access</dt><dd id="settings-role">—</dd><dt>API</dt><dd>Version 1</dd></dl><p>Enablement, bind address, and port are configured in the desktop launcher under <strong>Settings → Web GUI</strong>. Changes restart this listener without changing the game-server ports. Dedicated hosts configure this listener at startup. Use Admin to sign in.</p></article>
       </section>
     </main>
   </div>

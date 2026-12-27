@@ -27,6 +27,7 @@ public partial class App : Application
     public PlayerRegistrationStore Registrations { get; private set; } = null!;
     public string DataRoot => _paths.DataRoot;
     public string WebDashboardStatus { get; private set; } = "Not started";
+    public string? IssueWebAdminCode() => _webServer?.IssueDesktopCode();
     public string WebDashboardUrl => WebOptions.BrowserUrl;
 
     private RaceControlWebServerOptions WebOptions => new(

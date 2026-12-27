@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Security.Cryptography;
 using AssettoServer.RaceControl.Core.Configuration;
 
@@ -11,11 +10,11 @@ public enum WebRole
     Visitor,
     /// <summary>Signed in with Steam: can register for the event.</summary>
     Player,
-    /// <summary>The host PC, or a listed admin Steam ID: full controls.</summary>
+    /// <summary>An authenticated operator or listed Steam administrator.</summary>
     Admin,
 }
 
-public sealed record WebSession(string Id, string SteamId, string CsrfToken, DateTimeOffset ExpiresAt);
+public sealed record WebSession(string Id, string? SteamId, string CsrfToken, DateTimeOffset ExpiresAt);
 
 public sealed record WebAccess(WebRole Role, WebSession? Session)
 {
@@ -24,15 +23,8 @@ public sealed record WebAccess(WebRole Role, WebSession? Session)
 
 public static class WebAccessPolicy
 {
-    /// <summary>
-    /// A browser on the host PC itself (loopback) is always admin, as before sign-in existed. Elsewhere a
-    /// signed-in Steam ID listed in Settings is admin, any other signed-in player is a player, and
-    /// everyone else is a visitor.
-    /// </summary>
-    public static WebRole Resolve(IPAddress? remoteAddress, string? steamId, IReadOnlyCollection<string> adminSteamIds)
+    public static WebRole Resolve(string? steamId, IReadOnlyCollection<string> adminSteamIds)
     {
-        if (remoteAddress is not null && IPAddress.IsLoopback(remoteAddress))
-            return WebRole.Admin;
         if (string.IsNullOrEmpty(steamId))
             return WebRole.Visitor;
         return adminSteamIds.Contains(steamId) ? WebRole.Admin : WebRole.Player;
@@ -55,12 +47,20 @@ public sealed class WebSessionStore
 
     public WebSessionStore(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
-    public WebSession Create(string steamId)
+    public WebSession Create(string steamId, bool admin = false)
     {
         if (!SteamIds.IsValid(steamId))
             throw new ArgumentException("Not a SteamID64.", nameof(steamId));
+        return Add(steamId, admin ? AdminLifetime : SessionLifetime);
+    }
+
+    internal static readonly TimeSpan AdminLifetime = TimeSpan.FromHours(2);
+    internal WebSession CreateOperator() => Add(null, AdminLifetime);
+
+    private WebSession Add(string? steamId, TimeSpan lifetime)
+    {
         Prune();
-        var session = new WebSession(NewToken(), steamId, NewToken(), _time.GetUtcNow() + SessionLifetime);
+        var session = new WebSession(NewToken(), steamId, NewToken(), _time.GetUtcNow() + lifetime);
         _sessions[session.Id] = session;
         return session;
     }

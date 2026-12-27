@@ -192,3 +192,25 @@ dd { margin: 0; }
   .map-wrap { height: 360px; }
   dl { grid-template-columns: 110px 1fr; }
 }
+
+[hidden] { display: none !important; }
+.admin-login { max-width: 470px; }
+.admin-login .muted { line-height: 1.55; }
+#admin-error { color: #ff8588; margin: 0; }
+#admin-logout { width: auto; margin: 0; padding: 0 18px; }
+.admin-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-actions .control-group { border-bottom: 0; padding-bottom: 0; }
+.admin-history { margin-top: 14px; }
+#admin-actions { list-style: none; margin: 0; padding: 0 16px; }
+#admin-actions li { display: grid; grid-template-columns: 100px 1fr 1fr auto; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border-soft); font-size: 13px; overflow-wrap: anywhere; }
+#admin-actions li:first-child { border: 0; }
+#admin-actions span:first-child, #admin-actions span:nth-child(2) { color: var(--muted); }
+#admin-actions span:last-child { color: #7cd7a5; }
+#admin-actions li.rejected span:last-child { color: #ff8588; }
+#admin-event, #admin-track, #admin-status { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  #admin-console .metric:last-child { grid-column: 1 / -1; }
+  #admin-actions li { grid-template-columns: 1fr 1fr; }
+  .admin-actions .action { font-size: 11px; }
+  .admin-actions .control-group { padding: 12px 8px 0; }
+}

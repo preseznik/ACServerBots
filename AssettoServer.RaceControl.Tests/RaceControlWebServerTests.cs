@@ -67,6 +67,7 @@ public sealed class RaceControlWebServerTests
             new RaceControlWebServerOptions(true, "127.0.0.1", port), paths, control);
         await server.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(server.BrowserUrl) };
+        (await LoginAsync(client, server.IssueDesktopCode()!)).EnsureSuccessStatusCode();
 
         string index = await client.GetStringAsync("/");
         using JsonDocument status = JsonDocument.Parse(await client.GetStringAsync("api/v1/status"));
@@ -88,7 +89,7 @@ public sealed class RaceControlWebServerTests
             Assert.That(index, Does.Contain("id=\"preset-start-policy\""));
             Assert.That(index, Does.Contain("id=\"preset-mutators\""));
             Assert.That(index, Does.Contain("class=\"map-card panel collapsible\""));
-            Assert.That(status.RootElement.GetProperty("role").GetString(), Is.EqualTo("admin"), "the host PC is admin");
+            Assert.That(status.RootElement.GetProperty("role").GetString(), Is.EqualTo("admin"), "the authenticated operator is admin");
             Assert.That(status.RootElement.GetProperty("live").GetProperty("sequence").GetInt64(), Is.EqualTo(42));
             Assert.That(status.RootElement.GetProperty("launcher").GetProperty("eventName").GetString(), Is.EqualTo("Test Deathmatch"));
             Assert.That(status.RootElement.GetProperty("launcher").GetProperty("fpsMatchType").GetString(), Is.EqualTo("TDM"));
@@ -119,6 +120,7 @@ public sealed class RaceControlWebServerTests
             new RaceControlWebServerOptions(true, "127.0.0.1", port), paths, control);
         await server.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(server.BrowserUrl) };
+        (await LoginAsync(client, server.IssueDesktopCode()!)).EnsureSuccessStatusCode();
         using JsonDocument status = JsonDocument.Parse(await client.GetStringAsync("api/v1/status"));
         client.DefaultRequestHeaders.Add("X-ASRC-Control",
             status.RootElement.GetProperty("controlToken").GetString()!);
@@ -141,6 +143,74 @@ public sealed class RaceControlWebServerTests
 
         Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)),
             "A dashboard request must not retain the desktop process during shutdown");
+    }
+
+    private static async Task<HttpResponseMessage> LoginAsync(HttpClient client, string code)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "auth/admin");
+        request.Headers.Add("X-ASRC-Admin", code);
+        return await client.SendAsync(request);
+    }
+
+    [Test]
+    public async Task AdminAccessRequiresSignInAndSessionBoundControlToken()
+    {
+        using var factory = new TestContentFactory();
+        var paths = new RaceControlPaths(factory.DataRoot);
+        var control = new StubWebControl();
+        await using var server = new RaceControlWebServer(new(true, "127.0.0.1", ReserveLoopbackPort()), paths, control);
+        await server.StartAsync();
+        using var first = new HttpClient { BaseAddress = new Uri(server.BrowserUrl) };
+        using var second = new HttpClient { BaseAddress = first.BaseAddress };
+        using var status = JsonDocument.Parse(await first.GetStringAsync("api/v1/status"));
+        Assert.That(status.RootElement.GetProperty("role").GetString(), Is.EqualTo("visitor"));
+        Assert.That(status.RootElement.GetProperty("controlToken").GetString(), Is.Null);
+        Assert.That((await first.GetAsync("api/v1/admin")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        const string action = "api/v1/actions/stop-server";
+        Assert.That((await first.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        string code = server.IssueDesktopCode()!;
+        Assert.That((await LoginAsync(first, "bad")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        var login = await LoginAsync(first, code);
+        Assert.That(login.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(login.Headers.GetValues("Set-Cookie").Single().ToLowerInvariant(),
+            Does.Contain("httponly").And.Contain("samesite=strict"));
+        Assert.That((await LoginAsync(second, code)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await LoginAsync(second, server.IssueDesktopCode()!)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var auth = JsonDocument.Parse(await first.GetStringAsync("api/v1/status"));
+        var token = auth.RootElement.GetProperty("controlToken").GetString();
+        first.DefaultRequestHeaders.Add("X-ASRC-Control", token);
+        second.DefaultRequestHeaders.Add("X-ASRC-Control", token);
+        Assert.That((await second.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        first.DefaultRequestHeaders.Add("Origin", "https://other.invalid");
+        Assert.That((await first.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        first.DefaultRequestHeaders.Remove("Origin");
+        first.DefaultRequestHeaders.Add("X-Forwarded-For", "127.0.0.1");
+        Assert.That((await first.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        first.DefaultRequestHeaders.Remove("X-Forwarded-For");
+        Assert.That(control.LastAction, Is.Null);
+        Assert.That((await first.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        first.DefaultRequestHeaders.Add("X-ASRC-Session", token);
+        Assert.That((await first.PostAsync("auth/logout", null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await first.PostAsync(action, null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await first.GetAsync("api/v1/admin")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
+    public async Task DedicatedHostLimitsLoginAttemptsAndRejectsOtherHostnames()
+    {
+        using var factory = new TestContentFactory();
+        var paths = new RaceControlPaths(factory.DataRoot);
+        var config = new RaceControlWebServerOptions(true, "127.0.0.1", ReserveLoopbackPort());
+        await using var server = new RaceControlWebServer(config, paths, new StubWebControl(), adminKey: new string('a', 64));
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(server.BrowserUrl) };
+        client.DefaultRequestHeaders.Host = "other.invalid";
+        Assert.That((await client.GetAsync("api/v1/status")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        client.DefaultRequestHeaders.Host = null;
+        Assert.That(server.IssueDesktopCode(), Is.Null);
+        for (int i = 0; i < 8; i++)
+            Assert.That((await LoginAsync(client, "wrong")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await LoginAsync(client, new string('a', 64))).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
     }
 
     private static int ReserveLoopbackPort()

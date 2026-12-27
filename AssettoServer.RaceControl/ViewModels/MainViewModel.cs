@@ -38,7 +38,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly RaceControlValidator _validator = new();
     private readonly ServerConfigurationRenderer _renderer = new();
     private readonly CmPresetService _cmPresetService = new();
-    private readonly ServerProcessController _processController;
+    private readonly ServerManagementService _management;
+    private ServerProcessController _processController => _management.Process;
     private readonly CancellationTokenSource _liveMonitorCancellation = new();
     private readonly FpsArenaStore _fpsArenaStore;
     private PresetStore? _presetStore;
@@ -109,7 +110,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
-        _processController = new ServerProcessController(_paths.DownloadStatsDirectory);
+        _management = new ServerManagementService(_paths, _validator, _renderer);
         _diagnosticLog = new AdvancedDiagnosticLog(_paths);
         _selectedGridPopulationCategory = GridPopulationCategories[0];
         _catalogCache = new AcContentCatalogCache(_paths.CacheDirectory);
@@ -2382,10 +2383,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SimulationResults = null;
             RaceResults = null;
             MarkRaceResultsBaseline();
-            var liveClient = new LiveRaceControlClient(_lastInstance.RootPath);
-            _processController.Start(_lastInstance.ExecutablePath, _lastInstance.RootPath,
-                _lastInstance.PresetName, _lastInstance.ShutdownFilePath,
-                liveClient.ControlDirectory);
+            _management.Start();
             StatusText = confirmed.Internet
                 ? "Server started. Check Network for Steam, lobby and port status."
                 : $"Server is running on {confirmed.Address}:{confirmed.HttpPort}.";
@@ -2448,18 +2446,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ProgressValue = (update.Fraction ?? 0) * 100;
             AppendLog($"[{update.Stage}] {update.Message}");
         });
-        var stager = new ServerInstanceStager(_paths, _validator, _renderer);
-        async Task StopForRestartAsync()
-        {
-            // A manual stop while the replacement was being prepared must stay stopped.
-            if (!IsServerRunning || _lastInstance is null)
-                throw new OperationCanceledException();
-            await _processController.StopAsync(_lastInstance.ShutdownFilePath);
-        }
-
-        var instance = await stager.StageAsync(staging, _catalog, progress, startRequirement: requirement,
+        var instance = await _management.StageAsync(staging, _catalog, progress, startRequirement: requirement,
             reviewDownloads: items => DownloadReviewWindow.Review(items, ServerHosting.From(staging.Network)),
-            stopBeforeReplace: restart is null ? null : StopForRestartAsync);
+            restart: restart is not null);
         LogEntryList(instance, "generated");
         _stagedPreset = staging;
         CaptureLiveSlotRows(instance);
@@ -2479,7 +2468,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            await _processController.StopAsync(_lastInstance.ShutdownFilePath);
+            await _management.StopAsync();
             StatusText = "Server stopped.";
         }
         catch (Exception exception)
@@ -2538,7 +2527,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Trace($"plan=reuse reason={reason}");
                 LogEntryList(_lastInstance, "reused");
                 phase = "stop";
-                await _processController.StopAsync(_lastInstance.ShutdownFilePath);
+                await _management.StopAsync();
             }
             phase = "start";
             if (restartSimulation)
@@ -2546,14 +2535,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             InvalidateLiveTrackCache();
             // Keep the last race's results on screen; only races saved after the restart are new.
             MarkRaceResultsBaseline();
-            var liveClient = new LiveRaceControlClient(_lastInstance.RootPath);
-            _processController.Start(
-                _lastInstance.ExecutablePath,
-                _lastInstance.RootPath,
-                _lastInstance.PresetName,
-                _lastInstance.ShutdownFilePath,
-                liveClient.ControlDirectory,
-                restartSimulation ? CreateSimulationLaunchOptions(_lastInstance.RootPath) : null);
+            _management.Start(restartSimulation ? CreateSimulationLaunchOptions(_lastInstance.RootPath) : null);
             StatusText = restartSimulation ? "Race simulation restarted." : "Server restarted.";
             LiveControlStatus = "Waiting for restarted server telemetry…";
             SelectedPageIndex = 6;
@@ -2597,10 +2579,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             InvalidateLiveTrackCache();
             SimulationResults = null;
             RaceResults = null;
-            var liveClient = new LiveRaceControlClient(_lastInstance.RootPath);
-            _processController.Start(_lastInstance.ExecutablePath, _lastInstance.RootPath,
-                _lastInstance.PresetName, _lastInstance.ShutdownFilePath,
-                liveClient.ControlDirectory, CreateSimulationLaunchOptions(_lastInstance.RootPath));
+            _management.Start(CreateSimulationLaunchOptions(_lastInstance.RootPath));
             StatusText = $"Accelerated race simulation started with seed {SimulationSeed} "
                          + $"for {SimulationLimitValue} {SimulationLimitMode.ToLowerInvariant()}.";
             LiveControlStatus = "Waiting for simulation telemetry…";
@@ -2639,8 +2618,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         try
         {
-            var client = new LiveRaceControlClient(_lastInstance.RootPath);
-            _pendingLiveCommandId = await client.SendCommandAsync(command);
+            _pendingLiveCommandId = await _management.SendAsync(command);
             if (command == LiveRaceCommand.Restart)
                 InvalidateLiveTrackCache();
             string sessionKind = IsFpsMode ? "Match" : "Race";
@@ -3334,7 +3312,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _simulationTimeScaleUpdateCancellation?.Dispose();
         _liveMonitorCancellation.Cancel();
         _liveMonitorCancellation.Dispose();
-        _processController.Dispose();
+        _management.Dispose();
         GC.KeepAlive(_liveMonitorTask);
         GC.KeepAlive(_contentRefreshTask);
     }

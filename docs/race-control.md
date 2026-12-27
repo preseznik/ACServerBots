@@ -273,19 +273,21 @@ The listener accepts loopback, a specific RFC1918 private IPv4 address, or a VPN
 
 Access has three roles:
 
-- **Admin**: a browser on the host PC itself, or a device signed in through Steam with a SteamID64 listed under **Settings -> Web GUI -> Admins**. Only admins receive the per-process control token that server, race and environment actions require, and only admins see players' Steam IDs.
+- **Admin** can manage the server, race and environment and see player Steam IDs. A local browser starts as a visitor. With the desktop listener on loopback, click **WEB GUI** in the launcher and enter the one-time code on **Admin** within two minutes. An administrator listed under **Settings → Web GUI → Admins** can also sign in through Steam on loopback or a VPN overlay. Plain LAN connections have spectator and player access.
 - **Player**: anyone else signed in through Steam. Players can register for the event, update their entry or withdraw.
 - **Visitor**: not signed in. Visitors can watch the live view and sign in.
 
-Steam sign-in uses Steam's OpenID: the browser goes to steamcommunity.com and returns with a SteamID64 that Race Control confirms with Steam directly. No Steam password or Web API key passes through Race Control, but the host needs internet access. Sign-in sessions live in memory for up to seven days and end when the Web GUI restarts. The Web GUI is plain HTTP, so on a shared LAN someone watching the network could copy a signed-in session; Tailscale encrypts the traffic.
+Steam sign-in uses Steam's OpenID: the browser goes to steamcommunity.com and returns with a SteamID64 that Race Control confirms with Steam directly. No Steam password or Web API key passes through Race Control, but the host needs internet access. Administrator sessions last two hours and player sessions last up to seven days. Sign-out revokes the current session. Restarting the Web GUI ends all sessions. The Web GUI is plain HTTP, so on a shared LAN someone watching the network could copy a signed-in session; Tailscale encrypts the traffic.
 
-The versioned routes are `/api/v1/health`, `/api/v1/status`, `/api/v1/track`, `/api/v1/actions/{action}`, `/api/v1/environment`, `/api/v1/me`, `/api/v1/event` and `/api/v1/registration`, plus `/auth/steam/login`, `/auth/steam/callback` and `/auth/logout` for sign-in.
+The Admin page shows server state, connected players and bots, session expiration and the last 20 administrative actions. Start, stop and restart controls operate on the active event. Server control requests need an authenticated session and its matching control token. Local key and code sign-ins are limited to eight attempts per minute. For a headless Windows or Linux host, see the [dedicated server guide](../AssettoServer.RaceControl.Dedicated/README.md).
+
+The versioned routes are `/api/v1/health`, `/api/v1/status`, `/api/v1/track`, `/api/v1/actions/{action}`, `/api/v1/environment`, `/api/v1/me`, `/api/v1/event` and `/api/v1/registration`, plus `/api/v1/admin`, `/auth/admin`, `/auth/steam/login`, `/auth/steam/callback` and `/auth/logout` for sign-in.
 
 ## Player registration
 
 Players can sign up for a planned racing event on the Web GUI's **Players** page, and you assign them to cars on the Grid.
 
-1. Under **Settings -> Web GUI**, set the bind address to your LAN or Tailscale address so players can reach the page, and add your own SteamID64 under **Admins** if you want to run things from another device.
+1. Under **Settings -> Web GUI**, set the bind address to your LAN or Tailscale address so players can reach the page, and use Tailscale with your own SteamID64 under **Admins** for remote controls.
 2. On **Event & Content -> Player registration**, tick **Open registration in the Web GUI**. Optionally set the start date, the start time in 24-hour `HH:mm` (20:00 until you change it; `2030` and `20.30` also work) and a note (format, stint length, rules). Save the preset to keep these settings.
 3. Send players the Web GUI address. On **Players** they choose **Sign in through Steam**, then enter the name to show on the grid, an optional team name and a preferred car from the event's grid. They can update or withdraw while registration is open. Players who enter the same team name share one car.
 4. On the **Grid** tab, each row's **Registered player** list shows everyone who signed up and where they are. Picking a player puts them in that row: it fills **Drivers (Steam IDs)**, the driver name (the team name for a team car) and the team. Teammates with the same team name come along, and a player moved from another row frees that row again. The **Registrations** panel below the grid opens by itself when the first player signs up. There, **Auto-assign everyone** gives each player or team without a car a free row, preferring the car they asked for; spectator rows and rows that already have Steam IDs are left alone. **Remove registration** deletes an entry.
@@ -349,7 +351,7 @@ When a simulation completes, reaches its limit, or is stopped, the map is covere
 
 Takeover remains subject to the prepared physical track. If manual steering leaves all drivable geometry, the authoritative physics world immediately resets the car to a supported course position. A missing surface is never treated as a valid continuation at the falling body's current height.
 
-Live control remains independent of AssettoServer's LAN HTTP port. Race Control passes a private directory inside the staged instance; AssettoServer writes `state.json` and `track.json` there and consumes single-use command files from `commands`. The optional Race Control Web GUI is a separate launcher-owned listener with its own bind address, port, and local-owner safety boundary described above.
+Live control remains independent of AssettoServer's LAN HTTP port. Race Control passes a private directory inside the staged instance; AssettoServer writes `state.json` and `track.json` there and consumes single-use command files from `commands`. The optional Race Control Web GUI is a separate launcher-owned listener with its own bind address, port, and authenticated control policy described above.
 
 The working instance directory is deliberately reused between launches. The live viewer therefore keys its track cache by both launch generation and the `track.json` file revision, and ignores empty or partial maps until a renderable replacement appears. Switching event mode, staging, launching, or restarting invalidates the cached map so both the top-down and takeover views rebuild from the current event.
 

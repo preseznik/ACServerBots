@@ -15,6 +15,7 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
 
     public ServerProcessState State { get; private set; } = ServerProcessState.Stopped;
     public int? ProcessId => _process is { HasExited: false } ? _process.Id : null;
+    public int? LastExitCode { get; private set; }
     public bool IsSimulation { get; private set; }
 
     public void Start(string executablePath, string workingDirectory, string presetName,
@@ -42,6 +43,7 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
         if (downloadStatsDirectory != null && raceControlDirectory != null && simulation == null)
             startInfo.Environment[DownloadReceipt.DirectoryVariable] = downloadStatsDirectory;
 
+        LastExitCode = null;
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         _process.OutputDataReceived += OnOutput;
         _process.ErrorDataReceived += OnOutput;
@@ -58,6 +60,13 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
         IsSimulation = simulation != null;
         ChangeState(ServerProcessState.Running);
         LogReceived?.Invoke(this, $"{(IsSimulation ? "Simulation" : "Server")} started (PID {_process.Id}).");
+        // A fast startup failure may have raised Exited before we set the running state.
+        if (_process.HasExited && State == ServerProcessState.Running)
+        {
+            LastExitCode = _process.ExitCode;
+            IsSimulation = false;
+            ChangeState(ServerProcessState.Stopped);
+        }
     }
 
     public async Task StopAsync(string shutdownFilePath, TimeSpan? timeout = null)
@@ -202,6 +211,7 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
         LogReceived?.Invoke(this, $"Server exited{(exitCode is null ? string.Empty : $" with code {exitCode}")}.");
         if (ReferenceEquals(_process, exitedProcess))
         {
+            LastExitCode = exitCode;
             IsSimulation = false;
             ChangeState(ServerProcessState.Stopped);
         }

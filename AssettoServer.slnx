@@ -1,6 +1,7 @@
 ﻿<Solution>
   <Project Path="AssettoServer.Shared\AssettoServer.Shared.csproj" />
   <Project Path="AssettoServer.RaceControl.Core\AssettoServer.RaceControl.Core.csproj" />
+  <Project Path="AssettoServer.RaceControl.Dedicated\AssettoServer.RaceControl.Dedicated.csproj" />
   <Project Path="AssettoServer.RaceControl.Tests\AssettoServer.RaceControl.Tests.csproj" />
   <Project Path="AssettoServer.RaceControl\AssettoServer.RaceControl.csproj" />
   <Project Path="AssettoServer.Tests\AssettoServer.Tests.csproj" />

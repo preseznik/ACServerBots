@@ -162,15 +162,14 @@ public sealed class PlayerRegistrationTests
     // ---- Steam sign-in, sessions and roles ----
 
     [Test]
-    public void Roles_HostPcIsAdminListedIdsAreAdminOthersArePlayersOrVisitors()
+    public void Roles_OnlyListedVerifiedSteamIdsAreAdmins()
     {
-        var lan = IPAddress.Parse("192.168.1.30");
         Assert.Multiple(() =>
         {
-            Assert.That(WebAccessPolicy.Resolve(IPAddress.Loopback, null, []), Is.EqualTo(WebRole.Admin));
-            Assert.That(WebAccessPolicy.Resolve(lan, null, [Alice]), Is.EqualTo(WebRole.Visitor));
-            Assert.That(WebAccessPolicy.Resolve(lan, Bob, [Alice]), Is.EqualTo(WebRole.Player));
-            Assert.That(WebAccessPolicy.Resolve(lan, Alice, [Alice]), Is.EqualTo(WebRole.Admin));
+            Assert.That(WebAccessPolicy.Resolve(null, []), Is.EqualTo(WebRole.Visitor));
+            Assert.That(WebAccessPolicy.Resolve(null, [Alice]), Is.EqualTo(WebRole.Visitor));
+            Assert.That(WebAccessPolicy.Resolve(Bob, [Alice]), Is.EqualTo(WebRole.Player));
+            Assert.That(WebAccessPolicy.Resolve(Alice, [Alice]), Is.EqualTo(WebRole.Admin));
         });
     }
 
@@ -262,13 +261,13 @@ public sealed class PlayerRegistrationTests
         using var callbackRequest = new HttpRequestMessage(HttpMethod.Get, $"auth/steam/callback?{query}");
         callbackRequest.Headers.Add("Cookie", $"asrc_signin={state}");
         var callback = await client.SendAsync(callbackRequest);
-        string sessionId = CookieValue(callback, "asrc_session");
+        string sessionId = CookieValue(callback, server.SessionCookie);
 
         using var replayRequest = new HttpRequestMessage(HttpMethod.Get, $"auth/steam/callback?{query}");
         replayRequest.Headers.Add("Cookie", $"asrc_signin={state}");
         var replay = await client.SendAsync(replayRequest);
 
-        client.DefaultRequestHeaders.Add("Cookie", $"asrc_session={sessionId}");
+        client.DefaultRequestHeaders.Add("Cookie", $"{server.SessionCookie}={sessionId}");
         using var me = JsonDocument.Parse(await client.GetStringAsync("api/v1/me"));
         string sessionToken = me.RootElement.GetProperty("sessionToken").GetString()!;
 
@@ -296,7 +295,7 @@ public sealed class PlayerRegistrationTests
             var row = eventView.RootElement.GetProperty("roster")[0];
             Assert.That(row.GetProperty("isYou").GetBoolean(), Is.True);
             Assert.That(row.GetProperty("preferredCar").GetString(), Is.EqualTo("BMW M3 E30"));
-            Assert.That(row.GetProperty("steamId").GetString(), Is.EqualTo(Alice), "the host PC is admin and sees Steam IDs");
+            Assert.That(row.GetProperty("steamId").GetString(), Is.Null, "a local player is not an administrator");
             Assert.That(closed.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
             Assert.That(withdrawn.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(store.List(control.Info.PresetId), Is.Empty);

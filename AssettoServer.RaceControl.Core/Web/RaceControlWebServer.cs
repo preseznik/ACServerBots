@@ -14,12 +14,12 @@ using Microsoft.Extensions.Logging;
 
 namespace AssettoServer.RaceControl.Core.Web;
 
-public sealed class RaceControlWebServer : IAsyncDisposable
+public sealed partial class RaceControlWebServer : IAsyncDisposable
 {
     public const int ApiVersion = 1;
     private const string ControlHeader = "X-ASRC-Control";
     private const string SessionHeader = "X-ASRC-Session";
-    internal const string SessionCookie = "asrc_session";
+    internal string SessionCookie => $"asrc_session_{_options.Port}";
     private const string SignInCookie = "asrc_signin";
     private const string AccessKey = "asrc.access";
     private const string CallbackPath = "/auth/steam/callback";
@@ -31,15 +31,18 @@ public sealed class RaceControlWebServer : IAsyncDisposable
     private readonly SteamOpenId _steam;
     private readonly HttpClient? _ownedSteamHttp;
     private readonly Action<string>? _log;
-    private readonly string _controlToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     private readonly SemaphoreSlim _actionLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
     private WebApplication? _application;
 
     public RaceControlWebServer(RaceControlWebServerOptions options, RaceControlPaths paths,
         IRaceControlWebControl control, Action<string>? log = null,
-        PlayerRegistrationStore? registrations = null, HttpClient? steamHttp = null, WebSessionStore? sessions = null)
+        PlayerRegistrationStore? registrations = null, HttpClient? steamHttp = null, WebSessionStore? sessions = null,
+        string? adminKey = null)
     {
+        if (adminKey != null && (adminKey.Length != 64 || !adminKey.All(Uri.IsHexDigit)))
+            throw new ArgumentException("Expected a 32-byte administrator key in hex.", nameof(adminKey));
+        _adminKey = adminKey;
         _options = options;
         _paths = paths;
         _control = control;
@@ -78,9 +81,18 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
+            if (!TryGetOrigin(context, out var origin))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
             // A private bind alone still accepts requests forwarded by the router.
             if (context.Connection.RemoteIpAddress is not { } remote
-                || !RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _))
+                || !RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _)
+                || context.Request.Headers.Keys.Any(h => h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
+                    || h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))
+                || (!HttpMethods.IsGet(context.Request.Method) && context.Request.Headers.TryGetValue("Origin", out var from)
+                    && !string.Equals(from, origin, StringComparison.OrdinalIgnoreCase)))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -94,6 +106,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
             context.Response.Headers["Content-Security-Policy"] =
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
                 + "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
+            context.Response.Headers.CacheControl = "no-store";
             context.Items[AccessKey] = ResolveAccess(context);
             await next();
         });
@@ -108,6 +121,8 @@ public sealed class RaceControlWebServer : IAsyncDisposable
             localOwnerOnly = false,
             steamSignIn = true,
         }));
+        app.MapPost("/auth/admin", AdminLogin);
+        app.MapGet("/api/v1/admin", AdminStatus);
         app.MapGet("/api/v1/status", GetStatus);
         app.MapGet("/api/v1/track", GetTrack);
         app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);
@@ -139,20 +154,15 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         _log?.Invoke("Web GUI stopped.");
     }
 
-    private WebAccess ResolveAccess(HttpContext context)
-    {
-        var session = Sessions.Find(context.Request.Cookies[SessionCookie]);
-        var role = WebAccessPolicy.Resolve(context.Connection.RemoteIpAddress, session?.SteamId, _options.Admins);
-        return new WebAccess(role, session);
-    }
-
     private static WebAccess Access(HttpContext context) => (WebAccess)context.Items[AccessKey]!;
 
     private IResult GetStatus(HttpContext context)
     {
         context.Response.Headers.CacheControl = "no-store";
         var access = Access(context);
-        var live = new LiveRaceControlClient(_paths.WorkingInstanceDirectory).TryReadSnapshot();
+        var launcher = _control.GetState();
+        var live = launcher.CanStopServer || launcher.CanStartSession
+            ? new LiveRaceControlClient(_paths.WorkingInstanceDirectory).TryReadSnapshot() : null;
         return Results.Ok(new
         {
             schemaVersion = ApiVersion,
@@ -161,8 +171,8 @@ public sealed class RaceControlWebServer : IAsyncDisposable
             role = access.Role.ToString().ToLowerInvariant(),
             webAddress = BrowserUrl,
             // Only admins can operate the server and race; others watch.
-            controlToken = access.Role == WebRole.Admin ? _controlToken : null,
-            launcher = _control.GetState(),
+            controlToken = access.Role == WebRole.Admin ? access.Session!.CsrfToken : null,
+            launcher,
             live,
         });
     }
@@ -188,6 +198,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         try
         {
             RaceControlWebActionResult result = await _control.ExecuteAsync(parsed, cancellationToken);
+            RecordAction(context, action, result.Accepted);
             return result.Accepted ? Results.Ok(result) : Results.Conflict(result);
         }
         finally
@@ -212,6 +223,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
                 return Results.BadRequest(new { message = "Environment request is missing." });
             RaceControlWebActionResult result = await _control.SetEnvironmentAsync(request,
                 cancellationToken);
+            RecordAction(context, "Environment", result.Accepted);
             return result.Accepted ? Results.Ok(result) : Results.Conflict(result);
         }
         finally
@@ -222,7 +234,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
 
     /// <summary>Admin role plus the page's control token, so another site can't trigger actions.</summary>
     private bool IsAdminRequest(HttpContext context) =>
-        Access(context).Role == WebRole.Admin && HasHeaderToken(context, ControlHeader, _controlToken);
+        Access(context).Role == WebRole.Admin && HasHeaderToken(context, ControlHeader, Access(context).Session!.CsrfToken);
 
     private static bool HasHeaderToken(HttpContext context, string header, string expected) =>
         context.Request.Headers.TryGetValue(header, out var supplied)
@@ -267,13 +279,14 @@ public sealed class RaceControlWebServer : IAsyncDisposable
             return Results.Redirect("/?signin=failed#players");
         }
 
-        var session = Sessions.Create(steamId);
+        Sessions.Remove(context.Request.Cookies[SessionCookie]);
+        var session = Sessions.Create(steamId, _options.Admins.Contains(steamId));
         context.Response.Cookies.Append(SessionCookie, session.Id, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
             Path = "/",
-            MaxAge = WebSessionStore.SessionLifetime,
+            MaxAge = session.ExpiresAt - DateTimeOffset.UtcNow,
             IsEssential = true,
         });
         _log?.Invoke($"Steam sign-in: {steamId}");
@@ -285,6 +298,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         var access = Access(context);
         if (access.Session is null || !HasHeaderToken(context, SessionHeader, access.Session.CsrfToken))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (access.Role == WebRole.Admin) RecordAction(context, "Sign out", true);
         Sessions.Remove(access.Session.Id);
         context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
         return Results.Ok(new { message = "Signed out." });
@@ -300,7 +314,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         bool loopbackListener = IPAddress.TryParse(_options.BindAddress, out var bind) && IPAddress.IsLoopback(bind);
         bool knownHost = string.Equals(host.Host, _options.BindAddress, StringComparison.OrdinalIgnoreCase)
                          || (loopbackListener && string.Equals(host.Host, "localhost", StringComparison.OrdinalIgnoreCase));
-        origin = $"http://{host.Host}:{_options.Port}";
+        origin = $"http://{host.Host}" + (_options.Port == 80 ? "" : $":{_options.Port}");
         return knownHost && (host.Port ?? 80) == _options.Port;
     }
 
@@ -349,7 +363,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
             signedIn = access.Session is not null,
             steamId = access.SteamId,
             sessionToken = access.Session?.CsrfToken,
-            isHostPc = context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote),
+            adminLogin = IsLoopback ? (_adminKey is null ? "code" : "key") : "steam",
         });
     }
 
@@ -411,7 +425,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         if (request is null)
             return Results.BadRequest(new { message = "Registration details are missing." });
 
-        var result = _registrations!.Register(info.PresetId, session!.SteamId, request,
+        var result = _registrations!.Register(info.PresetId, session!.SteamId!, request,
             info.Cars.Select(car => car.Id).ToArray(), DateTimeOffset.UtcNow);
         return result.Accepted ? Results.Ok(result) : Results.BadRequest(result);
     }
@@ -423,7 +437,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         var info = _control.GetPlayerEvent();
         if (info is null)
             return Results.Conflict(new { message = "There is no event to withdraw from." });
-        bool removed = _registrations!.Remove(info.PresetId, session!.SteamId);
+        bool removed = _registrations!.Remove(info.PresetId, session!.SteamId!);
         return Results.Ok(new { message = removed ? "Your registration was withdrawn." : "You weren't registered." });
     }
 
@@ -434,7 +448,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         problem = null;
         if (_registrations is null)
             problem = Results.NotFound(new { message = "Registration isn't available." });
-        else if (session is null)
+        else if (session?.SteamId is null)
             problem = Results.Json(new { message = "Sign in through Steam first." }, statusCode: StatusCodes.Status401Unauthorized);
         else if (!HasHeaderToken(context, SessionHeader, session.CsrfToken))
             problem = Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -475,6 +489,7 @@ public sealed class RaceControlWebServer : IAsyncDisposable
         await StopAsync();
         _shutdown.Dispose();
         _actionLock.Dispose();
+        _attempts.Dispose();
         _ownedSteamHttp?.Dispose();
     }
 }

@@ -73,11 +73,106 @@ let playerEvent = null;
 let registrationDirty = false;
 let registrationPending = false;
 
+const adminForm = document.getElementById("admin-form");
+const adminSecret = document.getElementById("admin-secret");
+const adminError = document.getElementById("admin-error");
+const adminLog = document.getElementById("admin-actions");
+const adminSignOut = document.getElementById("admin-logout");
+let adminDetails = null;
+
+adminSignOut.addEventListener("click", signOut);
+adminForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = adminForm.querySelector("button");
+  submit.disabled = true;
+  adminError.textContent = "";
+  try {
+    const response = await fetch("/auth/admin", {
+      method: "POST",
+      headers: { "X-ASRC-Admin": adminSecret.value.trim() },
+    });
+    if (!response.ok) {
+      adminError.textContent = response.status === 429
+        ? "Too many attempts. Try again in a minute." : "Sign-in failed. Check your key or request a new code.";
+      return;
+    }
+    await Promise.all([pollPlayers(), pollStatus()]);
+    await pollAdmin();
+  } catch {
+    adminError.textContent = "Could not reach Race Control.";
+  } finally {
+    adminSecret.value = "";
+    submit.disabled = false;
+  }
+});
+
+async function pollAdmin() {
+  if (!controlToken || !document.getElementById("view-admin").classList.contains("active")) return;
+  const token = controlToken;
+  try {
+    const data = await fetchJson("/api/v1/admin");
+    if (token !== controlToken) return;
+    adminDetails = data;
+    adminLog.replaceChildren(...data.activity.map(item => {
+      const row = document.createElement("li");
+      if (!item.accepted) row.className = "rejected";
+      for (const value of [new Date(item.at).toLocaleTimeString(), item.actor,
+        item.action.replaceAll("-", " "), item.accepted ? "Accepted" : "Rejected"]) {
+        const cell = document.createElement("span");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      return row;
+    }));
+    renderAdmin();
+  } catch {
+    if (token === controlToken) {
+      adminDetails = null;
+      adminLog.replaceChildren();
+      renderAdmin();
+    }
+  }
+}
+
+function renderAdmin() {
+  const loggedIn = Boolean(controlToken && adminDetails);
+  document.getElementById("admin-console").hidden = !loggedIn;
+  document.getElementById("admin-login").hidden = loggedIn;
+  adminSignOut.hidden = !loggedIn;
+  if (!loggedIn) {
+    const mode = me?.adminLogin;
+    adminForm.hidden = !mode || mode === "steam" || Boolean(controlToken);
+    document.getElementById("admin-label").textContent = mode === "code" ? "ONE-TIME CODE" : "ADMIN KEY";
+    document.getElementById("admin-help").textContent = controlToken || !mode ? "Checking access…"
+      : mode === "code" ? "Open Web GUI from the desktop launcher. Enter the code shown there within two minutes."
+      : mode === "key" ? "Enter the private admin key configured on the dedicated host."
+      : "For remote administration, connect over the configured VPN and sign in through Steam on Players with a listed administrator account.";
+    return;
+  }
+
+  const launcher = status.launcher;
+  const cars = status.live?.cars || [];
+  const players = cars.filter(car => car.isConnected && !car.isBot).length;
+  const bots = cars.filter(car => car.isBot).length;
+  const text = (id, value) => { document.getElementById("admin-" + id).textContent = value; };
+  text("host-type", adminDetails.host.toUpperCase() + " HOST");
+  text("host", adminDetails.platform);
+  text("uptime", formatDuration(Date.parse(status.generatedAt) - Date.parse(adminDetails.started), true));
+  text("state", launcher.serverState.split("  ")[0]);
+  text("grid", players + " / " + bots);
+  text("expires", new Date(adminDetails.expires).toLocaleTimeString());
+  text("event", launcher.eventName);
+  text("track", displayTrack(launcher.track, launcher.layout));
+  text("status", actionPending ? "Sending command…" : launcher.status);
+}
+
 function showView(name) {
   const button = document.querySelector(`.nav-item[data-view="${name}"]`);
   if (!button) return;
   document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item === button));
   document.querySelectorAll(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
+  if (name === "admin") { pollPlayers(); pollAdmin(); }
+  else { adminSecret.value = ""; adminError.textContent = ""; }
   if (name === "players") pollPlayers();
   if (name === "overview") pollOverview();
   requestAnimationFrame(drawMap);
@@ -118,9 +213,21 @@ async function fetchJson(path) {
 async function pollStatus() {
   try {
     status = await fetchJson("/api/v1/status");
+    const previous = controlToken;
     controlToken = status.controlToken || "";
+    if (previous !== controlToken) {
+      adminDetails = null;
+      adminLog.replaceChildren();
+      pollAdmin();
+    }
     renderStatus();
+    renderAdmin();
   } catch (error) {
+    controlToken = "";
+    adminDetails = null;
+    adminLog.replaceChildren();
+    renderAdmin();
+    renderButtons();
     renderDisconnected(error);
   }
 }
@@ -137,8 +244,11 @@ async function pollTrack() {
 
 async function executeAction(action) {
   if (!controlToken || actionPending) return;
+  if ((action.startsWith("stop-") || action.startsWith("restart-"))
+      && !window.confirm("Confirm " + action.replace("-", " ") + "?")) return;
   actionPending = true;
   renderButtons();
+  renderAdmin();
   try {
     const response = await fetch(`/api/v1/actions/${action}`, {
       method: "POST",
@@ -148,6 +258,7 @@ async function executeAction(action) {
     if (!response.ok) throw new Error(payload.message || "Action was rejected.");
     showToast(payload.message || "Action accepted.");
     await pollStatus();
+    await pollAdmin();
   } catch (error) {
     showToast(error.message || String(error), true);
   } finally {
@@ -256,6 +367,9 @@ function renderStatus() {
 
 function renderButtons() {
   ui.viewerNote.hidden = !status || Boolean(controlToken);
+  document.querySelectorAll(".controls [data-action]").forEach(button => {
+    button.closest(".control-group").hidden = !controlToken;
+  });
   const launcher = status?.launcher;
   const capabilities = {
     "launch-server": launcher?.canLaunchServer,
@@ -550,11 +664,12 @@ function renderPlayers() {
   const role = me?.role || "visitor";
   ui.steamSignIn.hidden = signedIn;
   ui.signOut.hidden = !signedIn;
-  if (signedIn) {
+  renderAdmin();
+  if (signedIn && !me.steamId) {
+    ui.accountStatus.textContent = "Signed in as operator. Sign out and use Steam to register.";
+  } else if (signedIn) {
     const roleText = role === "admin" ? "admin" : "player";
     ui.accountStatus.textContent = `Signed in with Steam (${me.steamId}) as ${roleText}.`;
-  } else if (me?.isHostPc) {
-    ui.accountStatus.textContent = "You're on the host PC, so you have admin controls. Sign in through Steam to register yourself.";
   } else {
     ui.accountStatus.textContent = "Sign in through Steam to register for the event.";
   }
@@ -569,7 +684,7 @@ function renderPlayers() {
   ui.eventNote.textContent = event?.note || "";
 
   const mine = event?.myRegistration || null;
-  ui.registrationPanel.hidden = !(signedIn && event && (event.isOpen || mine));
+  ui.registrationPanel.hidden = !(me?.steamId && event && (event.isOpen || mine));
   ui.registrationTitle.textContent = mine ? "YOUR REGISTRATION" : "REGISTER";
   ui.regSubmit.textContent = mine ? "UPDATE" : "REGISTER";
   ui.regSubmit.disabled = registrationPending || !event?.isOpen;
@@ -583,7 +698,7 @@ function renderPlayers() {
 
   const isAdmin = role === "admin";
   const roleLabel = { admin: "Admin", player: "Player", visitor: "Visitor" }[role] || "Visitor";
-  document.getElementById("settings-role").textContent = me?.isHostPc ? "Admin (this PC)" : roleLabel;
+  document.getElementById("settings-role").textContent = roleLabel;
   document.getElementById("owner-note").innerHTML = isAdmin
     ? "Admin access<br>Server controls enabled"
     : signedIn ? "Player access<br>Registration on Players" : "Watching<br>Sign in on Players";
@@ -683,6 +798,12 @@ async function signOut() {
     await sendPlayerRequest("POST", "/auth/logout");
     registrationDirty = false;
     ui.registrationForm.reset();
+    controlToken = "";
+    adminDetails = null;
+    adminLog.replaceChildren();
+    renderButtons();
+    renderAdmin();
+    await pollStatus();
     showToast("Signed out.");
   } catch (error) {
     showToast(error.message || String(error), true);
@@ -818,5 +939,6 @@ pollPlayers();
 window.setInterval(pollStatus, 750);
 window.setInterval(pollTrack, 5000);
 window.setInterval(pollPlayers, 5000);
+window.setInterval(pollAdmin, 3000);
 pollOverview();
 window.setInterval(pollOverview, 5000);

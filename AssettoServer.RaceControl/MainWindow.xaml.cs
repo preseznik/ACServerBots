@@ -382,7 +382,11 @@ public partial class MainWindow : Window
                 "Web GUI", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+        string? code = RaceControlApp.IssueWebAdminCode();
         Process.Start(new ProcessStartInfo(RaceControlApp.WebDashboardUrl) { UseShellExecute = true });
+        if (code != null)
+            MessageBox.Show(this, $"To control the server, enter this one-time code on the Admin page.\n\n{code}\n\nIt expires in two minutes.",
+                "Web GUI administrator", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void About_Click(object sender, RoutedEventArgs e)

@@ -241,7 +241,7 @@
                         <Border Style="{DynamicResource Card}">
                             <StackPanel>
                                 <TextBlock Text="Admins" Style="{DynamicResource SectionTitle}" />
-                                <TextBlock Text="A browser on this PC always has admin controls. To run the event from a phone or laptop too, list your SteamID64 here and sign in through Steam on that device."
+                                <TextBlock Text="For local access, bind to 127.0.0.1 and open Web GUI from the launcher to get a one-time code. For remote controls, use a VPN overlay address and sign in through Steam with a listed ID. LAN access is for watching and registration."
                                            TextWrapping="Wrap" Margin="0,0,0,10" />
                                 <TextBlock Text="Admin Steam IDs" Style="{DynamicResource FieldLabel}" />
                                 <Grid>
