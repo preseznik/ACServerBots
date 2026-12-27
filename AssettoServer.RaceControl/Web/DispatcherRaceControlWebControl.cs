@@ -1,3 +1,4 @@
+using AssettoServer.RaceControl.Core.Models;
 using System.Windows.Threading;
 using AssettoServer.RaceControl.Core.Web;
 using AssettoServer.RaceControl.ViewModels;
@@ -5,8 +6,13 @@ using AssettoServer.RaceControl.ViewModels;
 namespace AssettoServer.RaceControl.Web;
 
 public sealed class DispatcherRaceControlWebControl(
-    MainViewModel viewModel, Dispatcher dispatcher) : IRaceControlWebControl
+    MainViewModel viewModel, Dispatcher dispatcher) : IRaceControlWebControl, IWebEventHost
 {
+    public WebEventState? ReadEvent() => dispatcher.Invoke(viewModel.ReadWebEvent);
+
+    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog)
+        => dispatcher.Invoke(() => viewModel.TryApplyWebEvent(revision, preset, catalog));
+
     public RaceControlWebControlState GetState() => dispatcher.CheckAccess()
         ? viewModel.GetWebControlState()
         : dispatcher.Invoke(viewModel.GetWebControlState);

@@ -123,6 +123,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         }));
         app.MapPost("/auth/admin", AdminLogin);
         app.MapGet("/api/v1/admin", AdminStatus);
+        MapEditor(app);
         app.MapGet("/api/v1/status", GetStatus);
         app.MapGet("/api/v1/track", GetTrack);
         app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);

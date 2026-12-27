@@ -4,9 +4,39 @@ using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
 using AssettoServer.RaceControl.Core.Web;
 
-internal sealed class DedicatedControl(ServerManagementService management, RaceControlPreset preset,
-    AcContentCatalog catalog, PlayerRegistrationStore registrations) : IRaceControlWebControl
+// Swap the entire selection so concurrent dashboard reads see a consistent grid and catalog.
+internal sealed class DedicatedControl(ServerManagementService management, RaceControlPreset initial,
+    AcContentCatalog initialCatalog, PlayerRegistrationStore registrations) : IRaceControlWebControl, IWebEventHost
 {
+    private volatile DedicatedEvent _current = new(management, initial, initialCatalog, registrations);
+
+    public WebEventState ReadEvent() => _current.ReadEvent();
+
+    public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog)
+    {
+        var current = ReadEvent();
+        if (!current.Stopped || revision != current.Revision) return false;
+        _current = new(management, preset ?? current.Preset, catalog, registrations);
+        return true;
+    }
+
+    public Task LaunchAsync(bool restart, CancellationToken token) => _current.LaunchAsync(restart, token);
+    public RaceControlWebControlState GetState() => _current.GetState();
+    public PlayerEventInfo GetPlayerEvent() => _current.GetPlayerEvent();
+    public WebOverview GetOverview() => _current.GetOverview();
+    public string? GetMediaPath(string key) => _current.GetMediaPath(key);
+    public Task<RaceControlWebActionResult> ExecuteAsync(RaceControlWebAction action, CancellationToken token)
+        => _current.ExecuteAsync(action, token);
+    public Task<RaceControlWebActionResult> SetEnvironmentAsync(RaceControlWebEnvironmentRequest request,
+        CancellationToken token) => _current.SetEnvironmentAsync(request, token);
+}
+
+internal sealed class DedicatedEvent(ServerManagementService management, RaceControlPreset preset,
+    AcContentCatalog catalog, PlayerRegistrationStore registrations)
+{
+    public WebEventState ReadEvent() => new(preset, catalog,
+        !_staging && management.Process.State == ServerProcessState.Stopped, true);
+
     private volatile bool _staging;
     private readonly Dictionary<string, AcCar> _cars =
         catalog.Cars.ToDictionary(car => car.Id, StringComparer.OrdinalIgnoreCase);
@@ -81,14 +111,14 @@ internal sealed class DedicatedControl(ServerManagementService management, RaceC
     public PlayerEventInfo GetPlayerEvent() => new(preset.Id, preset.Name, _track?.Name ?? preset.TrackId,
         _track?.LayoutName ?? preset.TrackLayoutId, preset.Registration.IsOpen, preset.Registration.ScheduledStart,
         preset.Registration.Note, preset.Grid.Where(s => s.Mode != SlotMode.Spectator).DistinctBy(s => s.CarId)
-            .Select(s => new PlayerEventCar(s.CarId, _cars[s.CarId].DisplayName)).ToArray(),
+            .Select(s => new PlayerEventCar(s.CarId, _cars.GetValueOrDefault(s.CarId)?.DisplayName ?? s.CarId)).ToArray(),
         preset.Sessions.DriverSwapGraceMinutes > 0);
 
     public WebOverview GetOverview()
     {
         var grid = preset.Grid.Where(slot => slot.Mode != SlotMode.Spectator).ToArray();
         var entries = grid.Select((s, i) => new WebOverviewEntry(i + 1, s.DriverName, s.TeamName,
-            _cars[s.CarId].DisplayName, $"car-{i}", false, s.Mode switch
+            _cars.GetValueOrDefault(s.CarId)?.DisplayName ?? s.CarId, $"car-{i}", false, s.Mode switch
             {
                 SlotMode.Auto => "Bot until a player joins",
                 SlotMode.Fixed => "Bot",
@@ -111,7 +141,7 @@ internal sealed class DedicatedControl(ServerManagementService management, RaceC
             return null;
         var slot = preset.Grid.Where(s => s.Mode != SlotMode.Spectator).ElementAtOrDefault(index);
         if (slot == null) return null;
-        var car = _cars[slot.CarId];
+        if (!_cars.TryGetValue(slot.CarId, out var car)) return null;
         return car.Skins.FirstOrDefault(s => s.Id == slot.SkinId)?.PreviewPath ?? car.BadgePath;
     }
 }

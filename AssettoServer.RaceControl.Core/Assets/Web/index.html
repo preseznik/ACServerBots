@@ -24,6 +24,8 @@
       <button class="nav-item active" data-view="live"><span aria-hidden="true">◉</span>LIVE SESSION</button>
       <button class="nav-item" data-view="admin"><span aria-hidden="true">◇</span>ADMIN</button>
       <button class="nav-item" data-view="presets"><span aria-hidden="true">▱</span>PRESETS</button>
+      <button class="nav-item" data-view="grid" hidden><span aria-hidden="true">▦</span>GRID</button>
+      <button class="nav-item" data-view="content" hidden><span aria-hidden="true">▤</span>CONTENT</button>
       <button class="nav-item" data-view="players"><span aria-hidden="true">♙</span>PLAYERS</button>
       <button class="nav-item" data-view="settings"><span aria-hidden="true">⚙</span>SETTINGS</button>
       <p class="owner-note" id="owner-note">Watching<br>Sign in on Players</p>
@@ -153,7 +155,18 @@
 
       <section id="view-presets" class="view">
         <div class="page-heading"><div><p class="eyebrow">CONFIGURATION</p><h1>PRESETS</h1></div></div>
-        <article class="panel placeholder"><h2>DESKTOP-AUTHORED FOR NOW</h2><p>The current event is visible here, while creating and editing presets remains in the desktop launcher for this release.</p><dl><dt>Current preset</dt><dd id="preset-name">—</dd><dt>Mode</dt><dd id="preset-mode">—</dd><dt>Track / arena</dt><dd id="preset-track">—</dd><dt>FPS theme</dt><dd id="preset-theme">—</dd><dt>Match type</dt><dd id="preset-match-type">—</dd><dt>Start policy</dt><dd id="preset-start-policy">—</dd><dt>Mutators</dt><dd id="preset-mutators">—</dd></dl></article>
+        <div id="preset-editor" class="editor" hidden></div>
+        <article class="panel placeholder" id="preset-summary"><h2>CURRENT EVENT</h2><p>Sign in as an administrator to edit LAN racing presets.</p><dl><dt>Current preset</dt><dd id="preset-name">—</dd><dt>Mode</dt><dd id="preset-mode">—</dd><dt>Track / arena</dt><dd id="preset-track">—</dd><dt>FPS theme</dt><dd id="preset-theme">—</dd><dt>Match type</dt><dd id="preset-match-type">—</dd><dt>Start policy</dt><dd id="preset-start-policy">—</dd><dt>Mutators</dt><dd id="preset-mutators">—</dd></dl></article>
+      </section>
+
+      <section id="view-grid" class="view">
+        <div class="page-heading"><div><p class="eyebrow">CONFIGURATION</p><h1>STARTING GRID</h1></div></div>
+        <div class="editor" id="grid-editor"></div>
+      </section>
+
+      <section id="view-content" class="view">
+        <div class="page-heading"><div><p class="eyebrow">HOST LIBRARY</p><h1>CONTENT</h1></div></div>
+        <div class="editor" id="content-editor"></div>
       </section>
 
       <section id="view-players" class="view">
@@ -262,5 +275,6 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js" defer></script>
+  <script src="/editor.js" defer></script>
 </body>
 </html>

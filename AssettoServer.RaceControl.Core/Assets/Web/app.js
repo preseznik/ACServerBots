@@ -173,6 +173,7 @@ function showView(name) {
   document.querySelectorAll(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   if (name === "admin") { pollPlayers(); pollAdmin(); }
   else { adminSecret.value = ""; adminError.textContent = ""; }
+  window.raceEditor?.refresh();
   if (name === "players") pollPlayers();
   if (name === "overview") pollOverview();
   requestAnimationFrame(drawMap);
@@ -366,6 +367,7 @@ function renderStatus() {
 }
 
 function renderButtons() {
+  window.raceEditor?.refresh();
   ui.viewerNote.hidden = !status || Boolean(controlToken);
   document.querySelectorAll(".controls [data-action]").forEach(button => {
     button.closest(".control-group").hidden = !controlToken;

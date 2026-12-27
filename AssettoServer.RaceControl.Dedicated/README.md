@@ -56,6 +56,17 @@ Administrator sessions last two hours. Sign out on shared devices. The Admin pag
 
 The desktop **WEB GUI** button issues a single-use two-minute code for a loopback listener. The dedicated key flow works independently of the desktop application.
 
+## Manage an event
+
+1. Sign in, open **Presets**, and select the current event or a saved LAN race. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
+2. Open **Grid** to arrange entrants, choose skins and roles, reserve seats with Steam IDs, or auto-fill by car class. **Content** lists installed cars, physics, skins, layouts, pit capacity and AI lines. Use **Add to grid** or **Use track** to change the draft.
+3. Save the draft while the current race runs. The first save of the host event creates a separate preset. **Save changes** updates a stored preset and **Save copy** creates another. If another operator changed it, reload before saving.
+4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying replaces the selected event for this host process. The host retains its paths, ports, credentials and network policy. A host process restart uses the command-line preset again. Saved presets remain under `Presets` in the state directory.
+
+Stop the game server before using **Rescan** or **Install ZIP**. Only dedicated hosts accept uploads. Use a private, writable copy of the game content and trusted archives. Each ZIP must contain a single new `content/cars/id/` or `content/tracks/id/` folder. Use letters, digits, underscores and hyphens for the folder ID. Include physics and skins for cars or models for tracks. Uploads are limited to 1 GiB compressed, 2 GiB expanded and 10,000 entries. The importer accepts common data assets and rejects scripts, links and overwrites. Catalog checks do not guarantee that a mod will drive correctly. Install matching client content separately.
+
+The Windows launcher can browse and rescan its local library. Use Content Manager for local installation. FPS, public hosting and network settings remain outside the web editor.
+
 ## Verify
 
 1. Confirm the expected slot count, car checksum count and server startup in the log.
@@ -70,4 +81,4 @@ cd "$HOME/race-state/Instances/Current"
   --simulation-max-minutes 24 --simulation-max-wall-seconds 220 --simulation-sample-ms 250
 ```
 
-Preset editing remains in the desktop launcher. This preview has no Steam-authenticated public hosting, auto-update service or FPS support. The server still targets .NET 9 and carries the existing YamlDotNet advisory. Keep it off public networks.
+This preview has no Steam-authenticated public hosting, auto-update service or FPS support. The server still targets .NET 9 and carries the existing YamlDotNet advisory. Keep it off public networks.

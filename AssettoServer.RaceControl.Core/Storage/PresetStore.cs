@@ -18,7 +18,7 @@ public sealed class PresetStore
 
     public PresetStore(RaceControlPaths paths) => _paths = paths;
 
-    public IReadOnlyList<PresetSummary> List(EventMode? mode = null)
+    public IReadOnlyList<PresetSummary> List(EventMode? mode = null, Func<RaceControlPreset, bool>? include = null)
     {
         _paths.EnsureCreated();
         return Directory.EnumerateFiles(_paths.PresetsDirectory, "*.json", SearchOption.TopDirectoryOnly)
@@ -27,6 +27,7 @@ public sealed class PresetStore
                 try
                 {
                     var preset = Load(path);
+                    if (include != null && !include(preset)) return null;
                     return new PresetSummary(preset.Id, preset.Name, path, File.GetLastWriteTime(path))
                     {
                         Mode = preset.Mode,
@@ -74,6 +75,10 @@ public sealed class PresetStore
         ArgumentNullException.ThrowIfNull(preset);
         _paths.EnsureCreated();
         var path = Path.Combine(_paths.PresetsDirectory, $"{FileNameSanitizer.Slug(preset.Name)}-{preset.Id:N}.json");
+        // Editing the display name must not create another file for the same event.
+        if (!File.Exists(path))
+            path = Directory.EnumerateFiles(_paths.PresetsDirectory, $"*-{preset.Id:N}.json")
+                .FirstOrDefault() ?? path;
         var temporary = path + ".tmp";
         var stored = JsonSerializer.SerializeToNode(preset, JsonOptions)!;
         stored[nameof(preset.ServerPayloadPath)] = _paths.StoreComponentPath(preset.ServerPayloadPath);
