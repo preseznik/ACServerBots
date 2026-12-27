@@ -57,8 +57,22 @@ public class ACUdpServer : BackgroundService
 
         _socket.DisableUdpIcmpExceptions();       
         _socket.ReceiveTimeout = 1000;
-        _socket.Bind(new IPEndPoint(IPAddress.Parse(_configuration.Extra.NetworkBindAddress), _port));
-        await Task.Factory.StartNew(() => ReceiveLoop(stoppingToken), TaskCreationOptions.LongRunning);
+        var local = IPAddress.Parse(_configuration.Extra.NetworkBindAddress);
+        _socket.Bind(new IPEndPoint(local, _port));
+        using var discovery = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var listener = OperatingSystem.IsLinux() && _network.LanOnly
+            ? LanDiscovery.ListenAsync(local, _port, _socket, _lobbyCheckResponse, discovery.Token)
+            : Task.CompletedTask;
+        try
+        {
+            await Task.Factory.StartNew(() => ReceiveLoop(stoppingToken), TaskCreationOptions.LongRunning);
+        }
+        finally
+        {
+            discovery.Cancel();
+            await listener;
+            _socket.Dispose();
+        }
     }
 
     private void ReceiveLoop(CancellationToken stoppingToken)
@@ -85,8 +99,6 @@ public class ACUdpServer : BackgroundService
                 Log.Error(ex, "Error in UDP receive loop");
             }
         }
-
-        _socket.Dispose();
     }
 
     public void Send(SocketAddress address, byte[] buffer, int offset, int size)

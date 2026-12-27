@@ -1,5 +1,6 @@
 using System.Net;
 using System.Runtime.CompilerServices;
+using AssettoServer.Network.Udp;
 using AssettoServer.Server;
 using AssettoServer.Server.Configuration;
 using AssettoServer.Server.Configuration.Extra;
@@ -11,6 +12,31 @@ namespace AssettoServer.Tests;
 
 public sealed class RaceControlNetworkTests
 {
+    [TestCase("192.168.1.138", 24, "192.168.1.255")]
+    [TestCase("10.4.6.10", 23, "10.4.7.255")]
+    [TestCase("172.16.0.5", 26, "172.16.0.63")]
+    [TestCase("127.0.0.1", 8, null)]
+    [TestCase("0.0.0.0", 0, null)]
+    [TestCase("203.0.113.1", 24, null)]
+    [TestCase("192.168.1.138", 31, null)]
+    [TestCase("192.168.1.138", 32, null)]
+    public void DiscoveryTargetsOnlyTheSelectedLan(string bind, int prefix, string? expected)
+    {
+        Assert.That(LanDiscovery.Broadcast(IPAddress.Parse(bind), prefix)?.ToString(), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void DiscoveryAcceptsOnlyLocalLobbyProbes()
+    {
+        var broadcast = IPAddress.Parse("192.168.1.255");
+        var client = IPAddress.Parse("192.168.1.173");
+        Assert.That(LanDiscovery.IsProbe([200, 0, 0, 0], client, broadcast, 24), Is.True);
+        Assert.That(LanDiscovery.IsProbe([200], client, broadcast, 24), Is.True);
+        Assert.That(LanDiscovery.IsProbe([200], IPAddress.Parse("192.168.2.173"), broadcast, 24), Is.False);
+        Assert.That(LanDiscovery.IsProbe([200, 1, 0, 0], client, broadcast, 24), Is.False);
+        Assert.That(LanDiscovery.IsProbe([201], client, broadcast, 24), Is.False);
+    }
+
     private static ACExtraConfiguration Internet(bool steam = true, bool? upnp = false) => new()
     {
         RaceControlInternet = true, UseSteamAuth = steam, EnableUPnP = upnp, NetworkBindAddress = "192.168.10.2"
