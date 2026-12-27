@@ -58,10 +58,9 @@
 
   async function api(path, body) {
     const headers = { "X-ASRC-Control": token };
-    const upload = body instanceof File || body instanceof FormData;
-    if (body && !(body instanceof FormData)) headers["Content-Type"] = upload ? "application/zip" : "application/json";
+    if (body) headers["Content-Type"] = "application/json";
     const response = await fetch("/api/v1/" + path, {
-      method: body ? "POST" : "GET", headers, body: upload ? body : JSON.stringify(body)
+      method: body ? "POST" : "GET", headers, body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(data?.message || "Request failed (" + response.status + ").");
@@ -213,6 +212,62 @@
   const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GiB" : (n / 1048576).toFixed(1) + " MiB";
   const folderUrl = (item, action) => "/api/v1/content/" + item.kind + "/" + encodeURIComponent(item.id) + "/" + action;
 
+  // Use browser upload events for bytes sent. A folder's multipart headers aren't part
+  // of the size shown in the file list, so scale each request by its payload size.
+  function uploadBatch(items) {
+    const total = items.reduce((sum, item) => sum + item.size, 0);
+    const started = performance.now();
+    let sent = 0;
+    const title = el("strong", ""), amount = el("span", ""), time = el("span", "");
+    const meter = el("progress", "");
+    meter.max = 100;
+    meter.setAttribute("aria-label", "Upload progress");
+    const panel = el("div", "panel upload-progress", title, time, meter, amount);
+    library.before(panel);
+    panel.scrollIntoView({ block: "nearest" });
+    return {
+      send(body, index) {
+        const item = items[index];
+        const name = item instanceof File ? item.name : item.id;
+        const position = items.length > 1 ? (index + 1) + "/" + items.length + " · " : "";
+        function update(fraction) {
+          const bytes = sent + item.size * fraction;
+          const elapsed = performance.now() - started;
+          const percent = total ? Math.floor(100 * bytes / total) : 0;
+          meter.value = percent;
+          amount.textContent = percent + "% · " + sizeText(bytes) + " of " + sizeText(total);
+          title.textContent = (fraction === 1 ? "Installing " : "Uploading ") + position + name;
+          if (fraction === 1) time.textContent = "Checking files and refreshing library…";
+          else if (!bytes || elapsed < 300) time.textContent = "Estimating time…";
+          else {
+            const seconds = Math.ceil((total - bytes) * elapsed / bytes / 1000);
+            time.textContent = "About " + formatDuration(seconds * 1000) + " remaining";
+          }
+        }
+        update(0);
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          const zip = body instanceof File;
+          xhr.open("POST", "/api/v1/editor/" + (zip ? "install" : "upload"));
+          xhr.setRequestHeader("X-ASRC-Control", token);
+          if (zip) xhr.setRequestHeader("Content-Type", "application/zip");
+          xhr.responseType = "json";
+          xhr.upload.onprogress = e => { if (e.lengthComputable && e.total) update(e.loaded / e.total); };
+          xhr.upload.onload = () => update(1);
+          xhr.onerror = xhr.onabort = () => reject(new Error("Upload interrupted. Check the connection and rescan."));
+          xhr.onload = () => {
+            if (xhr.status !== 200 || !xhr.response?.cars)
+              return reject(new Error(xhr.response?.message || "Upload failed (" + xhr.status + ")."));
+            sent += item.size;
+            resolve(xhr.response);
+          };
+          xhr.send(body);
+        });
+      },
+      close() { panel.remove(); }
+    };
+  }
+
   function readSource(files) {
     const groups = new Map(), allowed = new Set(catalog.extensions);
     for (const file of files) {
@@ -330,7 +385,7 @@
       zip.value = "";
       if (!file || file.size > 1073741824) return showToast("Choose a ZIP up to 1 GiB.", true);
       if (confirm("Install new content from " + file.name + " on the host?"))
-        run(() => api("editor/install", file), updated);
+        run(() => transferFiles([file]), updated);
     };
     const types = select([["cars", "Cars"], ["tracks", "Tracks"]], kind, value => {
       kind = value;
@@ -372,20 +427,23 @@
       const skipped = items.reduce((n,f) => n + f.skipped, 0);
       if (!confirm("Upload " + items.length + " folder(s) to the server?\n" + items.map(f => f.key).join("\n") +
         (skipped ? "\n" + skipped + " hidden or unsupported files will be skipped." : ""))) return;
-      const session = token;
-      run(async () => {
+      run(() => transferFiles(items), updated);
+    }
+
+    async function transferFiles(items) {
+      const session = token, batch = uploadBatch(items);
+      try {
+        if (items[0] instanceof File) return await batch.send(items[0], 0);
         let completed = 0;
         for (const item of items) {
           if (token !== session) return;
-          progress = "Uploading " + (completed + 1) + "/" + items.length + " · " + item.id;
-          buttons();
           const form = new FormData();
           for (const file of item.files) {
             const path = "content/" + file.webkitRelativePath.split("/").slice(1).join("/");
             form.append("file", file, encodeURIComponent(path));
           }
           try {
-            const result = await api("editor/upload", form);
+            const result = await batch.send(form, completed);
             if (token !== session) return;
             catalog = result;
             selected.delete(item.key);
@@ -393,10 +451,10 @@
           } catch (error) {
             if (token === session) render();
             throw new Error(completed + " uploaded. " + item.id + " — " + error.message);
-          } finally { progress = ""; }
+          }
         }
         return catalog;
-      }, updated);
+      } finally { batch.close(); }
     }
     function sourceRow(item) {
       const known = installed.has(item.key.toLowerCase());

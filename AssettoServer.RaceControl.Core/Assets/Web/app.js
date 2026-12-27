@@ -583,7 +583,8 @@ function drawActor(ctx, car, project) {
   const heading = Number(car.headingRadians) || 0;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(heading);
+  // Telemetry starts at world -X (left). The unrotated triangle points up (+Z).
+  ctx.rotate(heading - Math.PI / 2);
   ctx.beginPath();
   ctx.moveTo(0, -9);
   ctx.lineTo(6, 7);
