@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AssettoServer.RaceControl.Core.Content;
+using AssettoServer.RaceControl.Core.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -78,7 +79,7 @@ public sealed partial class RaceControlWebServer
     private async Task<IResult> EditAsync(HttpContext context, string operation, CancellationToken token)
     {
         if (!IsAdminRequest(context)) return Results.StatusCode(403);
-        if (operation is not ("network" or "check-network" or "save" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
+        if (operation is not ("network" or "check-network" or "save" or "manage-preset" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
             return Results.NotFound();
         if (!await _actionLock.WaitAsync(0, token))
             return Results.Conflict(new { message = "Another web action is already running." });
@@ -132,6 +133,9 @@ public sealed partial class RaceControlWebServer
                     var id = editor.Save(host, await Read<WebSave>(), Registered);
                     response = editor.Describe(host, id);
                     break;
+                case "manage-preset":
+                    response = editor.Manage(await Read<WebPresetAction>());
+                    break;
                 case "apply":
                     var selection = await Read<WebApply>();
                     var preset = editor.ForActivation(host, selection, Registered);
@@ -180,6 +184,11 @@ public sealed partial class RaceControlWebServer
             accepted = true;
             return Results.Ok(response);
         }
+        catch (PresetConflict error)
+        {
+            return Results.Conflict(new { message = error.Message, overwrite = error.Target.Version, error.Target.Name });
+        }
+        catch (PresetError error) { return Results.Conflict(new { message = error.Message }); }
         catch (EditorError error) { return Results.Conflict(new { message = error.Message }); }
         catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException)
         {

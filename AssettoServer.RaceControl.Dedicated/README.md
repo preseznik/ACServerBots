@@ -163,8 +163,10 @@ Keep the state directory private. The applied snapshot in `active-event.json` in
 
 1. Sign in, open **Presets**, and select the current event or a saved race. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
 2. Open **Grid** to arrange entrants, choose skins and roles, reserve seats with Steam IDs, or auto-fill by car class. **Content** lists installed cars, physics, skins, layouts, pit capacity and AI lines. Use **Add to grid** or **Use track** to change the draft.
-3. Save the draft while the current race runs. The first save of the host event creates a separate preset. **Save changes** updates a stored preset and **Save copy** creates another. If another operator changed it, reload before saving.
+3. Save the draft while the current race runs. **Save changes** updates the open preset. If a new draft matches an existing name, choose **Overwrite**, **Make a copy** or **Cancel**. Names ignore capitalization and surrounding spaces. **Save copy** keeps your edits in a separate preset with a unique name.
 4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying saves the selected grid and race settings on the dedicated host. Network settings remain with the host. Editing a draft does not change the active event. Saved presets remain under `Presets` in the state directory.
+
+Use **Presets → Manage presets** to open, rename, duplicate or delete a saved race. **Duplicate** copies the last saved grid and settings. Delete requires confirmation and leaves the applied host event unchanged. If another operator changes a preset, refresh the list before trying again.
 
 ### Manage the dedicated content library
 

@@ -91,7 +91,8 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
     }
 }
 
-internal sealed record WebSave(Guid? Id, string Revision, bool Copy, WebRace Race);
+internal sealed record WebSave(Guid? Id, string Revision, bool Copy, WebRace Race, PresetVersion? Overwrite = null);
+internal sealed record WebPresetAction(PresetVersion Target, string Action, string? Name = null);
 internal sealed record WebApply(Guid Id, string Revision, string HostRevision);
 
 internal sealed class WebEventEditor(RaceControlPaths paths)
@@ -134,8 +135,17 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         {
             id, revision = Revision(p), hostRevision = Revision(host.Preset), host.AutoStart,
             race = WebRace.From(p),
-            saved = _store.List(EventMode.Racing, Supported).DistinctBy(x => x.Id).Select(x => new { x.Id, x.Name }),
+            saved = Saved(),
         };
+    }
+
+    private object Saved() => _store.List(EventMode.Racing, Supported).DistinctBy(x => x.Id)
+        .Select(x => new { x.Id, x.Name, x.Track, x.ModifiedAt, x.Version });
+
+    public object Manage(WebPresetAction edit)
+    {
+        var id = _store.Manage(EventMode.Racing, edit.Target, edit.Action, edit.Name, Supported);
+        return new { id, saved = Saved() };
     }
 
     public static object Content(WebEventState host) => new
@@ -158,19 +168,39 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
 
     public Guid Save(WebEventState host, WebSave edit, Func<Guid, IEnumerable<string>> registered)
     {
-        var p = Read(host, edit.Id);
-        Verify(edit.Revision, p);
-        if (edit.Copy || edit.Id == null) p.Id = Guid.NewGuid();
         if (edit.Race == null) throw new EditorError("Missing racing preset.");
-        edit.Race.Update(p, host.Catalog);
-        // Preserve the saved desktop installation and passwords when editing an existing file.
-        var candidate = p.ForStaging();
-        UseHostSettings(host, candidate);
-        Validate(candidate, host.Catalog, registered);
-        // Dedicated drafts must not copy host passwords or Internet hosting consent.
-        if (host.CanInstall) candidate.Network = new();
-        _store.Save(edit.Copy || edit.Id == null ? candidate : p);
-        return p.Id;
+        lock (PresetStore.WriteLock)
+        {
+            var p = Read(host, edit.Id);
+            Verify(edit.Revision, p);
+            if (edit.Overwrite != null)
+            {
+                if (edit.Copy) throw new EditorError("Choose either overwrite or copy.");
+                // Only replace the fields exposed by the editor. Keep the destination's private settings.
+                p = Read(host, edit.Overwrite.Id);
+            }
+            else if (edit.Copy || edit.Id == null)
+            {
+                p.Id = Guid.NewGuid();
+                UseHostSettings(host, p);
+                if (host.CanInstall) p.Network = new();
+            }
+            edit.Race.Update(p, host.Catalog);
+            try
+            {
+                _store.SaveDraft(p, edit.Copy, edit.Overwrite, draft =>
+                {
+                    var candidate = draft.ForStaging();
+                    UseHostSettings(host, candidate);
+                    Validate(candidate, host.Catalog, registered);
+                });
+            }
+            catch (PresetConflict conflict) when (!Supported(_store.Load(conflict.Target.Path)))
+            {
+                throw new EditorError("This name is reserved by a desktop preset. Choose a different name.");
+            }
+            return p.Id;
+        }
     }
 
     public RaceControlPreset ForActivation(WebEventState host, WebApply selection, Func<Guid, IEnumerable<string>> registered)

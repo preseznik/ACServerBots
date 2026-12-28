@@ -117,6 +117,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _fpsArenaStore = new FpsArenaStore(_paths);
         RefreshContentCommand = new AsyncRelayCommand(RefreshContentAsync, () => !IsBusy);
         SavePresetCommand = new RelayCommand(SavePreset, () => !IsBusy);
+        ManagePresetsCommand = new RelayCommand(ManagePresets, () => !IsBusy && _presetStore != null);
         LoadPresetCommand = new AsyncRelayCommand(LoadSelectedPresetAsync, () => SelectedSavedPreset is not null && !IsBusy);
         ImportCmPresetCommand = new AsyncRelayCommand(ImportLatestCmPresetAsync, () => !IsFpsMode && !IsBusy);
         ExportCmPresetCommand = new RelayCommand(ExportCmPreset, () => !IsFpsMode && _catalog is not null && !IsBusy);
@@ -940,6 +941,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public AsyncRelayCommand RefreshContentCommand { get; }
     public RelayCommand SavePresetCommand { get; }
+    public RelayCommand ManagePresetsCommand { get; }
     public AsyncRelayCommand LoadPresetCommand { get; }
     public AsyncRelayCommand ImportCmPresetCommand { get; }
     public RelayCommand ExportCmPresetCommand { get; }
@@ -1749,15 +1751,44 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             SyncGridToPreset();
-            var path = _presetStore?.Save(Preset) ?? throw new InvalidOperationException("Preset storage is not initialized.");
-            RefreshSavedPresets();
-            SelectedSavedPreset = SavedPresets.FirstOrDefault(summary => summary.Id == Preset.Id);
-            StatusText = $"Saved {Path.GetFileName(path)}";
+            SaveCurrentPreset();
+            StatusText = $"Saved {Preset.Name}.";
         }
+        catch (OperationCanceledException) { StatusText = "Save cancelled."; }
         catch (Exception exception)
         {
             HandleException("Could not save preset", exception);
         }
+    }
+
+    private void SaveCurrentPreset(Action<RaceControlPreset>? validate = null)
+    {
+        var store = _presetStore ?? throw new InvalidOperationException("Preset storage is not initialized.");
+        try { store.SaveDraft(Preset, false, null, validate); }
+        catch (PresetConflict conflict)
+        {
+            var dialog = new PresetConflictWindow(conflict.Target.Name) { Owner = Application.Current.MainWindow };
+            if (dialog.ShowDialog() != true) throw new OperationCanceledException();
+            store.SaveDraft(Preset, dialog.Copy, dialog.Copy ? null : conflict.Target.Version, validate);
+        }
+        RefreshPresetSelection(Preset.Id);
+    }
+
+    private void RefreshPresetSelection(Guid? id)
+    {
+        RefreshSavedPresets();
+        SelectedSavedPreset = SavedPresets.FirstOrDefault(summary => summary.Id == id);
+        OnPropertyChanged(nameof(Preset));
+        OnPropertyChanged(nameof(EventTitle));
+    }
+
+    private void ManagePresets()
+    {
+        if (_presetStore == null) return;
+        var dialog = new PresetManagerWindow(_presetStore, Preset, SelectedSavedPreset?.Id)
+            { Owner = Application.Current.MainWindow };
+        dialog.ShowDialog();
+        RefreshPresetSelection(dialog.SelectedId);
     }
 
     private async Task LoadSelectedPresetAsync()
@@ -2411,26 +2442,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (restart is null)
             SyncGridToPreset();
-        var requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
+        var requirement = RaceStartRequirement.Off;
         var staging = restart ?? Preset.ForStaging(isSimulation);
-        if (AdvancedDiagnosticsEnabled)
-            LogDiagnostic($"stage restart={restart is not null} simulation={isSimulation} rows={staging.Grid.Count} {GridDiagnostics.Grid(staging.Grid)}");
-        if (isSimulation && staging.Grid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed) < 2)
-            throw new InvalidOperationException("Accelerated simulation requires at least two bot-capable grid slots.");
-        var result = _validator.Validate(staging, _catalog, requirement);
-        Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
-        if (!result.IsValid)
+        void ValidateStage(RaceControlPreset source)
         {
-            LogDiagnostic($"stage result=invalid errors={result.ErrorCount}");
-            SelectedPageIndex = 5;
-            var errors = string.Join(Environment.NewLine, result.Messages
-                .Where(message => message.Severity == ValidationSeverity.Error)
-                .Select(message => $"{message.Field}: {message.Message}"));
-            throw new InvalidOperationException($"Fix {result.ErrorCount} validation error(s) first.{Environment.NewLine}{errors}");
+            staging.Id = source.Id;
+            staging.Name = source.Name;
+            requirement = isSimulation ? RaceStartRequirement.Off : ResolveRaceStartRequirement();
+            ValidateStaging(staging, _catalog, requirement, isSimulation, restart != null);
         }
+        if (restart == null) SaveCurrentPreset(ValidateStage);
+        else ValidateStage(restart);
 
-        if (restart is null)
-            SavePreset();
         ProgressValue = 0;
         ProgressText = "Starting…";
         var progress = new Progress<StagingProgress>(update =>
@@ -2450,6 +2473,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             summary.RootPath.Equals(instance.RootPath, StringComparison.OrdinalIgnoreCase));
         RaiseCommandStates();
         return instance;
+    }
+
+    private void ValidateStaging(RaceControlPreset staging, AcContentCatalog catalog, RaceStartRequirement requirement,
+        bool isSimulation, bool restart)
+    {
+        if (AdvancedDiagnosticsEnabled)
+            LogDiagnostic($"stage restart={restart} simulation={isSimulation} rows={staging.Grid.Count} {GridDiagnostics.Grid(staging.Grid)}");
+        if (isSimulation && staging.Grid.Count(slot => slot.Mode is SlotMode.Auto or SlotMode.Fixed) < 2)
+            throw new InvalidOperationException("Accelerated simulation requires at least two bot-capable grid slots.");
+        var result = _validator.Validate(staging, catalog, requirement);
+        Replace(ValidationMessages, result.Messages.Select(message => new ValidationMessageViewModel(message.Severity, message.Field, message.Message)));
+        if (result.IsValid) return;
+        LogDiagnostic($"stage result=invalid errors={result.ErrorCount}");
+        SelectedPageIndex = 5;
+        var errors = string.Join(Environment.NewLine, result.Messages
+            .Where(message => message.Severity == ValidationSeverity.Error)
+            .Select(message => $"{message.Field}: {message.Message}"));
+        throw new InvalidOperationException($"Fix {result.ErrorCount} validation error(s) first.{Environment.NewLine}{errors}");
     }
 
     private async Task StopServerAsync()
@@ -3206,6 +3247,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         RefreshContentCommand.RaiseCanExecuteChanged();
         SavePresetCommand.RaiseCanExecuteChanged();
+        ManagePresetsCommand.RaiseCanExecuteChanged();
         LoadPresetCommand.RaiseCanExecuteChanged();
         ImportCmPresetCommand.RaiseCanExecuteChanged();
         ExportCmPresetCommand.RaiseCanExecuteChanged();

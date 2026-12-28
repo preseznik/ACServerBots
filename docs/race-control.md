@@ -54,6 +54,12 @@ Race Control reads grip and braking from the car's default tyre compound. When t
 
 Race Control keeps one reusable runnable server rather than copying the self-contained payload for every start. Staging replaces `Instances\Current` only after preserving the previous run's compact configuration, logs, telemetry summary/events, track map, and gzip-compressed telemetry samples under `History`. Use **Export package…** when a complete portable server ZIP is actually needed; export is available while the server is stopped and does not disturb the working instance.
 
+## Saved presets
+
+Use **Manage…** beside **Load** and **Save** in the Windows launcher, or **Presets → Manage presets** in the Web GUI. Rename a saved preset, duplicate it with its grid, or confirm deletion. Use the track and last saved time to distinguish older presets with identical names. Managing saved presets leaves the running session unchanged.
+
+When a new setup matches an existing name in the same mode, choose **Overwrite**, **Make a copy** or **Cancel**. Matching ignores capitalization and surrounding spaces. Overwriting keeps the destination’s ID and player registrations. A copy gets a new ID and a unique name. In the launcher, cancelling this prompt during staging also cancels the launch.
+
 ## Endurance races with driver swaps
 
 Two or more friends can share one car and hand it over during a race, as in a real endurance pit stop.

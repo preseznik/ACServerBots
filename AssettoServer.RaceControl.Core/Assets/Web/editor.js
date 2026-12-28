@@ -63,7 +63,10 @@
       method: body ? "POST" : "GET", headers, body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.message || "Request failed (" + response.status + ").");
+    if (!response.ok) {
+      if (response.status === 409 && data?.overwrite && path === "editor/save") return data;
+      throw new Error(data?.message || "Request failed (" + response.status + ").");
+    }
     return data;
   }
 
@@ -92,13 +95,83 @@
     });
   }
 
+  function overwriteChoice(name) {
+    return new Promise(resolve => {
+      const dialog = el("dialog", "preset-dialog editor");
+      const cancel = button("Cancel", () => dialog.close());
+      dialog.append(el("h2", "", "Overwrite preset?"),
+        hint("“" + name + "” already exists. Overwriting replaces its saved event and grid. A copy keeps both."),
+        bar(cancel, button("Make a copy", () => dialog.close("copy")),
+          button("Overwrite", () => dialog.close("overwrite"), "primary")));
+      dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue); };
+      document.body.append(dialog);
+      dialog.showModal();
+      cancel.focus();
+    });
+  }
+
   function save(copy) {
     const { id, revision, race } = draft;
-    run(() => api("editor/save", { id, revision, copy, race }), result => {
+    const session = token;
+    run(async () => {
+      const result = await api("editor/save", { id, revision, copy, race });
+      if (!result.overwrite || session !== token) return result;
+      const choice = await overwriteChoice(result.name);
+      if (!choice || session !== token) return null;
+      return api("editor/save", { id, revision, race, copy: choice === "copy",
+        overwrite: choice === "overwrite" ? result.overwrite : null });
+    }, result => {
+      if (!result) return;
       draft = result;
       dirty = false;
-      showToast("Preset and grid saved.");
+      showToast("Saved “" + draft.race.name + "” and its grid.");
     });
+  }
+
+  let managing = false;
+  function toggleManager() {
+    if (managing) { managing = false; renderPreset(); return; }
+    run(() => api("editor"), latest => { draft.saved = latest.saved; managing = true; });
+  }
+
+  function managePreset(item, action, name) {
+    const current = item.id === draft.id && action !== "duplicate";
+    if (action === "delete" && !confirm("Delete saved preset “" + item.name + "” and its grid? This cannot be undone. The host event stays unchanged.")) return;
+    if (current && dirty && !confirm("Discard unsaved changes to this preset and grid?")) return;
+    run(async () => {
+      const result = await api("editor/manage-preset", { target: item.version, action, name });
+      if (current) result.editor = await api("editor" + (result.id ? "?id=" + result.id : ""));
+      return result;
+    }, result => {
+      if (current) { draft = result.editor; dirty = false; row = 0; }
+      draft.saved = result.saved;
+      const saved = result.saved.find(p => p.id === result.id);
+      showToast(saved ? "Saved “" + saved.name + "”." : "Deleted “" + item.name + "”.");
+    });
+  }
+
+  function presetManager() {
+    const list = el("div", "edit-list");
+    if (!draft.saved.length) list.append(hint("No saved presets yet."));
+    for (const item of draft.saved) {
+      const details = el("div", "", el("strong", "", item.name),
+        hint(item.track + " · " + new Date(item.modifiedAt).toLocaleString()));
+      const line = bar(details, button("Open", () => open(item.id)),
+        button("Rename", () => {
+          const input = el("input", "");
+          input.value = item.name;
+          input.maxLength = 100;
+          line.replaceChildren(label("New name", input),
+            button("Save name", () => managePreset(item, "rename", input.value), "primary"),
+            button("Cancel", renderPreset));
+          input.focus();
+          input.select();
+        }),
+        button("Duplicate", () => managePreset(item, "duplicate")),
+        button("Delete", () => managePreset(item, "delete"), "delete-preset"));
+      list.append(line);
+    }
+    return panel("SAVED PRESETS", list);
   }
 
   function apply() {
@@ -116,7 +189,7 @@
 
   function actions() {
     return bar(el("span", "edit-state"), button(draft.id ? "Save changes" : "Save as preset", () => save(false), "primary"),
-      ...(draft.id ? [button("Save copy", () => save(true))] : []),
+      button("Save copy", () => save(true)),
       button("Apply to host", apply, "apply needs-stop"));
   }
 
@@ -127,7 +200,9 @@
       key => { r.track = key; changed(); renderGrid(); });
     const weather = select(catalog.weather.map(w => [w.id, w.name]), r.weather, id => { r.weather = id; changed(); });
     preset.replaceChildren(
-      bar(label("Open preset", list), button("Reload", () => open(draft.id)), button("Edit grid · " + r.grid.length, () => showView("grid"))),
+      bar(label("Open preset", list), button(managing ? "Close manager" : "Manage presets", toggleManager),
+        button("Reload", () => open(draft.id)), button("Edit grid · " + r.grid.length, () => showView("grid"))),
+      ...(managing ? [presetManager()] : []),
       panel("EVENT", fields(field(r, "name", "Preset name"), field(r, "serverName", "Server name"),
         label("Track & layout", track), label("Weather", weather))),
       panel("SESSIONS", fields(field(r, "hour", "Start hour · 0–23", 0, 23), field(r, "practice", "Practice · min", 0, 1440),
