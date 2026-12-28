@@ -204,6 +204,7 @@ public sealed class PlayerRegistrationTests
         Assert.Multiple(() =>
         {
             Assert.That(SteamOpenId.CheckAssertion(genuine, callback), Is.EqualTo(Alice));
+            Assert.That(SteamOpenId.CheckAssertion(With(genuine, "openid.signed", "return_to"), callback), Is.Null);
             Assert.That(SteamOpenId.CheckAssertion(genuine, "http://192.168.1.99:8772/auth/steam/callback"), Is.Null,
                 "an answer meant for another site is refused");
             Assert.That(SteamOpenId.CheckAssertion(With(genuine, "openid.op_endpoint", "https://evil.example/openid"), callback), Is.Null);
@@ -233,17 +234,26 @@ public sealed class PlayerRegistrationTests
 
     // ---- Web GUI endpoints ----
 
-    [Test]
-    public async Task WebGui_SteamSignInThenRegisterAndWithdraw()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task WebGui_SteamSignInThenRegisterAndWithdraw(bool dedicated)
     {
         var store = new PlayerRegistrationStore(_paths);
         var control = new EventControl(Guid.NewGuid());
         int port = ReserveLoopbackPort();
-        await using var server = new RaceControlWebServer(new RaceControlWebServerOptions(true, "127.0.0.1", port),
+        using var cert = dedicated ? RaceControlWebServerTests.LoopbackCertificate() : null;
+        var options = new RaceControlWebServerOptions(true, "127.0.0.1", port, dedicated ? [Alice] : null)
+            { Certificate = cert };
+        await using var server = new RaceControlWebServer(options,
             _paths, control, registrations: store,
+            adminKey: dedicated ? new string('a', 64) : null,
             steamHttp: new HttpClient(new FakeSteam("ns:http://specs.openid.net/auth/2.0\nis_valid:true\n")));
         await server.StartAsync();
-        using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
+            ServerCertificateCustomValidationCallback = (_, peer, _, _) => cert?.Equals(peer) == true,
+        })
         {
             BaseAddress = new Uri(server.BrowserUrl),
         };
@@ -254,20 +264,28 @@ public sealed class PlayerRegistrationTests
         // Start the Steam sign-in and come back with a (fake-confirmed) answer.
         var login = await client.GetAsync("auth/steam/login");
         string state = CookieValue(login, "asrc_signin");
-        string origin = $"http://127.0.0.1:{port}";
+        string origin = options.ListenerUrl;
         var answer = SteamAnswer($"{origin}/auth/steam/callback?state={state}", Alice);
         string query = string.Join("&", answer.Append(new("state", state))
             .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
         using var callbackRequest = new HttpRequestMessage(HttpMethod.Get, $"auth/steam/callback?{query}");
         callbackRequest.Headers.Add("Cookie", $"asrc_signin={state}");
         var callback = await client.SendAsync(callbackRequest);
-        string sessionId = CookieValue(callback, server.SessionCookie);
+        string sessionId = CookieValue(callback, server.PlayerCookie);
 
         using var replayRequest = new HttpRequestMessage(HttpMethod.Get, $"auth/steam/callback?{query}");
         replayRequest.Headers.Add("Cookie", $"asrc_signin={state}");
         var replay = await client.SendAsync(replayRequest);
 
-        client.DefaultRequestHeaders.Add("Cookie", $"{server.SessionCookie}={sessionId}");
+        client.DefaultRequestHeaders.Add("Cookie", $"{server.PlayerCookie}={sessionId}");
+        if (dedicated)
+        {
+            Assert.That(await client.GetStringAsync("/api/v1/status"), Does.Contain("\"role\":\"player\"")
+                .And.Contain("\"controlToken\":null"));
+            using var forbidden = new HttpRequestMessage(HttpMethod.Get, "/admin/api/v1/status");
+            forbidden.Headers.Add("Cookie", $"{server.SessionCookie}={sessionId}");
+            Assert.That((await client.SendAsync(forbidden)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        }
         using var me = JsonDocument.Parse(await client.GetStringAsync("api/v1/me"));
         string sessionToken = me.RootElement.GetProperty("sessionToken").GetString()!;
 

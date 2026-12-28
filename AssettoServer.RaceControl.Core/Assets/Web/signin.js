@@ -8,12 +8,12 @@ form.addEventListener("submit", async event => {
   submit.disabled = true;
   error.textContent = "";
   try {
-    const response = await fetch("/auth/admin", {
+    const response = await fetch("/admin/auth/admin", {
       method: "POST",
       headers: { "X-ASRC-Admin": key.value.trim() },
     });
     if (response.ok) {
-      location.replace("/");
+      location.replace("/admin");
       return;
     }
     error.textContent = response.status === 429

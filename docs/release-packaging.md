@@ -19,7 +19,7 @@ the current working tree as Corresponding Source, and writes release.json plus
 SHA256SUMS.txt. ZIP entries have stable order and timestamps. Inno executables
 are unsigned; compiler metadata prevents claiming identical installer bytes.
 
-Race Control 0.1.26 adds a hint to the Web UI’s Content tab explaining how to allow automatic folder reconnection. The FPS client and map packs are unchanged.
+Race Control 0.1.26 restores player access on dedicated HTTPS hosts, separates administration at `/admin`, adds registration settings to the preset editor, remembers the selected preset and explains automatic folder reconnection. The FPS client and map packs are unchanged.
 
 Race Control 0.1.25 adds dedicated LAN hosts on Linux and Windows, authenticated Web GUI controls, racing preset and grid editing, and dedicated content imports. It also stages track checksums and updates YamlDotNet and System.Text.Json. The FPS client and map packs are unchanged.
 

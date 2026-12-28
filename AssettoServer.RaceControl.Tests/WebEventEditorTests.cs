@@ -21,7 +21,8 @@ public sealed class WebEventEditorTests
         var original = host.Revision;
         Assert.That(JsonSerializer.Serialize(editor.Describe(host, null)), Does.Not.Contain("Network")
             .And.Not.Contain("ServerPayloadPath").And.Not.Contain("AssettoCorsaRoot"));
-        var race = WebRace.From(host.Preset.ForStaging()) with { Name = "First", Laps = 12 };
+        var race = WebRace.From(host.Preset.ForStaging()) with
+            { Name = "First", Laps = 12, RegistrationOpen = true, RegistrationNote = "Join by 8" };
         race.Grid[1].DriverName = "Changed";
         var id = editor.Save(host, new(null, original, false, race), _ => []);
         Assert.That(host.Revision, Is.EqualTo(original));
@@ -34,6 +35,9 @@ public sealed class WebEventEditorTests
         var active = editor.ForActivation(host, selection, _ => []);
         Assert.That(active.Grid[1].DriverName, Is.EqualTo("Changed"));
         Assert.That(active.Sessions.RaceLaps, Is.EqualTo(12));
+        Assert.That(active.Registration.IsOpen, Is.True);
+        Assert.That(active.Registration.Note, Is.EqualTo("Join by 8"));
+        Assert.That(host.Preset.Registration.IsOpen, Is.False);
         Assert.That(active.Network, Is.EqualTo(host.Preset.Network));
         var edit = new WebSave(id, selection.Revision, false, race with { Name = "Rename" });
         editor.Save(host, edit, _ => []);

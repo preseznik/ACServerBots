@@ -49,7 +49,7 @@
           || (b.classList.contains("transfer") && !selected.size);
       });
       view.querySelectorAll(".edit-state").forEach(node => {
-        node.textContent = busy ? progress || "Working…" : (dirty ? "Unsaved changes" : draft?.id ? "Saved preset" : "Host event")
+        node.textContent = busy ? progress || "Working…" : (dirty ? "Unsaved changes" : draft?.id ? "Saved preset" : "Applied event copy")
           + (stopped ? " · Server stopped" : view === library && catalog?.canInstall
             ? " · Stop the server to upload, delete or rescan" : " · Stop the server to apply or rescan");
       });
@@ -59,7 +59,7 @@
   async function api(path, body) {
     const headers = { "X-ASRC-Control": token };
     if (body) headers["Content-Type"] = "application/json";
-    const response = await fetch("/api/v1/" + path, {
+    const response = await fetch(adminBase + "/api/v1/" + path, {
       method: body ? "POST" : "GET", headers, body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => null);
@@ -86,10 +86,30 @@
     } finally { busy = false; buttons(); }
   }
 
+  const selectionKey = "race-control.open-preset";
+  function rememberSelection() {
+    try { localStorage.setItem(selectionKey, draft.id || "applied"); }
+    catch { /* The editor also works without browser storage. */ }
+  }
+
+  async function initialPreset() {
+    const host = await api("editor");
+    let id;
+    try { id = localStorage.getItem(selectionKey); } catch { /* Storage unavailable. */ }
+    if (id === "applied") return host;
+    const selected = host.saved.find(p => p.id === id);
+    const saved = selected || host.saved.find(p => p.id === host.hostId);
+    if (!saved) return host;
+    const preset = await api("editor?id=" + saved.id);
+    // A saved preset can change independently of the copy the host is running.
+    return (selected || preset.revision === host.hostRevision) ? preset : host;
+  }
+
   function open(id) {
     if (dirty && !confirm("Discard unsaved preset and grid changes?")) return render();
-    run(() => Promise.all([api("editor" + (id ? "?id=" + id : "")), api("content")]), result => {
+    run(() => Promise.all([id === undefined ? initialPreset() : api("editor" + (id ? "?id=" + id : "")), api("content")]), result => {
       [draft, catalog] = result;
+      rememberSelection();
       dirty = false;
       row = 0;
     });
@@ -123,6 +143,7 @@
     }, result => {
       if (!result) return;
       draft = result;
+      rememberSelection();
       dirty = false;
       showToast("Saved “" + draft.race.name + "” and its grid.");
     });
@@ -143,7 +164,7 @@
       if (current) result.editor = await api("editor" + (result.id ? "?id=" + result.id : ""));
       return result;
     }, result => {
-      if (current) { draft = result.editor; dirty = false; row = 0; }
+      if (current) { draft = result.editor; rememberSelection(); dirty = false; row = 0; }
       draft.saved = result.saved;
       const saved = result.saved.find(p => p.id === result.id);
       showToast(saved ? "Saved “" + saved.name + "”." : "Deleted “" + item.name + "”.");
@@ -180,6 +201,7 @@
         + (draft.autoStart ? " Automatic Internet hosting is enabled for this host." : ""))) return;
     run(() => api("editor/apply", { id, revision, hostRevision }), result => {
       draft = result;
+      rememberSelection();
       networkState = checks = null;
       network.replaceChildren();
       pollStatus();
@@ -195,16 +217,33 @@
 
   function renderPreset() {
     const r = draft.race;
-    const list = select([["", "Current host event"], ...draft.saved.map(p => [p.id, p.name])], draft.id || "", open);
+    const list = select(draft.saved.map(p => [p.id, p.name]), draft.id || "", open);
+    if (!draft.id) {
+      const prompt = new Option(draft.saved.length ? "Choose a saved preset" : "No saved presets", "");
+      prompt.disabled = true;
+      list.prepend(prompt);
+      list.value = "";
+    }
+    list.disabled = !draft.saved.length;
     const track = select(catalog.tracks.map(t => [t.key, t.name + " · " + t.key]), r.track,
       key => { r.track = key; changed(); renderGrid(); });
     const weather = select(catalog.weather.map(w => [w.id, w.name]), r.weather, id => { r.weather = id; changed(); });
+    const note = el("textarea", "");
+    note.value = r.registrationNote;
+    note.maxLength = 500;
+    note.oninput = () => { r.registrationNote = note.value; changed(); };
     preset.replaceChildren(
+      bar(el("strong", "", "Applied on host · " + draft.hostName),
+        button("View applied event", () => open(""))),
+      hint("To switch events, stop the server and choose Apply to host. Opening or saving a preset leaves the applied event unchanged."),
       bar(label("Open preset", list), button(managing ? "Close manager" : "Manage presets", toggleManager),
         button("Reload", () => open(draft.id)), button("Edit grid · " + r.grid.length, () => showView("grid"))),
       ...(managing ? [presetManager()] : []),
       panel("EVENT", fields(field(r, "name", "Preset name"), field(r, "serverName", "Server name"),
         label("Track & layout", track), label("Weather", weather))),
+      panel("RACE REGISTRATION", fields(
+        tick("Open registration", r.registrationOpen, value => { r.registrationOpen = value; changed(); }),
+        label("Note for drivers", note))),
       panel("SESSIONS", fields(field(r, "hour", "Start hour · 0–23", 0, 23), field(r, "practice", "Practice · min", 0, 1440),
         field(r, "qualifying", "Qualifying · min", 0, 1440), field(r, "laps", "Race laps", 1, 999)),
         hint("Set practice or qualifying to 0 to skip it.")),
@@ -288,7 +327,7 @@
   let local = [], kind = "cars", progress = "", deleteDialog;
   const selected = new Set();
   const sizeText = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GiB" : (n / 1048576).toFixed(1) + " MiB";
-  const folderUrl = (item, action) => "/api/v1/content/" + item.kind + "/" + encodeURIComponent(item.id) + "/" + action;
+  const folderUrl = (item, action) => adminBase + "/api/v1/content/" + item.kind + "/" + encodeURIComponent(item.id) + "/" + action;
 
   // Use browser upload events for bytes sent. A folder's multipart headers aren't part
   // of the size shown in the file list, so scale each request by its payload size.
@@ -326,7 +365,7 @@
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           const zip = body instanceof File;
-          xhr.open("POST", "/api/v1/editor/" + (zip ? "install" : "upload"));
+          xhr.open("POST", adminBase + "/api/v1/editor/" + (zip ? "install" : "upload"));
           xhr.setRequestHeader("X-ASRC-Control", token);
           if (zip) xhr.setRequestHeader("Content-Type", "application/zip");
           xhr.responseType = "json";
@@ -957,7 +996,7 @@
     }
     if (token && !busy && !preset.childElementCount && views.some(v => v.parentElement.classList.contains("active"))) {
       views.forEach(v => v.replaceChildren(hint("Loading host library…")));
-      open("");
+      open();
     }
     restoreFolder();
     buttons();

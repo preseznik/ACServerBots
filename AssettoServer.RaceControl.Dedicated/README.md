@@ -6,7 +6,7 @@ Race Control 0.1.26 dedicated server preview for LAN, unlisted and public races.
 
 In Windows Setup, choose **Dedicated server only** or **Everything**, then open **Race Control Dedicated** from Start. For the commands below, open PowerShell in the installation's `lib` directory. If using the dedicated ZIP instead, extract it to a new folder and run `host\RaceControl.Dedicated.exe` from there.
 
-The first run asks for a racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key and saves your choices. LAN events start immediately. Confirm Internet events in the Web GUI. Open the same executable again to reuse them.
+The first run asks for a racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for HTTPS access by players and administrators. The host generates a private admin key and saves your choices. LAN events start immediately. Confirm Internet events in the Web GUI. Open the same executable again to reuse them.
 
 On the server PC, open the desktop launcher's **Settings → Web GUI → Copy admin key**. For a custom state folder, click **Choose folder** first. Paste the key into the dashboard. The desktop launcher's own Web GUI still uses a one-time code.
 
@@ -94,7 +94,7 @@ With the manual four-path command and `--web`, the host automatically creates `a
 host/RaceControl.Dedicated "$HOME/event.json" "$HOME/ac" "$OUT/server" "$HOME/race-state" --web 8772
 ```
 
-Open `http://127.0.0.1:8772/`, choose **Admin**, and enter the key. To manage another machine with SSH access, forward the same loopback port and open that URL on your computer.
+Open `http://127.0.0.1:8772/admin` and enter the key. To manage another machine with SSH access, forward the same loopback port and open that URL on your computer.
 
 ```bash
 ssh -N -L 127.0.0.1:8772:127.0.0.1:8772 operator@server
@@ -116,7 +116,11 @@ The wizard generates a self-signed certificate for the selected LAN address, val
 
 Set `ASRC_WEB_BIND_ADDRESS` to a specific private IPv4 address on the host. Set `ASRC_WEB_CERTIFICATE` to a passwordless PFX containing the TLS certificate and private key. The certificate must be in date and include the exact IP as a subject alternative name. Restrict the PFX to the service account and keep it outside the game library. Use a certificate trusted by your admin devices. Never forward the dashboard port to the internet.
 
-With HTTPS enabled, sign in with the dedicated admin key before viewing any race data. There is no spectator or Steam login on this listener. A non-loopback bind without a usable certificate stops startup. To return to loopback HTTP, remove both settings and restart the host.
+Share the HTTPS address with drivers on the trusted LAN or VPN. A non-loopback bind without a usable certificate stops startup. To return to loopback HTTP, remove both settings and restart the host.
+
+- **Spectators** can open `/` to see the live session, map, standings and event overview.
+- **Drivers** can open `/#players`, sign in through Steam and register, update their entry or withdraw. Only administrators see other drivers’ Steam IDs. Steam sign-in needs internet access on the host and the browser.
+- **Administrators** use `/admin` with the dedicated key. The management API uses the `/admin/api/v1/` prefix. The HTTPS player and admin sessions are separate even in the same browser. Never give drivers the admin key.
 
 On Windows set these variables before running the dedicated host with `--web 8772`.
 
@@ -163,7 +167,7 @@ Keep the state directory private. The applied snapshot in `active-event.json` in
 
 ## Manage an event
 
-1. Sign in, open **Presets**, and select the current event or a saved race. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
+1. Sign in at `/admin` and open **Presets**. The browser remembers the last saved preset you opened. **Applied on host** identifies the event drivers see. **View applied event** opens that copy even if you have edited or deleted its saved preset. To accept entries, enable **Open registration** and optionally add a note for drivers. Set the name, circuit, weather, session lengths and bot settings. Zero minutes skips practice or qualifying.
 2. Open **Grid** to arrange entrants, choose skins and roles, reserve seats with Steam IDs, or auto-fill by car class. **Content** lists installed cars, physics, skins, layouts, pit capacity and AI lines. Use **Add to grid** or **Use track** to change the draft.
 3. Save the draft while the current race runs. **Save changes** updates the open preset. If a new draft matches an existing name, choose **Overwrite**, **Make a copy** or **Cancel**. Names ignore capitalization and surrounding spaces. **Save copy** keeps your edits in a separate preset with a unique name.
 4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying saves the selected grid and race settings on the dedicated host. Network settings remain with the host. Editing a draft does not change the active event. Saved presets remain under `Presets` in the state directory.

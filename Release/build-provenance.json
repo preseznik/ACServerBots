@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.25 with a Web UI hint explaining how to reconnect the local content folder automatically."
+  "sourceSelection": "Race Control 0.1.25 with dedicated player and admin pages, Steam registration, preset selection and the automatic folder reconnection hint."
 }

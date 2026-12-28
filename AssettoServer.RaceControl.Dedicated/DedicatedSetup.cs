@@ -64,7 +64,7 @@ internal sealed record DedicatedSetup(string Preset, string Content, string Bind
         }
 
         var addresses = NetworkAddressService.GetServerIpv4Addresses();
-        Console.WriteLine("Use 127.0.0.1 for local access. A LAN address enables HTTPS and admin-only access.");
+        Console.WriteLine("Use 127.0.0.1 for local access. A LAN address enables HTTPS for players and administrators.");
         Console.WriteLine("Available addresses: " + string.Join(", ", addresses));
         string bind = Ask("Web GUI address", "127.0.0.1");
         if (!addresses.Contains(bind)) throw new InvalidDataException("Choose an address from the list.");
@@ -87,7 +87,9 @@ internal sealed record DedicatedSetup(string Preset, string Content, string Bind
             File.WriteAllText(Path.Combine(state, "host.env"),
                 $"ASRC_WEB_PORT={port}\nASRC_WEB_BIND_ADDRESS={bind}\n");
         }
-        Console.WriteLine($"Web GUI: {(lan ? "https" : "http")}://{bind}:{port}/");
+        var url = $"{(lan ? "https" : "http")}://{bind}:{port}";
+        Console.WriteLine($"Players: {url}/#players");
+        Console.WriteLine($"Administration: {url}/admin");
         return settings;
     }
 

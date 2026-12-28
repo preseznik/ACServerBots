@@ -1,5 +1,8 @@
 "use strict";
 
+const adminBase = /^\/admin\/?$/i.test(location.pathname) ? "/admin" : "";
+const playerPage = document.body.classList.contains("player-page");
+
 const ui = {
   connection: document.querySelector(".connection"),
   serverState: document.getElementById("server-state"),
@@ -168,6 +171,7 @@ function renderAdmin() {
 }
 
 function showView(name) {
+  if (playerPage && name === "admin") return location.assign("/admin");
   const button = document.querySelector(`.nav-item[data-view="${name}"]`);
   if (!button) return;
   document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item === button));
@@ -206,8 +210,8 @@ new ResizeObserver(drawMap).observe(ui.canvas.parentElement);
 window.addEventListener("resize", drawMap);
 
 async function fetchJson(path) {
-  const response = await fetch(path, { cache: "no-store" });
-  if (response.status === 401 && path === "/api/v1/status") location.replace("/");
+  const response = await fetch(adminBase + path, { cache: "no-store" });
+  if (response.status === 401 && path === "/api/v1/status") location.replace(adminBase || "/");
   if (response.status === 204) return null;
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.json();
@@ -259,7 +263,7 @@ async function executeAction(action) {
       if (!approval) return;
       headers["X-ASRC-Hosting"] = approval;
     }
-    const response = await fetch(`/api/v1/actions/${action}`, {
+    const response = await fetch(adminBase + `/api/v1/actions/${action}`, {
       method: "POST",
       headers,
     });
@@ -285,7 +289,7 @@ async function executeEnvironment() {
     timeOfDaySeconds: Number(ui.environmentTime.value),
   };
   try {
-    const response = await fetch("/api/v1/environment", {
+    const response = await fetch(adminBase + "/api/v1/environment", {
       method: "POST",
       headers: { "X-ASRC-Control": controlToken, "Content-Type": "application/json" },
       body: JSON.stringify(request),
@@ -674,10 +678,11 @@ function renderPlayers() {
   const signedIn = Boolean(me?.signedIn);
   const role = me?.role || "visitor";
   ui.steamSignIn.hidden = signedIn;
+  document.getElementById("player-link").hidden = !adminBase;
   ui.signOut.hidden = !signedIn;
   renderAdmin();
   if (signedIn && !me.steamId) {
-    ui.accountStatus.textContent = me.adminOnly ? "Signed in as operator. This dashboard is for administrators only."
+    ui.accountStatus.textContent = me.adminOnly ? "Signed in as operator. Open the player page to register through Steam."
       : "Signed in as operator. Sign out and use Steam to register.";
   } else if (signedIn) {
     const roleText = role === "admin" ? "admin" : "player";
@@ -759,7 +764,7 @@ function renderCarOptions(cars, mine) {
 }
 
 async function sendPlayerRequest(method, path, body) {
-  const response = await fetch(path, {
+  const response = await fetch(adminBase + path, {
     method,
     headers: { "X-ASRC-Session": me?.sessionToken || "", "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
@@ -808,6 +813,7 @@ async function withdrawRegistration() {
 async function signOut() {
   try {
     await sendPlayerRequest("POST", "/auth/logout");
+    if (adminBase) return location.replace("/");
     registrationDirty = false;
     ui.registrationForm.reset();
     controlToken = "";
@@ -848,7 +854,7 @@ async function pollOverview() {
 }
 
 function mediaUrl(key) {
-  return `/api/v1/media?key=${encodeURIComponent(key)}`;
+  return adminBase + `/api/v1/media?key=${encodeURIComponent(key)}`;
 }
 
 function setImage(img, key) {

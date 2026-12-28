@@ -205,7 +205,7 @@ public sealed class RaceControlWebServerTests
         var config = new RaceControlWebServerOptions(true, "127.0.0.1", ReserveLoopbackPort());
         await using var server = new RaceControlWebServer(config, paths, new StubWebControl(), adminKey: new string('a', 64));
         await server.StartAsync();
-        using var client = new HttpClient { BaseAddress = new Uri(server.BrowserUrl) };
+        using var client = new HttpClient { BaseAddress = new Uri(server.BrowserUrl + "admin/") };
         client.DefaultRequestHeaders.Host = "other.invalid";
         Assert.That((await client.GetAsync("api/v1/status")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         client.DefaultRequestHeaders.Host = null;
@@ -224,17 +224,22 @@ public sealed class RaceControlWebServerTests
             new RaceControlPaths(factory.DataRoot), new StubWebControl(), adminKey: new string('a', 64)));
     }
 
-    [Test]
-    public async Task HttpsDedicatedHostRequiresAdminForEveryDashboardRoute()
+    internal static X509Certificate2 LoopbackCertificate()
     {
-        using var factory = new TestContentFactory();
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Race Control", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var names = new SubjectAlternativeNameBuilder();
         names.AddIpAddress(IPAddress.Loopback);
         request.CertificateExtensions.Add(names.Build());
         using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
-        using var cert = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx, ""), "");
+        return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx, ""), "");
+    }
+
+    [Test]
+    public async Task DedicatedHttpsSeparatesSpectatorsFromKeyAuthenticatedAdmins()
+    {
+        using var factory = new TestContentFactory();
+        using var cert = LoopbackCertificate();
         var config = new RaceControlWebServerOptions(true, "127.0.0.1", ReserveLoopbackPort()) { Certificate = cert };
         Assert.That((config with { BindAddress = "192.168.1.25" }).TryValidate(out _), Is.False);
         string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -245,11 +250,14 @@ public sealed class RaceControlWebServerTests
         {
             UseProxy = false,
             ServerCertificateCustomValidationCallback = (_, peer, _, _) => cert.Equals(peer),
-        }) { BaseAddress = new Uri(server.BrowserUrl) };
+        }) { BaseAddress = new Uri(server.BrowserUrl + "admin/") };
         Assert.That(client.BaseAddress.Scheme, Is.EqualTo("https"));
-        Assert.That(await client.GetStringAsync("/"), Does.Contain("signin.js").And.Not.Contain("app.js"));
-        Assert.That(await client.GetStringAsync("/"), Does.Contain("Where do I find my admin key?")
+        Assert.That(await client.GetStringAsync("/"), Does.Contain("player-page").And.Contain("app.js").And.Not.Contain("editor.js"));
+        Assert.That(await client.GetStringAsync("/admin"), Does.Contain("signin.js").And.Not.Contain("app.js"));
+        Assert.That(await client.GetStringAsync("/admin/"), Does.Contain("Where do I find my admin key?")
             .And.Contain("Copy admin key").And.Contain("install.sh --show-admin-key").And.Not.Contain(secret));
+        foreach (var path in new[] { "status", "event", "me", "overview", "track" })
+            (await client.GetAsync("/api/v1/" + path)).EnsureSuccessStatusCode();
         foreach (var path in new[] { "app.js", "editor.js", "api/v1/status", "api/v1/health", "api/v1/me",
             "api/v1/content/cars/car_one/backup", "api/v1/content/tracks/test_track/preview",
             "api/v1/media", "api/v1/event", "api/v1/overview", "api/v1/track", "api/v1/admin", "auth/steam/login" })
@@ -265,7 +273,11 @@ public sealed class RaceControlWebServerTests
         Assert.That(login.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(login.Headers.GetValues("Set-Cookie").Single().ToLowerInvariant(),
             Does.StartWith("__host-").And.Contain("secure").And.Contain("httponly").And.Contain("samesite=strict"));
-        Assert.That(await client.GetStringAsync("/"), Does.Contain("app.js"));
+        Assert.That(await client.GetStringAsync("/admin"), Does.Contain("/admin/editor.js"));
+        Assert.That(await client.GetStringAsync("/api/v1/status"), Does.Contain("\"controlToken\":null"));
+        Assert.That(await client.GetStringAsync("/api/v1/me"), Does.Contain("\"role\":\"visitor\""));
+        foreach (var path in new[] { "admin", "content", "editor", "network" })
+            Assert.That((await client.GetAsync("/api/v1/" + path)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         Assert.That((await client.GetAsync("api/v1/content/cars/car_one/backup")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That((await client.PostAsync("api/v1/editor/delete", null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That((await client.PostAsync("api/v1/editor/upload", null)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));

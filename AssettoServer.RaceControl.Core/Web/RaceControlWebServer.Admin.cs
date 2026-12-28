@@ -20,7 +20,22 @@ public sealed partial class RaceControlWebServer
     });
 
     private bool IsLoopback => IPAddress.IsLoopback(IPAddress.Parse(_options.BindAddress));
-    private bool RequireAdmin => _adminKey != null && _options.Certificate != null;
+    private bool Dedicated => _adminKey != null;
+    private bool AdminPage(HttpContext context) => Dedicated && context.Request.PathBase.HasValue;
+    internal string PlayerCookie => Dedicated ? SessionCookie + "_player" : SessionCookie;
+    private bool LocalSteamAdmin(string? steamId) => IsLoopback && _options.Certificate == null
+        && steamId != null && _options.Admins.Contains(steamId);
+
+    // Keep new endpoints private unless explicitly published for spectators and drivers.
+    private static bool PlayerRoute(HttpRequest request) => request.Method switch
+    {
+        "GET" => request.Path.Value is "/" or "/styles.css" or "/app.js" or "/signin.js"
+            or "/auth/steam/login" or "/auth/steam/callback" or "/api/v1/status" or "/api/v1/track"
+            or "/api/v1/me" or "/api/v1/overview" or "/api/v1/media" or "/api/v1/event",
+        "POST" => request.Path.Value is "/auth/logout" or "/api/v1/registration",
+        "DELETE" => request.Path.Value == "/api/v1/registration",
+        _ => false,
+    };
 
     // Only the desktop application can issue a code. Never send it in a URL or write it to logs.
     public string? IssueDesktopCode()
@@ -35,7 +50,8 @@ public sealed partial class RaceControlWebServer
 
     private IResult AdminLogin(HttpContext context)
     {
-        if (!RequireAdmin && (!IsLoopback || !IPAddress.IsLoopback(context.Connection.RemoteIpAddress!)))
+        if (!(AdminPage(context) && context.Request.IsHttps)
+            && (!IsLoopback || !IPAddress.IsLoopback(context.Connection.RemoteIpAddress!)))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         using var attempt = _attempts.AttemptAcquire();
         if (!attempt.IsAcquired)
@@ -61,10 +77,18 @@ public sealed partial class RaceControlWebServer
 
     private WebAccess ResolveAccess(HttpContext context)
     {
-        var session = Sessions.Find(context.Request.Cookies[SessionCookie]);
-        if (RequireAdmin)
-            return session is { SteamId: null } && context.Request.IsHttps
-                ? new(WebRole.Admin, session) : new(WebRole.Visitor, null);
+        if (AdminPage(context))
+        {
+            var admin = Sessions.Find(context.Request.Cookies[SessionCookie]);
+            if (admin is { SteamId: null } && (context.Request.IsHttps || IsLoopback))
+                return new(WebRole.Admin, admin);
+            // Only explicit loopback HTTP allowlists can grant Steam administration.
+            var local = Sessions.Find(context.Request.Cookies[PlayerCookie]);
+            return LocalSteamAdmin(local?.SteamId) ? new(WebRole.Admin, local) : new(WebRole.Visitor, null);
+        }
+        var session = Sessions.Find(context.Request.Cookies[PlayerCookie]);
+        if (Dedicated)
+            return session?.SteamId != null ? new(WebRole.Player, session) : new(WebRole.Visitor, null);
         var address = context.Connection.RemoteIpAddress!;
         bool privateAdmin = IsLoopback && IPAddress.IsLoopback(address)
             || RaceControlValidator.IsVpnOverlayAddress(_options.BindAddress)

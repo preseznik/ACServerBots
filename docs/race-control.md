@@ -277,7 +277,7 @@ The Web GUI provides an **Overview** of the event (track picture and outline, th
 
 The listener accepts loopback, a specific RFC1918 private IPv4 address, or a VPN overlay address (`100.64.0.0/10`, e.g. Tailscale). It never binds to `0.0.0.0` or a public address, publishes no saved game/admin passwords, sends no permissive CORS headers, and denies framing.
 
-The Windows and Linux dedicated hosts also support [direct HTTPS administration on a private address](../AssettoServer.RaceControl.Dedicated/README.md#optional-direct-lan-administration). That mode requires the dedicated admin key even to view the dashboard. The following three roles apply to the desktop listener and default loopback HTTP mode.
+The Windows and Linux dedicated hosts also support [HTTPS on a private address](../AssettoServer.RaceControl.Dedicated/README.md#optional-direct-lan-administration). Share `/` for the live session and `/#players` for Steam sign-in and race registration. For administration, open `/admin`. Dedicated HTTPS requires the admin key for management, even for Steam accounts listed as administrators.
 
 - **Admin** can manage the server, race and environment and see player Steam IDs. A local browser starts as a visitor. With the desktop listener on loopback, click **WEB GUI** in the launcher and enter the one-time code on **Admin** within two minutes. An administrator listed under **Settings → Web GUI → Admins** can also sign in through Steam on loopback or a VPN overlay. Plain LAN connections have spectator and player access.
 - **Player**: anyone else signed in through Steam. Players can register for the event, update their entry or withdraw.

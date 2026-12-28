@@ -66,10 +66,12 @@ public sealed partial class SteamOpenId(HttpClient http)
     {
         string Get(string key) => parameters.TryGetValue(key, out var value) ? value : string.Empty;
 
+        var signed = Get("openid.signed").Split(',');
         if (Get("openid.mode") != "id_res"
             || Get("openid.op_endpoint") != Endpoint
             || Get("openid.claimed_id") != Get("openid.identity")
-            || !Get("openid.signed").Split(',').Contains("return_to"))
+            || !new[] { "op_endpoint", "identity", "claimed_id", "return_to", "response_nonce", "assoc_handle" }
+                .All(field => signed.Contains(field) && Get("openid." + field).Length > 0))
         {
             return null;
         }

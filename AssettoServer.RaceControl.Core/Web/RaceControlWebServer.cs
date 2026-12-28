@@ -88,6 +88,11 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             }));
 
         var app = builder.Build();
+        if (Dedicated)
+        {
+            app.UsePathBase("/admin");
+            app.UseRouting();
+        }
         app.Use(async (context, next) =>
         {
             if (!TryGetOrigin(context, out var origin))
@@ -118,17 +123,20 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             context.Response.Headers.CacheControl = "no-store";
             var access = ResolveAccess(context);
             context.Items[AccessKey] = access;
-            if (RequireAdmin && access.Role != WebRole.Admin)
+            if (Dedicated && !AdminPage(context) && !PlayerRoute(context.Request))
             {
-                // Deny new routes by default. Only the sign-in page and its dependencies are public.
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            if (AdminPage(context) && access.Role != WebRole.Admin)
+            {
                 var path = context.Request.Path.Value;
-                if (HttpMethods.IsGet(context.Request.Method) && path == "/")
+                if (HttpMethods.IsGet(context.Request.Method) && path is "" or "/" or null)
                 {
                     await WriteAssetAsync(context, "signin.html", "text/html; charset=utf-8");
                     return;
                 }
-                if (!(HttpMethods.IsGet(context.Request.Method) && path is "/styles.css" or "/signin.js")
-                    && !(HttpMethods.IsPost(context.Request.Method) && path == "/auth/admin"))
+                if (!(HttpMethods.IsPost(context.Request.Method) && path == "/auth/admin"))
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     return;
@@ -146,7 +154,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             status = "ok",
             apiVersion = ApiVersion,
             localOwnerOnly = false,
-            steamSignIn = !RequireAdmin,
+            steamSignIn = true,
         }));
         app.MapPost("/auth/admin", AdminLogin);
         app.MapGet("/api/v1/admin", AdminStatus);
@@ -156,11 +164,8 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);
         app.MapPost("/api/v1/environment", SetEnvironmentAsync);
 
-        if (!RequireAdmin)
-        {
-            app.MapGet("/auth/steam/login", BeginSteamSignIn);
-            app.MapGet(CallbackPath, CompleteSteamSignInAsync);
-        }
+        app.MapGet("/auth/steam/login", BeginSteamSignIn);
+        app.MapGet(CallbackPath, CompleteSteamSignInAsync);
         app.MapPost("/auth/logout", SignOut);
         app.MapGet("/api/v1/me", GetMe);
         app.MapGet("/api/v1/overview", GetOverview);
@@ -172,6 +177,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         await app.StartAsync(cancellationToken);
         _application = app;
         _log?.Invoke($"Web GUI listening at {BrowserUrl}");
+        if (Dedicated) _log?.Invoke($"Admin dashboard at {BrowserUrl}admin");
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -200,6 +206,13 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             var invite = running.Invite(live?.ServerRunning == true ? live.Network?.PublicAddress : null);
             launcher = launcher with { JoinAddress = invite?.Endpoint ?? "", JoinLink = invite?.ContentManagerLink ?? "",
                 JoinSummary = invite?.Summary ?? "Waiting for a public IPv4 address." };
+        }
+        if (Dedicated && access.Role != WebRole.Admin)
+        {
+            // A spectator only needs race telemetry, not host diagnostics or command results.
+            if (live != null) { live.Network = null; live.LastCommand = null; }
+            launcher = launcher with { CanLaunchServer = false, CanStopServer = false, CanRestartServer = false,
+                CanStartSession = false, CanStopSession = false, CanRestartSession = false };
         }
         return Results.Ok(new
         {
@@ -310,12 +323,13 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
 
     private async Task<IResult> CompleteSteamSignInAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        context.Response.Cookies.Delete(SignInCookie, new CookieOptions { Path = "/auth/steam" });
+        context.Response.Cookies.Delete(SignInCookie, new CookieOptions { Path = "/auth/steam", Secure = context.Request.IsHttps });
         if (!TryGetOrigin(context, out string origin))
             return Results.BadRequest();
 
         string? state = context.Request.Query["state"];
-        if (state is null || state != context.Request.Cookies[SignInCookie] || !Sessions.CompleteSignIn(state))
+        if (state is null || state != context.Request.Cookies[SignInCookie] || !Sessions.CompleteSignIn(state)
+            || context.Request.Query["openid.return_to"] != $"{origin}{CallbackPath}?state={Uri.EscapeDataString(state)}")
             return Results.Redirect("/?signin=expired#players");
 
         var parameters = context.Request.Query.ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
@@ -326,9 +340,9 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return Results.Redirect("/?signin=failed#players");
         }
 
-        Sessions.Remove(context.Request.Cookies[SessionCookie]);
-        var session = Sessions.Create(steamId, _options.Admins.Contains(steamId));
-        context.Response.Cookies.Append(SessionCookie, session.Id, new CookieOptions
+        Sessions.Remove(context.Request.Cookies[PlayerCookie]);
+        var session = Sessions.Create(steamId, Dedicated ? LocalSteamAdmin(steamId) : _options.Admins.Contains(steamId));
+        context.Response.Cookies.Append(PlayerCookie, session.Id, new CookieOptions
         {
             HttpOnly = true,
             Secure = context.Request.IsHttps,
@@ -348,7 +362,8 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (access.Role == WebRole.Admin) RecordAction(context, "Sign out", true);
         Sessions.Remove(access.Session.Id);
-        context.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/", Secure = context.Request.IsHttps });
+        context.Response.Cookies.Delete(access.SteamId == null ? SessionCookie : PlayerCookie,
+            new CookieOptions { Path = "/", Secure = context.Request.IsHttps });
         return Results.Ok(new { message = "Signed out." });
     }
 
@@ -396,7 +411,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return;
         }
         context.Response.ContentType = contentType;
-        context.Response.Headers.CacheControl = RequireAdmin ? "no-store" : "private, max-age=300";
+        context.Response.Headers.CacheControl = Dedicated ? "no-store" : "private, max-age=300";
         await using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         await stream.CopyToAsync(context.Response.Body, context.RequestAborted);
     }
@@ -413,7 +428,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             signedIn = access.Session is not null,
             steamId = access.SteamId,
             sessionToken = access.Session?.CsrfToken,
-            adminOnly = RequireAdmin,
+            adminOnly = AdminPage(context),
             adminLogin = _adminKey != null ? "key" : IsLoopback ? "code" : "steam",
         });
     }
@@ -524,12 +539,23 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
     private async Task WriteAssetAsync(HttpContext context, string filename, string contentType)
     {
         context.Response.ContentType = contentType;
-        context.Response.Headers.CacheControl = RequireAdmin ? "no-store" : "no-cache";
+        context.Response.Headers.CacheControl = Dedicated ? "no-store" : "no-cache";
         string resourceName = $"AssettoServer.RaceControl.Core.Assets.Web.{filename}";
         await using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
         if (stream is null)
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        if (Dedicated && filename == "index.html")
+        {
+            using var reader = new StreamReader(stream);
+            var html = await reader.ReadToEndAsync(context.RequestAborted);
+            html = AdminPage(context)
+                ? html.Replace("src=\"/editor.js\"", "src=\"/admin/editor.js\"")
+                : html.Replace("<body>", "<body class=\"player-page\">")
+                    .Replace("<script src=\"/editor.js\" defer></script>", "");
+            await context.Response.WriteAsync(html, context.RequestAborted);
             return;
         }
         await stream.CopyToAsync(context.Response.Body, context.RequestAborted);

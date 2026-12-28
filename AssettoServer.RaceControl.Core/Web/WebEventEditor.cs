@@ -25,14 +25,15 @@ internal sealed class EditorError(string message) : Exception(message);
 // Race drafts never carry host paths, network policy or secrets over HTTP.
 internal sealed record WebRace(string Name, string ServerName, string Track, string Weather, int Hour,
     int Practice, int Qualifying, int Laps, bool Bots, double Difficulty, double Aggression,
-    RaceDriverModel DriverModel, List<GridSlotPreset> Grid)
+    RaceDriverModel DriverModel, List<GridSlotPreset> Grid, bool RegistrationOpen, string RegistrationNote)
 {
     internal static WebRace From(RaceControlPreset p) => new(p.Name, p.ServerName,
         string.IsNullOrEmpty(p.TrackLayoutId) ? p.TrackId : $"{p.TrackId}/{p.TrackLayoutId}",
         p.Conditions.WeatherId, p.Conditions.TimeOfDayHour,
         p.Sessions.PracticeEnabled ? p.Sessions.PracticeMinutes : 0,
         p.Sessions.QualifyingEnabled ? p.Sessions.QualifyingMinutes : 0,
-        p.Sessions.RaceLaps, p.Bots.Enabled, p.Bots.Difficulty, p.Bots.Aggression, p.Bots.DriverModel, p.Grid);
+        p.Sessions.RaceLaps, p.Bots.Enabled, p.Bots.Difficulty, p.Bots.Aggression, p.Bots.DriverModel, p.Grid,
+        p.Registration.IsOpen, p.Registration.Note);
 
     internal void Update(RaceControlPreset p, AcContentCatalog catalog)
     {
@@ -45,6 +46,7 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
 
         Check(Name, 100, true);
         Check(ServerName, 128, true);
+        if (RegistrationNote?.Length > 500) throw new EditorError("Use up to 500 characters for the registration note.");
         if (!double.IsFinite(Difficulty) || !double.IsFinite(Aggression))
             throw new EditorError("Use finite values for AI difficulty and aggression.");
         if (Grid is not { Count: >= 2 and <= 254 } || Practice is < 0 or > 1440 ||
@@ -87,6 +89,8 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
         p.Bots.Difficulty = Difficulty;
         p.Bots.Aggression = Aggression;
         p.Bots.DriverModel = DriverModel;
+        p.Registration.IsOpen = RegistrationOpen;
+        p.Registration.Note = RegistrationNote ?? "";
         p.Grid = Grid;
     }
 }
@@ -134,6 +138,7 @@ internal sealed class WebEventEditor(RaceControlPaths paths)
         return new
         {
             id, revision = Revision(p), hostRevision = Revision(host.Preset), host.AutoStart,
+            hostId = host.Preset.Id, hostName = host.Preset.Name,
             race = WebRace.From(p),
             saved = Saved(),
         };
