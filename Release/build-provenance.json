@@ -1,6 +1,6 @@
 {
-  "version": "0.1.25",
-  "baselineCommit": "262b7e10e176e8fea0d0ea6b0ee66541506078d4",
+  "version": "0.1.26",
+  "baselineCommit": "3a48e2b7a62ecf34e282749b1c276ae2d6387914",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.24 with dedicated LAN hosts, authenticated web administration, racing preset and grid editing, content management, track checksum staging and dependency security updates."
+  "sourceSelection": "Race Control 0.1.25 with a Web UI hint explaining how to reconnect the local content folder automatically."
 }

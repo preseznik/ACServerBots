@@ -1,6 +1,6 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.25 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.26 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 ## Windows x64 dedicated package
 
@@ -31,7 +31,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.25-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.26-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup
@@ -177,7 +177,7 @@ Open **Content** as an administrator. Choose **Cars** or **Tracks** and search b
 1. **Back up** a server folder with **Download ZIP**, even while the game is running. The host needs free space to prepare the archive. Check the saved ZIP before removing the original.
 2. **Transfer** from another PC by stopping the game under **Admin** and choosing **Choose content folder** under **Content**. Select the local `assettocorsa/content` directory. The browser lists cars and tracks locally with previews. Select the folders you want and click **Upload selected**. The browser sends only the selected folders, one at a time. Already installed IDs are protected.
 
-   On supported browsers, this site remembers the folder in the current browser profile. Open **Content** to rescan it. Click **Reconnect** if read permission has expired. Use **Choose once** for a temporary folder, or **Disconnect** to forget the saved selection. Browsers without folder persistence require a new selection each visit.
+   On supported browsers, this site remembers the folder in the current browser profile. Open **Content** to rescan it. Click **Reconnect** if read permission has expired. To reconnect automatically, select **Allow on every visit** when your browser offers it. Use **Choose once** for a temporary folder, or **Disconnect** to forget the saved selection. Browsers without folder persistence require a new selection each visit.
 
 3. **Delete** removes one server folder, including its skins or layouts. Stop the game first. The dialog offers a backup and requires a separate confirmation. Update any presets that reference removed items. If the startup preset is missing a car or track on restart, the Web GUI stays available for recovery.
 
