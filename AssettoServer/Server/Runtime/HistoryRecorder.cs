@@ -53,8 +53,11 @@ internal sealed class HistorySession(string season, string title, string track, 
 
     internal void Disconnected(int slot, string key)
     {
-        foreach (var car in _cars.Values)
+        foreach (var (result, car) in _cars)
+        {
+            if (result.HasCompletedLastLap && !result.IsDnf) continue;
             if (car.Slot == slot && car.Drivers.TryGetValue(key, out var driver)) driver.Disconnected = true;
+        }
     }
 
     internal HistoryRun? Capture(string status, Func<int, EntryCarResult, bool> current)

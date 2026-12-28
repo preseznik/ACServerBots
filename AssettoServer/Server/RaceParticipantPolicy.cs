@@ -67,6 +67,19 @@ public static class RaceParticipantPolicy
     public static IEnumerable<byte> ExpiredDriverChangeHolds(IReadOnlyDictionary<byte, long> deadlines, long now)
         => deadlines.Where(hold => hold.Value <= now).Select(hold => hold.Key).ToArray();
 
+    public static bool TryMarkDnf(EntryCarResult result, string participantName)
+    {
+        // Drivers can leave the results screen while the race session is still active.
+        if (result.HasCompletedLastLap || result.IsDnf || result.IsSpectator)
+            return false;
+
+        if (string.IsNullOrEmpty(result.Name))
+            result.Name = participantName;
+        result.IsDnf = true;
+        result.HasCompletedLastLap = true;
+        return true;
+    }
+
     public static uint RefreshClassification(IDictionary<byte, EntryCarResult> results)
     {
         uint position = 0;

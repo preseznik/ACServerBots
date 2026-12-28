@@ -368,13 +368,9 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
         if (entryCar.IsSpectator)
             return;
         var results = CurrentSession.Results;
-        if (results == null || !results.TryGetValue(entryCar.SessionId, out var result))
+        if (results == null || !results.TryGetValue(entryCar.SessionId, out var result)
+            || !RaceParticipantPolicy.TryMarkDnf(result, participantName))
             return;
-
-        if (string.IsNullOrEmpty(result.Name))
-            result.Name = participantName;
-        result.IsDnf = true;
-        result.HasCompletedLastLap = true;
 
         RaceParticipantPolicy.RefreshClassification(results);
 

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using AssettoServer.RaceControl.Core.History;
+using AssettoServer.Server;
 using AssettoServer.Server.Runtime;
 using AssettoServer.Shared.Model;
 using Microsoft.Data.Sqlite;
@@ -13,6 +14,24 @@ public class HistoryRecorderTests
 {
     private static HistorySession Race(HistoryOptions options, SessionType kind = SessionType.Race)
         => new("Season 1", "Cup", "monza", "", 5793, kind, options);
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DisconnectOnlyRetiresAnUnfinishedDriver(bool finished)
+    {
+        var race = Race(new(Enabled: true));
+        var player = new EntryCarResult(1, "Driver") { NumLaps = 1, RacePos = 0, HasCompletedLastLap = finished };
+        race.Drive(player, 0, "Ferrari", 1, "steam:1", "Driver", false, 181357);
+
+        Assert.That(RaceParticipantPolicy.TryMarkDnf(player, "Driver"), Is.EqualTo(!finished));
+        race.Disconnected(0, "steam:1");
+        Assert.That(RaceParticipantPolicy.TryMarkDnf(player, "Driver"), Is.False);
+        var entry = race.Capture("finished", (_, _) => true)!.Entries[0];
+        Assert.That(entry.Finished, Is.EqualTo(finished));
+        Assert.That(entry.Dnf, Is.EqualTo(!finished));
+        Assert.That(entry.Drivers[0].Disconnected, Is.EqualTo(!finished));
+        Assert.That(entry.Drivers[0].Times, Is.EqualTo(new uint[] { 181357 }));
+    }
 
     [Test]
     public void ActualDriversCountOnceEvenWhenDisconnected()
