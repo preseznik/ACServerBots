@@ -20,10 +20,11 @@ public sealed partial class RaceControlWebServer
     });
 
     private bool IsLoopback => IPAddress.IsLoopback(IPAddress.Parse(_options.BindAddress));
-    private bool Dedicated => _adminKey != null;
-    private bool AdminPage(HttpContext context) => Dedicated && context.Request.PathBase.HasValue;
+    private bool PlayersOnly => _options.PlayerOrigin != null;
+    private bool Dedicated => _adminKey != null || PlayersOnly;
+    private bool AdminPage(HttpContext context) => _adminKey != null && context.Request.PathBase.HasValue;
     internal string PlayerCookie => Dedicated ? SessionCookie + "_player" : SessionCookie;
-    private bool LocalSteamAdmin(string? steamId) => IsLoopback && _options.Certificate == null
+    private bool LocalSteamAdmin(string? steamId) => !PlayersOnly && IsLoopback && _options.Certificate == null
         && steamId != null && _options.Admins.Contains(steamId);
 
     // Keep new endpoints private unless explicitly published for spectators and drivers.

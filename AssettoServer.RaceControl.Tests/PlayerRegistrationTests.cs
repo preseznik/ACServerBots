@@ -236,17 +236,20 @@ public sealed class PlayerRegistrationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task WebGui_SteamSignInThenRegisterAndWithdraw(bool dedicated)
+    [TestCase(true, true, false)]
+    [TestCase(true, true, true)]
+    public async Task WebGui_SteamSignInThenRegisterAndWithdraw(bool dedicated, bool playersOnly = false, bool proxy = false)
     {
         var store = new PlayerRegistrationStore(_paths);
         var control = new EventControl(Guid.NewGuid());
         int port = ReserveLoopbackPort();
-        using var cert = dedicated ? RaceControlWebServerTests.LoopbackCertificate() : null;
-        var options = new RaceControlWebServerOptions(true, "127.0.0.1", port, dedicated ? [Alice] : null)
-            { Certificate = cert };
+        var website = playersOnly ? new Uri("https://race.example.test:8443") : null;
+        using var cert = dedicated && !proxy ? RaceControlWebServerTests.LoopbackCertificate(website?.Host) : null;
+        var options = new RaceControlWebServerOptions(true, "127.0.0.1", port, dedicated && !playersOnly ? [Alice] : null)
+            { Certificate = cert, PlayerOrigin = website };
         await using var server = new RaceControlWebServer(options,
             _paths, control, registrations: store,
-            adminKey: dedicated ? new string('a', 64) : null,
+            adminKey: dedicated && !playersOnly ? new string('a', 64) : null,
             steamHttp: new HttpClient(new FakeSteam("ns:http://specs.openid.net/auth/2.0\nis_valid:true\n")));
         await server.StartAsync();
         using var client = new HttpClient(new HttpClientHandler
@@ -255,8 +258,26 @@ public sealed class PlayerRegistrationTests
             ServerCertificateCustomValidationCallback = (_, peer, _, _) => cert?.Equals(peer) == true,
         })
         {
-            BaseAddress = new Uri(server.BrowserUrl),
+            BaseAddress = new Uri(options.ListenerUrl),
         };
+
+        if (website != null)
+        {
+            Assert.That((await client.GetAsync("/")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            client.DefaultRequestHeaders.Host = website.Authority;
+            if (proxy) client.DefaultRequestHeaders.Add("X-Forwarded-Host", "wrong.example.test");
+            var html = await client.GetStringAsync("/");
+            Assert.That(html, Does.Contain("player-page").And.Not.Contain("editor.js"));
+            foreach (string route in new[] { "admin", "admin/", "admin/api/v1/status", "signin.js", "editor.js",
+                "api/v1/admin", "api/v1/network", "api/v1/content", "api/v1/editor" })
+                Assert.That((await client.GetAsync(route)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), route);
+            foreach (string route in new[] { "auth/admin", "admin/auth/admin", "api/v1/actions/stop-server", "api/v1/editor/players" })
+                Assert.That((await client.PostAsync(route, null)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), route);
+            client.DefaultRequestHeaders.Add("Origin", "https://wrong.example.test");
+            Assert.That((await client.DeleteAsync("api/v1/registration")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            client.DefaultRequestHeaders.Remove("Origin");
+            client.DefaultRequestHeaders.Add("Origin", website.GetLeftPart(UriPartial.Authority));
+        }
 
         // Not signed in: registering is refused.
         var anonymous = await client.PostAsJsonAsync("api/v1/registration", new PlayerRegistrationRequest("Alice", "", ""));
@@ -264,7 +285,7 @@ public sealed class PlayerRegistrationTests
         // Start the Steam sign-in and come back with a (fake-confirmed) answer.
         var login = await client.GetAsync("auth/steam/login");
         string state = CookieValue(login, "asrc_signin");
-        string origin = options.ListenerUrl;
+        string origin = website?.GetLeftPart(UriPartial.Authority) ?? options.ListenerUrl;
         var answer = SteamAnswer($"{origin}/auth/steam/callback?state={state}", Alice);
         string query = string.Join("&", answer.Append(new("state", state))
             .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
@@ -284,7 +305,14 @@ public sealed class PlayerRegistrationTests
                 .And.Contain("\"controlToken\":null"));
             using var forbidden = new HttpRequestMessage(HttpMethod.Get, "/admin/api/v1/status");
             forbidden.Headers.Add("Cookie", $"{server.SessionCookie}={sessionId}");
-            Assert.That((await client.SendAsync(forbidden)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That((await client.SendAsync(forbidden)).StatusCode,
+                Is.EqualTo(playersOnly ? HttpStatusCode.NotFound : HttpStatusCode.Unauthorized));
+            if (playersOnly)
+            {
+                Assert.That(callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(server.PlayerCookie)),
+                    Does.Contain("secure").IgnoreCase.And.Contain("httponly").IgnoreCase);
+                Assert.That(await client.GetStringAsync("api/v1/status"), Does.Not.Contain("127.0.0.1"));
+            }
         }
         using var me = JsonDocument.Parse(await client.GetStringAsync("api/v1/me"));
         string sessionToken = me.RootElement.GetProperty("sessionToken").GetString()!;
@@ -296,6 +324,14 @@ public sealed class PlayerRegistrationTests
         control.Info = control.Info with { IsOpen = false };
         var closed = await client.PostAsJsonAsync("api/v1/registration", new PlayerRegistrationRequest("Alice", "", ""));
         var withdrawn = await client.DeleteAsync("api/v1/registration");
+
+        if (playersOnly && proxy)
+        {
+            for (int i = 0; i < 240; i++)
+                using (await client.GetAsync("auth/steam/login")) { }
+            Assert.That((await client.GetAsync("auth/steam/login")).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+            Assert.That((await client.GetAsync("api/v1/status")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
 
         Assert.Multiple(() =>
         {

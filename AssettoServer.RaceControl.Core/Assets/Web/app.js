@@ -174,6 +174,8 @@ function showView(name) {
   if (playerPage && name === "admin") return location.assign("/admin");
   const button = document.querySelector(`.nav-item[data-view="${name}"]`);
   if (!button) return;
+  if (playerPage && (name === "players" || location.hash === "#players"))
+    history.replaceState(null, "", name === "players" ? "/#players" : "/");
   document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item === button));
   document.querySelectorAll(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
   if (name === "admin") { pollPlayers(); pollAdmin(); }
@@ -951,6 +953,9 @@ function renderOverview() {
 }
 
 handleSignInReturn();
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#players") showView("players");
+});
 pollStatus();
 pollTrack();
 pollPlayers();

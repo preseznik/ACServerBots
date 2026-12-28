@@ -12,8 +12,10 @@ public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddres
     IReadOnlyCollection<string>? AdminSteamIds = null)
 {
     public X509Certificate2? Certificate { get; init; }
+    internal Uri? PlayerOrigin { get; init; }
+    public string? PlayerCertificatePath { get; init; }
     public string ListenerUrl => $"{(Certificate == null ? "http" : "https")}://{BindAddress}:{Port}";
-    public string BrowserUrl => ListenerUrl + "/";
+    public string BrowserUrl => PlayerOrigin?.AbsoluteUri ?? ListenerUrl + "/";
 
     public IReadOnlyCollection<string> Admins { get; } = (AdminSteamIds ?? [])
         .Where(SteamIds.IsValid).Distinct(StringComparer.Ordinal).ToArray();
@@ -37,10 +39,17 @@ public sealed record RaceControlWebServerOptions(bool Enabled, string BindAddres
             return false;
         }
 
-        if (Certificate != null && (!Certificate.HasPrivateKey || !Certificate.MatchesHostname(BindAddress)
+        if (PlayerOrigin != null && Certificate == null && !IPAddress.IsLoopback(address))
+        {
+            error = "A player listener without its own TLS certificate must use loopback behind an HTTPS proxy.";
+            return false;
+        }
+        if (Certificate != null && (!Certificate.HasPrivateKey || !Certificate.MatchesHostname(PlayerOrigin?.Host ?? BindAddress, allowCommonName: false)
             || DateTime.Now < Certificate.NotBefore || DateTime.Now > Certificate.NotAfter))
         {
-            error = "Web GUI requires a valid TLS certificate with a private key and the bind IP in its subject alternative names.";
+            error = PlayerOrigin == null
+                ? "Web GUI requires a valid TLS certificate with a private key and the bind IP in its subject alternative names."
+                : "Use a current player TLS certificate with a private key and the public hostname in its subject alternative names.";
             return false;
         }
 

@@ -395,7 +395,7 @@ The current working instance contains the published server, generated configurat
 
 This storage model applies to newly staged runs. Legacy timestamped instance directories created by older builds are left untouched so an update never deletes user data implicitly; **Settings -> General -> Old instance folders** lists them with their size and moves the ones you select to the Windows Recycle Bin. It never lists `Instances\Current` or `History`.
 
-The game server listens on one private IPv4 interface. **LAN / VPN** also accepts loopback and VPN overlay addresses (`100.64.0.0/10`). Internet races require a private LAN address and Steam authentication. Only public races register with Kunos. The Web GUI stays private in every mode. Stopping from the GUI requests a graceful shutdown before falling back to process termination after ten seconds.
+The game server listens on one private IPv4 interface. **LAN / VPN** also accepts loopback and VPN overlay addresses (`100.64.0.0/10`). Internet races require a private LAN address and Steam authentication. Only public races register with Kunos. The admin dashboard stays private. Dedicated hosts can enable a [separate public player website](../AssettoServer.RaceControl.Dedicated/README.md#public-player-website) for registration and live timing. Stopping from the GUI requests a graceful shutdown before falling back to process termination after ten seconds.
 
 ## Build and publish
 
@@ -541,4 +541,4 @@ Frag damage falls off across a 7.5 m blast radius; Sticky damage falls off acros
 - On bridges such as DiRT 2 Battersea, the server can lift a misplaced bot start by up to 5 m if the marker is clear of the lower road, a single AI route deck matches the physical surface within 10 cm, and the heading agrees within 20 degrees. The launch path must still support the car. Bots slow for sharp crests near the start line. Assetto Corsa still handles human starts using the unchanged track files.
 - The server can straighten sideways or upside-down markers in place when their forward direction agrees with the nearby AI line. If the heading cannot be verified or two grounded starts end up less than two metres apart, the grid stops before that marker.
 - The server derives bounded vehicle-controller values from `ui_car.json`; exact collision geometry does not turn the server into Kunos' proprietary tyre, suspension, aero, or damage simulation.
-- Internet hosting supports racing events only. Firewall setup stays under the host's control. Keep the Web GUI on a private network.
+- Internet hosting supports racing events only. Firewall setup stays under the host's control. Keep the admin dashboard on a private network.

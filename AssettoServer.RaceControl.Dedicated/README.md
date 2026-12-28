@@ -1,6 +1,6 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.26 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.27 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 ## Windows x64 dedicated package
 
@@ -31,7 +31,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.26-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.27-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup
@@ -147,6 +147,35 @@ Environment=ASRC_WEB_CERTIFICATE=%d/web.pfx
 
 Run `sudo systemctl restart race-control`. Open `https://192.168.1.25:8772/` using the configured IP and port. If you use a self-signed certificate, verify its fingerprint independently before trusting it. Replace the PFX and restart the service before expiry.
 
+## Public player website
+
+Off by default on Windows and Linux dedicated hosts. The private dashboard keeps its own port (normally 8772). Keep that port accessible only on loopback, your LAN or a private VPN. **Never forward the dashboard port or put it behind your public proxy.** Enabling a website is independent of Kunos listing and game port forwarding.
+
+1. Choose a dedicated DNS hostname such as `race.example.com` and point it at your public HTTPS endpoint. In the private dashboard, open **Network → Public player website**. Enter the full external address, for example `https://race.example.com`. Include a nonstandard external port if needed. Use a hostname without a path.
+2. Choose one TLS setup below. The local player port defaults to 8773 and must be separate from the dashboard and game ports. Click **Enable website**. Only this listener serves the public site. It has no admin login, editor, content management or server control routes.
+3. In **Presets**, enable **Open registration**, save and apply the event while the game server is stopped. Anyone who can reach the player site can see the race, live timing and roster. Steam sign-in is required to register or change an entry. Share the link or QR code from **Network**. Steam returns to the configured site at `/auth/steam/callback`.
+4. Check the link from another network, such as a phone with Wi-Fi off. Verify the trusted certificate, Steam return, event and live map. Check that `/admin` on this hostname returns 404. The listener status alone cannot verify DNS or router reachability.
+
+**Local HTTPS reverse proxy** — Run the proxy on the same host. Forward TCP 443 to the proxy. The player listener accepts HTTP only on 127.0.0.1 in this mode. Preserve the external Host header including any nonstandard port. Forwarding headers do not determine the website address. An example Caddyfile for automatic TLS follows.
+
+```caddyfile
+race.example.com {
+    reverse_proxy 127.0.0.1:8773
+}
+```
+
+**Direct HTTPS certificate** — Install a current passwordless PFX with a private key, certificate chain and the website's DNS name in its subject alternative names. Put it at `players.pfx` in the host state folder or set `ASRC_PLAYER_CERTIFICATE` to its absolute path before starting the host. Limit file access to the service account. For systemd you can use a service override with the following lines and restart the service after installing or renewing the certificate.
+
+```ini
+[Service]
+LoadCredential=players.pfx:/etc/race-control/players.pfx
+Environment=ASRC_PLAYER_CERTIFICATE=%d/players.pfx
+```
+
+Select the host's LAN IPv4 address and forward the external HTTPS port to the player's TCP port, for example 443 to 8773. Renew direct certificates before expiry and reload them by restarting the host or disabling and enabling the website.
+
+**Disable website** disconnects visitors and removes the persisted setting. A host restart otherwise restores the public listener from `player-website.json` in the state folder. If the certificate or listener fails, use the private dashboard to check the error. To disable while offline, remove that settings file with the host stopped.
+
 ## Internet races
 
 1. Install the Steam server runtime on the host. Windows can use an installed Steam client. On Linux, run [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) once with `+quit` as a regular user. For the systemd installation, copy its 64-bit library into the service account's home. From the SteamCMD directory run the following commands.
@@ -158,8 +187,8 @@ Run `sudo systemctl restart race-control`. Open `https://192.168.1.25:8772/` usi
 
    For a manual host, use `~/.steam/sdk64/steamclient.so` under the account running the server. Keep that library up to date with SteamCMD.
 
-2. Sign in as an admin. Stop the game server under **Admin**. Open **Network** and select **Internet — Unlisted** for direct invites or **Internet — Public** to request a Kunos lobby listing. Both modes require Steam ticket validation. Drivers should use Content Manager’s Join dialog and current CSP. The Web GUI must stay on loopback or private HTTPS.
-3. Choose the server's LAN IPv4 address. Allow and forward only the game ports to that address. Defaults are TCP and UDP 9600 and HTTP over TCP 8081. UPnP is optional. Never forward the Web GUI port. Set an optional join password and a different in-game admin password. Blank fields keep stored passwords. Use **Remove password** to clear one.
+2. Sign in as an admin. Stop the game server under **Admin**. Open **Network** and select **Internet — Unlisted** for direct invites or **Internet — Public** to request a Kunos lobby listing. Both modes require Steam ticket validation. Drivers should use Content Manager’s Join dialog and current CSP. The admin dashboard must stay on loopback or private HTTPS.
+3. Choose the server's LAN IPv4 address. Allow and forward only the game ports to that address. Defaults are TCP and UDP 9600 and HTTP over TCP 8081. UPnP is optional. Never forward the dashboard port. Set an optional join password and a different in-game admin password. Blank fields keep stored passwords. Use **Remove password** to clear one.
 4. Save, then start the race from **Admin** and confirm the visibility and forwarding settings. In **Network**, check Steam, the public address, lobby response and mapping status. **Test connectivity** tests local TCP, UDP discovery and HTTP. Verify inbound access with a driver on another network. A rejected listing can indicate router, firewall or carrier NAT restrictions.
 5. The dedicated host restores the last applied event and network settings after restart. Internet events wait for admin confirmation unless you explicitly enable automatic hosting under **Network**. This option applies to subsequent event selections. LAN events start automatically. If you replace the original preset file with different contents or switch content roots, that selection no longer applies.
 
@@ -203,4 +232,4 @@ cd "$HOME/race-state/Instances/Current"
   --simulation-max-minutes 24 --simulation-max-wall-seconds 220 --simulation-sample-ms 250
 ```
 
-This preview has no auto-update service or FPS support. The game server still targets .NET 9. Keep the Web GUI and service credentials private.
+This preview has no auto-update service or FPS support. The game server still targets .NET 9. Keep the admin dashboard and service credentials private.

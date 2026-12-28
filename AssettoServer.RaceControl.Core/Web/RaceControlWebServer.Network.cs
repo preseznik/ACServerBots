@@ -46,7 +46,7 @@ public sealed partial class RaceControlWebServer
     private string NetworkRevision(WebEventState host) => Convert.ToHexString(HMACSHA256.HashData(_networkKey,
         JsonSerializer.SerializeToUtf8Bytes(new { host.Revision, host.Preset.Network, host.AutoStart })));
 
-    private bool PrivateControl => IsLoopback || _options.Certificate != null;
+    private bool PrivateControl => !PlayersOnly && (IsLoopback || _options.Certificate != null);
 
     private object DescribeNetwork(WebEventState host)
     {
@@ -57,6 +57,7 @@ public sealed partial class RaceControlWebServer
             n.TcpPort, n.UdpPort, n.HttpPort, upnp = n.EnableUpnp,
             hasJoinPassword = n.JoinPassword.Length > 0, hasAdminPassword = n.AdminPassword.Length > 0,
             addresses = NetworkAddressService.GetServerIpv4Addresses(), webPort = _options.Port,
+            players = _adminKey == null ? null : DescribePlayers(),
             dedicated = _adminKey != null, host.AutoStart, host.Preset.ServerName,
             missingSteamRuntime = OperatingSystem.IsLinux() && !File.Exists(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".steam", "sdk64", "steamclient.so"))

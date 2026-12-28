@@ -224,12 +224,13 @@ public sealed class RaceControlWebServerTests
             new RaceControlPaths(factory.DataRoot), new StubWebControl(), adminKey: new string('a', 64)));
     }
 
-    internal static X509Certificate2 LoopbackCertificate()
+    internal static X509Certificate2 LoopbackCertificate(string? hostname = null)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Race Control", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var names = new SubjectAlternativeNameBuilder();
         names.AddIpAddress(IPAddress.Loopback);
+        if (hostname != null) names.AddDnsName(hostname);
         request.CertificateExtensions.Add(names.Build());
         using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
         return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx, ""), "");

@@ -11,6 +11,33 @@ public sealed class WebNetworkTests
 {
     private static readonly WebNetwork Lan = new("", "Lan", "127.0.0.1", 9600, 9600, 8081, false, false, null, null);
 
+    [TestCase("http://race.example.test")]
+    [TestCase("https://127.0.0.1")]
+    [TestCase("https://user@race.example.test")]
+    [TestCase("https://race.example.test/admin")]
+    [TestCase("https://race.example.test/?test")]
+    [TestCase("https://race.example.test/#players")]
+    public void PlayerWebsiteRequiresAnHttpsOrigin(string origin)
+    {
+        var website = PlayerWebsite.Off with { Enabled = true, Origin = origin };
+        Assert.Throws<EditorError>(() => website.PublicOrigin());
+    }
+
+    [Test]
+    public void PlayerWebsiteKeepsProxyPrivateAndRequiresSeparatePorts()
+    {
+        var website = PlayerWebsite.Off with { Enabled = true, Origin = "https://race.example.test" };
+        Assert.That(website.PublicOrigin().Host, Is.EqualTo("race.example.test"));
+        Assert.Throws<EditorError>(() => (website with { BindAddress = "192.168.1.5" }).PublicOrigin());
+        var game = new NetworkOptions { TcpPort = 9600, UdpPort = 9601, HttpPort = 8081 };
+        foreach (int port in new[] { 0, 9600, 9601, 8081, 8772, 65536 })
+            Assert.Throws<EditorError>(() => (website with { Port = port }).CheckPorts(8772, game));
+        var options = new RaceControlWebServerOptions(true, "192.168.1.5", 8773) { PlayerOrigin = website.PublicOrigin() };
+        Assert.That(options.TryValidate(out _), Is.False);
+        using var wrongCertificate = RaceControlWebServerTests.LoopbackCertificate("other.example.test");
+        Assert.That((options with { Certificate = wrongCertificate }).TryValidate(out _), Is.False);
+    }
+
     [Test]
     public void NullKeepsPasswordsAndEmptyClearsThemWithoutMutatingTheHost()
     {

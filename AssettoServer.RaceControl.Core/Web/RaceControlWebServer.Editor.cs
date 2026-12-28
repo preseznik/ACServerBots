@@ -79,7 +79,7 @@ public sealed partial class RaceControlWebServer
     private async Task<IResult> EditAsync(HttpContext context, string operation, CancellationToken token)
     {
         if (!IsAdminRequest(context)) return Results.StatusCode(403);
-        if (operation is not ("network" or "check-network" or "save" or "manage-preset" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
+        if (operation is not ("network" or "players" or "check-network" or "save" or "manage-preset" or "apply" or "populate" or "rescan" or "install" or "upload" or "delete"))
             return Results.NotFound();
         if (!await _actionLock.WaitAsync(0, token))
             return Results.Conflict(new { message = "Another web action is already running." });
@@ -108,6 +108,11 @@ public sealed partial class RaceControlWebServer
             object response;
             switch (operation)
             {
+                case "players":
+                    if (_adminKey == null || !PrivateControl) return Results.StatusCode(403);
+                    await ConfigurePlayersAsync(await Read<PlayerWebsite>(), host);
+                    response = DescribeNetwork(host);
+                    break;
                 case "check-network":
                     if (!PrivateControl) return Results.StatusCode(403);
                     if (!_control.GetState().CanStopServer || host.RunningHosting == null)
@@ -124,6 +129,7 @@ public sealed partial class RaceControlWebServer
                     if (edit.Revision != NetworkRevision(host)) throw new EditorError("Host settings changed. Reload Network.");
                     var next = host.Preset.ForStaging();
                     next.Network = edit.Apply(next.Network, _options.Port);
+                    if (_website.Enabled) _website.CheckPorts(_options.Port, next.Network);
                     WebEventEditor.Validate(next, host.Catalog, Registered);
                     if (!((IWebEventHost)_control).TryApplyEvent(host.Revision, next, host.Catalog, edit.AutoStart))
                         throw new EditorError("Host settings changed. Reload Network.");

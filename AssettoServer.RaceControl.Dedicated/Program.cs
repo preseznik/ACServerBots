@@ -81,7 +81,12 @@ try
         : bind != "127.0.0.1" ? Path.Combine(paths.DataRoot, "web.pfx") : null;
     using var certificate = web && certificatePath != null
         ? X509CertificateLoader.LoadPkcs12FromFile(certificatePath, "") : null;
-    var webOptions = new RaceControlWebServerOptions(web, bind, port, admins) { Certificate = certificate };
+    var webOptions = new RaceControlWebServerOptions(web, bind, port, admins)
+    {
+        Certificate = certificate,
+        PlayerCertificatePath = Environment.GetEnvironmentVariable("ASRC_PLAYER_CERTIFICATE")
+            ?? Path.Combine(paths.DataRoot, "players.pfx")
+    };
 
     preset.AssettoCorsaRoot = Path.GetFullPath(args[1]);
     preset.ServerPayloadPath = Path.GetFullPath(args[2]);

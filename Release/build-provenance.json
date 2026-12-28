@@ -1,6 +1,6 @@
 {
-  "version": "0.1.26",
-  "baselineCommit": "3a48e2b7a62ecf34e282749b1c276ae2d6387914",
+  "version": "0.1.27",
+  "baselineCommit": "94a699f88c94d3c0eb5aa7bac9dc1db2199e7960",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.25 with dedicated player and admin pages, Steam registration, preset selection and the automatic folder reconnection hint."
+  "sourceSelection": "Race Control 0.1.26 with a separate, optional public player website on Windows and Linux dedicated hosts."
 }

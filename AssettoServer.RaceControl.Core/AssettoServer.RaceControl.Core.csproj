@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
     <Compile Include="..\AssettoServer\Server\Ai\Physics\AcCarPhysicsReader.cs" Link="Content\AcCarPhysicsReader.cs" />
     <Compile Include="..\AssettoServer\Server\Ai\Physics\Kn5CollisionReader.cs" Link="Content\Kn5CollisionReader.cs" />
     <Compile Include="..\AssettoServer.Shared\Model\LiveRaceActivity.cs" Link="Runtime\LiveRaceActivity.cs" />

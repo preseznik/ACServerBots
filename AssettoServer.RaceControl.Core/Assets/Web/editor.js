@@ -906,6 +906,58 @@
 
   function loadNetwork() { return networkTask(() => api("network")); }
 
+  function publicWebsite(n) {
+    const { settings, link, qr, error } = n.players;
+    const save = value => networkTask(async () => {
+      const result = await api("editor/players", value);
+      showToast(value.enabled ? "Player website started." : "Player website disabled.");
+      return result;
+    });
+    const section = panel("PUBLIC PLAYER WEBSITE", hint("Optional. Anyone with the link can see the live session and roster. Steam sign-in is required to register. Keep admin port " + n.webPort + " private."));
+    if (error) section.append(hint(error), bar(button("Forget saved website", () => save(settings))));
+    if (link) {
+      const address = el("a", "", link);
+      Object.assign(address, { href: link, target: "_blank", rel: "noopener noreferrer" });
+      const image = el("img", "");
+      Object.assign(image, { src: "data:image/png;base64," + qr, width: 150, height: 150, alt: "Registration QR code" });
+      section.append(hint("Listening on " + settings.bindAddress + ":" + settings.port +
+        (settings.proxy ? " behind your HTTPS proxy." : " with HTTPS.") + " Open the link from another network to verify public access."),
+        bar(address, button("Copy registration link", async () => {
+          try { await navigator.clipboard.writeText(link); showToast("Link copied."); }
+          catch { showToast("Select and copy the registration link."); }
+        })), image, hint("Steam callback " + settings.origin + "/auth/steam/callback"),
+        bar(button("Disable website", () => {
+          if (confirm("Disconnect public visitors and disable the player website?")) save({ ...settings, enabled: false });
+        })));
+      return section;
+    }
+    const url = el("input", "");
+    Object.assign(url, { type: "url", required: true, placeholder: "https://race.example.com" });
+    const port = el("input", "");
+    Object.assign(port, { type: "number", min: 1, max: 65535, required: true, value: settings.port });
+    const mode = select([["proxy", "Local HTTPS reverse proxy"], ["direct", "Direct HTTPS certificate"]], "proxy", explain);
+    const addresses = [...new Set(["127.0.0.1", ...n.addresses])];
+    const bind = select(addresses.map(a => [a, a]), "127.0.0.1", () => {});
+    const help = hint("");
+    function explain() {
+      bind.disabled = mode.value === "proxy";
+      if (bind.disabled) bind.value = "127.0.0.1";
+      help.textContent = bind.disabled
+        ? "Point a local HTTPS proxy at http://127.0.0.1:" + port.value + " and preserve the public Host header. Forward TCP 443 to the proxy only."
+        : "Install players.pfx in the host state folder or set ASRC_PLAYER_CERTIFICATE. Forward the public HTTPS port to this player listener only.";
+    }
+    port.oninput = explain;
+    explain();
+    const form = el("form", "", fields(label("Public HTTPS address", url), label("TLS setup", mode),
+      label("Player bind address", bind), label("Player port", port)));
+    form.onsubmit = e => e.preventDefault();
+    section.append(form, help, bar(button("Enable website", () => {
+      if (!form.reportValidity() || !confirm("Make the live session, race details and player roster available at " + url.value + "? This setting survives restarts.")) return;
+      save({ enabled: true, proxy: mode.value === "proxy", origin: url.value.trim(), bindAddress: bind.value, port: port.valueAsNumber });
+    }, "primary")));
+    return section;
+  }
+
   function renderNetwork() {
     const n = { ...networkState };
     function input(key, title, secret = false) {
@@ -930,7 +982,7 @@
       options.hidden = n.hosting === "Lan";
       note.textContent = options.hidden ? "Local discovery and private VPN invites. No public listing or UPnP."
         : (n.hosting === "Public" ? "List this race in the Kunos lobby." : "Direct invitations only.")
-          + " Steam authentication is required. Select the host’s LAN IPv4 address. Forward only the three game ports. Keep the Web UI on port " + n.webPort + " private."
+          + " Steam authentication is required. Select the host’s LAN IPv4 address. Forward the three game ports. Keep admin port " + n.webPort + " private."
           + (n.missingSteamRuntime ? " Steam runtime not found in ~/.steam/sdk64. See the Linux setup instructions before launching." : "");
     }
     explain();
@@ -962,6 +1014,7 @@
     test.id = "network-test";
     network.replaceChildren(panel("HOSTING", lock, form), panel("NETWORK STATUS", results,
       bar(test, hint("Only a join from another network confirms Internet access."))));
+    if (n.players) network.append(publicWebsite(n));
     networkStatus();
   }
 

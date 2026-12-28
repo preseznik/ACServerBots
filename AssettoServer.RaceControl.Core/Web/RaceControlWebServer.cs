@@ -19,7 +19,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
     public const int ApiVersion = 1;
     private const string ControlHeader = "X-ASRC-Control";
     private const string SessionHeader = "X-ASRC-Session";
-    internal string SessionCookie => (_options.Certificate == null ? "" : "__Host-") + $"asrc_session_{_options.Port}";
+    internal string SessionCookie => (_options.Certificate == null && !PlayersOnly ? "" : "__Host-") + $"asrc_session_{_options.Port}";
     private const string SignInCookie = "asrc_signin";
     private const string AccessKey = "asrc.access";
     private const string CallbackPath = "/auth/steam/callback";
@@ -42,6 +42,8 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
     {
         if (adminKey != null && (adminKey.Length != 64 || !adminKey.All(Uri.IsHexDigit)))
             throw new ArgumentException("Expected a 32-byte administrator key in hex.", nameof(adminKey));
+        if (options.PlayerOrigin != null && (adminKey != null || sessions != null || options.Admins.Count != 0))
+            throw new ArgumentException("Player listeners require independent sessions and no administrator credentials.");
         _adminKey = adminKey;
         _options = options;
         if (adminKey != null && options.Enabled)
@@ -82,19 +84,46 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(kestrel =>
+        {
+            if (PlayersOnly)
+            {
+                _playerRequests = new(new() { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+                kestrel.Limits.MaxRequestBodySize = 16384;
+                kestrel.Limits.MaxConcurrentConnections = 512;
+            }
             kestrel.Listen(IPAddress.Parse(_options.BindAddress), _options.Port, endpoint =>
             {
                 if (_options.Certificate != null) endpoint.UseHttps(_options.Certificate);
-            }));
+            });
+        });
 
         var app = builder.Build();
-        if (Dedicated)
+        if (_adminKey != null)
         {
             app.UsePathBase("/admin");
             app.UseRouting();
         }
         app.Use(async (context, next) =>
         {
+            if (PlayersOnly)
+            {
+                if (!PlayerRoute(context.Request) || context.Request.Path == "/signin.js")
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+                // HTTP exists only on the loopback hop from a local HTTPS proxy.
+                // Never derive the public origin or privileges from forwarding headers.
+                if (_options.Certificate == null)
+                {
+                    if (context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return;
+                    }
+                    context.Request.Scheme = "https";
+                }
+            }
             if (!TryGetOrigin(context, out var origin))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -102,13 +131,18 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             }
             // A private bind alone still accepts requests forwarded by the router.
             if (context.Connection.RemoteIpAddress is not { } remote
-                || !RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _)
-                || context.Request.Headers.Keys.Any(h => h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
-                    || h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))
+                || (!PlayersOnly && (!RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _)
+                    || context.Request.Headers.Keys.Any(h => h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
+                        || h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))))
                 || (!HttpMethods.IsGet(context.Request.Method) && context.Request.Headers.TryGetValue("Origin", out var from)
                     && !string.Equals(from, origin, StringComparison.OrdinalIgnoreCase)))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            if (PlayersOnly && !AllowPlayerRequest(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 return;
             }
             using var requestLifetime = CancellationTokenSource.CreateLinkedTokenSource(
@@ -123,7 +157,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             context.Response.Headers.CacheControl = "no-store";
             var access = ResolveAccess(context);
             context.Items[AccessKey] = access;
-            if (Dedicated && !AdminPage(context) && !PlayerRoute(context.Request))
+            if (_adminKey != null && !AdminPage(context) && !PlayerRoute(context.Request))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -148,21 +182,24 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         app.MapGet("/", context => WriteAssetAsync(context, "index.html", "text/html; charset=utf-8"));
         app.MapGet("/styles.css", context => WriteAssetAsync(context, "styles.css", "text/css; charset=utf-8"));
         app.MapGet("/app.js", context => WriteAssetAsync(context, "app.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/signin.js", context => WriteAssetAsync(context, "signin.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/api/v1/health", () => Results.Ok(new
+        if (!PlayersOnly)
         {
-            status = "ok",
-            apiVersion = ApiVersion,
-            localOwnerOnly = false,
-            steamSignIn = true,
-        }));
-        app.MapPost("/auth/admin", AdminLogin);
-        app.MapGet("/api/v1/admin", AdminStatus);
-        MapEditor(app);
+            app.MapGet("/signin.js", context => WriteAssetAsync(context, "signin.js", "text/javascript; charset=utf-8"));
+            app.MapGet("/api/v1/health", () => Results.Ok(new
+            {
+                status = "ok",
+                apiVersion = ApiVersion,
+                localOwnerOnly = false,
+                steamSignIn = true,
+            }));
+            app.MapPost("/auth/admin", AdminLogin);
+            app.MapGet("/api/v1/admin", AdminStatus);
+            MapEditor(app);
+            app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);
+            app.MapPost("/api/v1/environment", SetEnvironmentAsync);
+        }
         app.MapGet("/api/v1/status", GetStatus);
         app.MapGet("/api/v1/track", GetTrack);
-        app.MapPost("/api/v1/actions/{action}", ExecuteActionAsync);
-        app.MapPost("/api/v1/environment", SetEnvironmentAsync);
 
         app.MapGet("/auth/steam/login", BeginSteamSignIn);
         app.MapGet(CallbackPath, CompleteSteamSignInAsync);
@@ -174,10 +211,21 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         app.MapPost("/api/v1/registration", RegisterAsync);
         app.MapDelete("/api/v1/registration", Withdraw);
 
-        await app.StartAsync(cancellationToken);
+        try { await app.StartAsync(cancellationToken); }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
         _application = app;
         _log?.Invoke($"Web GUI listening at {BrowserUrl}");
-        if (Dedicated) _log?.Invoke($"Admin dashboard at {BrowserUrl}admin");
+        if (_adminKey != null)
+        {
+            _log?.Invoke($"Admin dashboard at {BrowserUrl}admin");
+            await _actionLock.WaitAsync(cancellationToken);
+            try { await RestorePlayersAsync(); }
+            finally { _actionLock.Release(); }
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -187,6 +235,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             return;
         _shutdown.Cancel();
         await app.StopAsync(cancellationToken);
+        await StopPlayersAsync();
         await app.DisposeAsync();
         _log?.Invoke("Web GUI stopped.");
     }
@@ -200,7 +249,9 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         var launcher = _control.GetState();
         var live = launcher.CanStopServer || launcher.CanStartSession
             ? new LiveRaceControlClient(_paths.WorkingInstanceDirectory).TryReadSnapshot() : null;
-        if (_adminKey != null && launcher.CanStopServer && _control is IWebEventHost editor
+        if (PlayersOnly)
+            launcher = launcher with { JoinAddress = "", JoinLink = "", JoinSummary = "" };
+        if (Dedicated && launcher.CanStopServer && _control is IWebEventHost editor
             && editor.ReadEvent()?.RunningHosting is { Internet: true } running)
         {
             var invite = running.Invite(live?.ServerRunning == true ? live.Network?.PublicAddress : null);
@@ -374,6 +425,12 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
     private bool TryGetOrigin(HttpContext context, out string origin)
     {
         var host = context.Request.Host;
+        if (_options.PlayerOrigin is { } website)
+        {
+            origin = website.GetLeftPart(UriPartial.Authority);
+            return context.Request.IsHttps && (string.Equals(host.Value, website.Authority, StringComparison.OrdinalIgnoreCase)
+                || website.IsDefaultPort && string.Equals(host.Value, website.Host + ":443", StringComparison.OrdinalIgnoreCase));
+        }
         bool loopbackListener = IPAddress.TryParse(_options.BindAddress, out var bind) && IPAddress.IsLoopback(bind);
         bool knownHost = string.Equals(host.Host, _options.BindAddress, StringComparison.OrdinalIgnoreCase)
                          || (loopbackListener && string.Equals(host.Host, "localhost", StringComparison.OrdinalIgnoreCase));
@@ -429,7 +486,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             steamId = access.SteamId,
             sessionToken = access.Session?.CsrfToken,
             adminOnly = AdminPage(context),
-            adminLogin = _adminKey != null ? "key" : IsLoopback ? "code" : "steam",
+            adminLogin = PlayersOnly ? null : _adminKey != null ? "key" : IsLoopback ? "code" : "steam",
         });
     }
 
@@ -555,6 +612,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
                 ? html.Replace("src=\"/editor.js\"", "src=\"/admin/editor.js\"")
                 : html.Replace("<body>", "<body class=\"player-page\">")
                     .Replace("<script src=\"/editor.js\" defer></script>", "");
+            if (PlayersOnly) html = html.Replace("data-view=\"admin\"", "data-view=\"admin\" hidden");
             await context.Response.WriteAsync(html, context.RequestAborted);
             return;
         }
@@ -567,6 +625,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         _shutdown.Dispose();
         _actionLock.Dispose();
         _attempts.Dispose();
+        _playerRequests?.Dispose();
         _ownedSteamHttp?.Dispose();
     }
 }
