@@ -598,11 +598,13 @@
     if (persistent) controls.append(button("Choose once", () => source.click()));
     if (local.length || directory) controls.append(button(local.length ? "Disconnect" : "Forget folder", forgetFolder));
     controls.inert = reading;
-    const note = reading ? "Reading local content…" :
+    let note = reading ? "Reading local content…" :
       local.length ? folderName + " / " + kind + " · Only selected folders are sent." :
       directory ? "Saved folder “" + directory.name + "” · Reconnect to allow read access." :
       "Choose assettocorsa / content on this computer. " + (persistent
         ? "This browser remembers the folder until you disconnect." : "This browser needs a new selection each visit.");
+    if (persistent && !reading && !local.length)
+      note += " To reconnect automatically, select “Allow on every visit” when your browser offers it.";
     const left = el("article", "panel", localTitle, controls, source, hint(note), localList,
       bar(transfer, count));
     const right = el("article", "panel", remoteTitle, zip,
