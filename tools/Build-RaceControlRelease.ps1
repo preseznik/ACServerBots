@@ -125,8 +125,10 @@ Bundled maps are read directly from the package; hosting never installs game fil
 Defaults supplies sanitized UI and per-mode gameplay preferences on first run.
 Existing saved preferences and arena customizations take precedence.
 
-The installer offers Racing host, Full host, FPS client only and Custom.
-FPS hosting maps and client map installation are independently selectable.
+Setup offers Windows GUI racing, Windows GUI racing + FPS, dedicated racing,
+Everything, FPS player only and Custom. Only player components write into the game.
+For dedicated hosting, open Race Control Dedicated from Start or run
+lib\host\RaceControl.Dedicated.exe. See Dedicated.md for first-run setup.
 Installed launcher data is in %LOCALAPPDATA%\AssettoServer Race Control and survives
 upgrade/uninstall. Optional FPS files are copied into the selected game folder and
 remain after uninstall. Assetto Corsa and CSP are never bundled. For a protected Steam
@@ -180,12 +182,13 @@ $names = [ordered]@{
     maps = "RaceControl-$version-FPS-maps-v$mapPackVersion.zip"
     source = "RaceControl-$version-Source.zip"
 }
+# Setup always offers the dedicated role. The switch also produces standalone archives.
+$dedicated = Join-Path $stage 'dedicated-win'
+$hostProject = Join-Path $repo 'AssettoServer.RaceControl.Dedicated'
+& dotnet publish $hostProject -c Release -r win-x64 --self-contained true -o (Join-Path $dedicated 'host') -v quiet -p:PublishSingleFile=false -p:ExternalFpsAssets=true -p:DebugType=None -p:DebugSymbols=false
+if ($LASTEXITCODE) { throw 'Windows dedicated host build failed.' }
 if ($IncludeDedicated) {
     Write-Host 'Packaging Windows and Linux dedicated hosts...'
-    $dedicated = Join-Path $stage 'dedicated-win'
-    $hostProject = Join-Path $repo 'AssettoServer.RaceControl.Dedicated'
-    & dotnet publish $hostProject -c Release -r win-x64 --self-contained true -o (Join-Path $dedicated 'host') -v quiet -p:PublishSingleFile=false -p:ExternalFpsAssets=true -p:DebugType=None -p:DebugSymbols=false
-    if ($LASTEXITCODE) { throw 'Windows dedicated host build failed.' }
     Copy-Tree (Join-Path $full 'lib\Server') (Join-Path $dedicated 'server')
     Copy-Item -LiteralPath (Join-Path $hostProject 'README.md'),(Join-Path $repo 'LICENSE'),(Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination $dedicated
     $names.dedicatedWindows = "RaceControl-Dedicated-$version-preview-win-x64.zip"

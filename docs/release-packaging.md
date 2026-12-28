@@ -79,9 +79,10 @@ and staged instances stay there. Read-only storage fails with a visible error;
 there is no AppData fallback. Assetto Corsa remains an external read-only content
 source. Windows, GPU-driver and OS-managed caches are outside application control.
 
-Setup offers Racing host, Full host, FPS client only and Custom. FPS host assets
-and client installation are separate choices because a host need not be a player.
-Client-only installation requires a selected game root containing acs.exe.
+Setup defaults to a Windows GUI racing server. The racing + FPS role adds hosting assets and prepared maps.
+Dedicated server only installs the Web UI host and matching engine without the desktop launcher.
+Everything includes both hosts and the FPS player files and maps. FPS player only installs those game files separately.
+Custom allows individual component selection. Only roles with player files or maps require a game root containing acs.exe.
 Game/CSP/cars and other tracks are not included. Client files remain on uninstall, as does
 installed launcher user data. A portable full host does not write into the game;
 players install the separate FPS overlay deliberately.
@@ -125,7 +126,7 @@ Map pack 2 contains these captured maps, prepared with format version 5:
 | Dust II (CS:S FPS) | css_dust2 | 0.1.1 | 16 |
 | Last Shift | last_shift | 0.3.1-surface-roof-fixes | 12 |
 
-The Full ZIP and Full host installer selection include them in Packs/FpsMaps.
+The Full ZIP and the Windows GUI racing + FPS and Everything installer roles include them in Packs/FpsMaps.
 FPS-maps-v2.zip is optional and independent of FPS-client-v60.zip. Settings can
 import/download maps into Data/Packs/FpsMaps. The scanner prefers bundled versions
 over installed copies so prepared data and server content agree. Client maps and

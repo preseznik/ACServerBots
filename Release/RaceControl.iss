@@ -21,7 +21,6 @@ SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
 LicenseFile={#RepoRoot}\LICENSE
-UninstallDisplayIcon={app}\AssettoServer Race Control.exe
 SetupIconFile={#RepoRoot}\AssettoServer\Assets\assettoserver.ico
 CloseApplications=yes
 RestartApplications=no
@@ -29,23 +28,33 @@ UsePreviousAppDir=yes
 UsePreviousPrivileges=yes
 UsePreviousSetupType=yes
 UsePreviousTasks=yes
+[Messages]
+WizardSelectComponents=Choose a server role
+SelectComponentsDesc=How will you use Race Control on this PC?
+SelectComponentsLabel2=Choose a role below or customize the components. Only FPS player files and player maps need an Assetto Corsa installation.
 [Types]
-Name: "racing"; Description: "Racing host (launcher + server)"
-Name: "full"; Description: "Full host (launcher + server + FPS assets and maps)"
-Name: "client"; Description: "FPS client files only"
-Name: "custom"; Description: "Custom"; Flags: iscustom
+Name: "racing"; Description: "Windows GUI server - Racing only"
+Name: "full"; Description: "Windows GUI server - Racing + FPS"
+Name: "dedicated"; Description: "Dedicated server only - Racing with Web UI"
+Name: "all"; Description: "Everything - Both servers + FPS player files and maps"
+Name: "client"; Description: "FPS player only - Client files and maps"
+Name: "custom"; Description: "Custom - Choose components"; Flags: iscustom
 [Components]
-Name: "launcher"; Description: "Race Control launcher"; Types: racing full
-Name: "server"; Description: "Matching AssettoServer fork"; Types: racing full
-Name: "fpshost"; Description: "FPS assets for hosting"; Types: full
-Name: "fpsclient"; Description: "FPS client files for Assetto Corsa"; Types: client
-Name: "mapshost"; Description: "FPS maps and prepared arenas for hosting"; Types: full
-Name: "mapsclient"; Description: "FPS maps for Assetto Corsa players"; Types: client
+Name: "launcher"; Description: "Windows GUI launcher"; Types: racing full all
+Name: "server"; Description: "Server engine for the Windows GUI"; Types: racing full all
+Name: "fpshost"; Description: "FPS hosting assets"; Types: full all
+Name: "mapshost"; Description: "FPS hosting maps and prepared arenas"; Types: full all
+Name: "dedicated"; Description: "Dedicated racing host with Web UI and server engine"; Types: dedicated all
+Name: "fpsclient"; Description: "FPS player files for Assetto Corsa"; Types: client all
+Name: "mapsclient"; Description: "FPS player maps for Assetto Corsa"; Types: client all
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Components: launcher; Flags: unchecked
+Name: "desktopicon"; Description: "Create a Race Control desktop shortcut"; Components: launcher; Flags: unchecked
+Name: "dedicatedicon"; Description: "Create a dedicated server desktop shortcut"; Components: dedicated; Flags: unchecked
 [Files]
 Source: "{#StageRoot}\launcher\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: launcher; Excludes: "portable.json"
-Source: "{#StageRoot}\server\*"; DestDir: "{app}\lib\Server"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: server; Excludes: "portable.json"
+Source: "{#StageRoot}\server\*"; DestDir: "{app}\lib\Server"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: server or dedicated; Excludes: "portable.json"
+Source: "{#StageRoot}\dedicated-win\host\*"; DestDir: "{app}\lib\host"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: dedicated
+Source: "{#RepoRoot}\AssettoServer.RaceControl.Dedicated\README.md"; DestDir: "{app}"; DestName: "Dedicated.md"; Flags: ignoreversion; Components: dedicated
 Source: "{#StageRoot}\fps\*"; DestDir: "{app}\Packs\Fps"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: fpshost
 Source: "{#StageRoot}\maps\*"; DestDir: "{app}\Packs\FpsMaps"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: mapshost
 Source: "{#StageRoot}\maps\content\*"; DestDir: "{code:GetAcRoot}\content"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; Components: mapsclient
@@ -69,6 +78,8 @@ Source: "{#RepoRoot}\LICENSE"; DestDir: "{code:GetAcRoot}\content\tracks\shipmen
 Source: "{#RepoRoot}\THIRD_PARTY_NOTICES.md"; DestDir: "{code:GetAcRoot}\content\tracks\shipment_1519\race-control"; Flags: ignoreversion uninsneveruninstall; Components: mapsclient
 [Icons]
 Name: "{group}\Race Control"; Filename: "{app}\AssettoServer Race Control.exe"; WorkingDir: "{app}"; Components: launcher
+Name: "{group}\Race Control Dedicated"; Filename: "{app}\lib\host\RaceControl.Dedicated.exe"; WorkingDir: "{app}\lib"; Components: dedicated
+Name: "{autodesktop}\Race Control Dedicated"; Filename: "{app}\lib\host\RaceControl.Dedicated.exe"; WorkingDir: "{app}\lib"; Tasks: dedicatedicon; Components: dedicated
 Name: "{autodesktop}\Race Control"; Filename: "{app}\AssettoServer Race Control.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Components: launcher
 [Code]
 var
@@ -93,8 +104,8 @@ function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if CurPageID = wpSelectComponents then begin
-    if not (WizardIsComponentSelected('launcher') or WizardIsComponentSelected('server') or WizardIsComponentSelected('fpsclient') or WizardIsComponentSelected('mapsclient')) then begin
-      MsgBox('Select the launcher, server, FPS client files, or client maps.', mbError, MB_OK);
+    if not (WizardIsComponentSelected('launcher') or WizardIsComponentSelected('server') or WizardIsComponentSelected('dedicated') or WizardIsComponentSelected('fpsclient') or WizardIsComponentSelected('mapsclient')) then begin
+      MsgBox('Select a server role, launcher, FPS player files or player maps.', mbError, MB_OK);
       Result := False;
     end;
     if (WizardIsComponentSelected('fpshost') or WizardIsComponentSelected('mapshost')) and not (WizardIsComponentSelected('launcher') or WizardIsComponentSelected('server')) then begin

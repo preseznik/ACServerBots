@@ -346,10 +346,113 @@
     };
   }
 
-  function readSource(files) {
+  // Only the read handle is stored, scoped to this browser and dashboard origin.
+  function savedFolder(handle) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("race-control-content", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("folders");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction("folders", handle === undefined ? "readonly" : "readwrite");
+          const store = tx.objectStore("folders");
+          const op = handle === undefined ? store.get("source") :
+            handle === null ? store.delete("source") : store.put(handle, "source");
+          tx.oncomplete = () => resolve(op.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) { reject(error); }
+        finally { db.close(); }
+      };
+    });
+  }
+
+  let directory = null, folderChecked = false, reading = false, folderName = "";
+
+  async function scanSource(root, session) {
+    const files = [];
+    const batch = [];
+    async function flush() {
+      const entries = await Promise.all(batch.splice(0).map(async ({ entry, path }) =>
+        ({ file: await entry.getFile(), path })));
+      files.push(...entries);
+    }
+    async function walk(dir, prefix) {
+      for await (const entry of dir.values()) {
+        if (session !== token) return;
+        const path = prefix + "/" + entry.name;
+        if (entry.kind === "directory") {
+          if (!entry.name.startsWith(".")) await walk(entry, path);
+        } else {
+          batch.push({ entry, path });
+          if (batch.length === 32) await flush();
+        }
+      }
+    }
+    for await (const entry of root.values()) {
+      if (session !== token) return;
+      if (entry.kind === "directory" && ["cars", "tracks"].includes(entry.name))
+        await walk(entry, entry.name);
+    }
+    await flush();
+    return files;
+  }
+
+  async function connectFolder(action) {
+    if (reading) return;
+    const session = token;
+    reading = folderChecked = true;
+    try {
+      let handle = directory;
+      if (action === "choose") {
+        handle = await window.showDirectoryPicker({ id: "ac-content", mode: "read" });
+      } else if (action === "restore") {
+        handle = await savedFolder();
+        if (!handle || session !== token) return;
+        directory = handle;
+        if (await handle.queryPermission({ mode: "read" }) !== "granted") return;
+      } else if (await handle.requestPermission({ mode: "read" }) !== "granted") {
+        return showToast("Allow read access to reconnect, or choose another folder.", true);
+      }
+      if (session !== token) return;
+      renderContent();
+      const files = await scanSource(handle, session);
+      if (session !== token || !readSource(files, handle.name)) return;
+      directory = handle;
+      if (action === "choose") {
+        try { await savedFolder(handle); }
+        catch { showToast("Folder opened for this visit. Browser storage is unavailable.", true); }
+      }
+    } catch (error) {
+      if (session === token && error.name !== "AbortError" && !(action === "restore" && !directory))
+        showToast("Cannot read this folder. Reconnect, choose another folder or use Choose once.", true);
+    } finally {
+      if (session === token) { reading = false; renderContent(); buttons(); }
+    }
+  }
+
+  function restoreFolder() {
+    if (window.showDirectoryPicker && !folderChecked && token && catalog?.canInstall &&
+        library.parentElement.classList.contains("active")) connectFolder("restore");
+  }
+
+  async function forgetFolder() {
+    if (directory) {
+      try { await savedFolder(null); }
+      catch { showToast("Could not forget the folder. Check this site's storage settings.", true); }
+    }
+    directory = null;
+    folderName = "";
+    local = [];
+    selected.clear();
+    if (catalog) { renderContent(); buttons(); }
+  }
+
+  function readSource(files, name) {
     const groups = new Map(), allowed = new Set(catalog.extensions);
-    for (const file of files) {
-      const [, type, id, ...parts] = file.webkitRelativePath.split("/");
+    for (const entry of files) {
+      const { file, path: relative } = entry;
+      const [type, id, ...parts] = relative.split("/");
       if (!["cars", "tracks"].includes(type) || !id || !parts.length) continue;
       const key = type + "/" + id;
       if (!groups.has(key)) groups.set(key, { key, kind: type, id, files: [], size: 0, skipped: 0 });
@@ -362,16 +465,19 @@
       if (/^(skins\/[^/]+\/preview\.(jpg|jpeg|png)|ui\/(?:[^/]+\/)?preview\.png)$/.test(path))
         folder.preview ??= file;
       if (/^ui\/(badge|outline)\.png$/.test(path)) folder.fallback = file;
-      folder.files.push(file);
+      folder.files.push(entry);
       folder.size += file.size;
     }
-    if (!groups.size) return showToast("Choose the Assetto Corsa content folder containing cars or tracks.", true);
+    if (!groups.size) {
+      showToast("Choose the Assetto Corsa content folder containing cars or tracks.", true);
+      return false;
+    }
+    folderName = name;
     local = [...groups.values()].sort((a,b) => a.id.localeCompare(b.id));
     if (!local.some(f => f.kind === kind)) kind = local[0].kind;
     selected.clear();
     search = "";
-    renderContent();
-    buttons();
+    return true;
   }
 
   let observer;
@@ -453,7 +559,15 @@
     source.webkitdirectory = true;
     source.multiple = true;
     source.hidden = true;
-    source.onchange = () => readSource(source.files);
+    source.onchange = () => {
+      const files = Array.from(source.files, file => ({
+        file, path: file.webkitRelativePath.split("/").slice(1).join("/")
+      }));
+      if (files.length && readSource(files, files[0].file.webkitRelativePath.split("/")[0])) {
+        renderContent();
+        buttons();
+      }
+    };
     const zip = el("input", "");
     zip.type = "file";
     zip.accept = ".zip";
@@ -476,11 +590,20 @@
     const transfer = button("Upload selected", upload, "primary needs-stop transfer");
     const count = el("span", "edit-note");
     const localTitle = el("h2", ""), remoteTitle = el("h2", "");
-    const choose = button(local.length ? "Change folder" : "Choose content folder", () => source.click());
-    const clear = button("Disconnect", () => { local = []; selected.clear(); renderContent(); buttons(); });
-    const left = el("article", "panel", localTitle, bar(choose, ...(local.length ? [clear] : [])), source,
-      local.length ? hint("content / " + kind + " · Only selected folders are sent.") :
-        hint("Choose assettocorsa / content on this computer. The browser reads the list locally."), localList,
+    const persistent = !!window.showDirectoryPicker;
+    const choose = button(local.length || directory ? "Change folder" : "Choose content folder",
+      () => persistent ? connectFolder("choose") : source.click());
+    const controls = bar(choose);
+    if (directory && !local.length) controls.prepend(button("Reconnect", () => connectFolder("reconnect"), "primary"));
+    if (persistent) controls.append(button("Choose once", () => source.click()));
+    if (local.length || directory) controls.append(button(local.length ? "Disconnect" : "Forget folder", forgetFolder));
+    controls.inert = reading;
+    const note = reading ? "Reading local content…" :
+      local.length ? folderName + " / " + kind + " · Only selected folders are sent." :
+      directory ? "Saved folder “" + directory.name + "” · Reconnect to allow read access." :
+      "Choose assettocorsa / content on this computer. " + (persistent
+        ? "This browser remembers the folder until you disconnect." : "This browser needs a new selection each visit.");
+    const left = el("article", "panel", localTitle, controls, source, hint(note), localList,
       bar(transfer, count));
     const right = el("article", "panel", remoteTitle, zip,
       bar(button("Install ZIP", () => zip.click(), "needs-stop"), ...tools.querySelectorAll("button")),
@@ -516,10 +639,8 @@
         for (const item of items) {
           if (token !== session) return;
           const form = new FormData();
-          for (const file of item.files) {
-            const path = "content/" + file.webkitRelativePath.split("/").slice(1).join("/");
-            form.append("file", file, encodeURIComponent(path));
-          }
+          for (const { file, path } of item.files)
+            form.append("file", file, encodeURIComponent("content/" + path));
           try {
             const result = await batch.send(form, completed);
             if (token !== session) return;
@@ -619,7 +740,11 @@
     const tools = bar(label("Search library", input),
       button("Rescan", () => run(() => api("editor/rescan", {}), updated), "needs-stop"), el("span", "edit-state"));
     library.replaceChildren(tools);
-    if (catalog.canInstall) return renderManager(input, tools, updated);
+    if (catalog.canInstall) {
+      renderManager(input, tools, updated);
+      restoreFolder();
+      return;
+    }
     const results = el("div", "grid-edit inventory");
     library.append(results);
     function filter() {
@@ -809,6 +934,9 @@
       observer?.disconnect();
       deleteDialog?.close();
       local = [];
+      directory = null;
+      folderName = "";
+      folderChecked = reading = false;
       selected.clear();
       draft = catalog = null;
       dirty = false;
@@ -829,6 +957,7 @@
       views.forEach(v => v.replaceChildren(hint("Loading host library…")));
       open("");
     }
+    restoreFolder();
     buttons();
   }
 

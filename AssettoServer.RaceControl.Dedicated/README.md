@@ -4,7 +4,9 @@ Race Control 0.1.25 dedicated server preview for LAN, unlisted and public races.
 
 ## Windows x64 dedicated package
 
-Extract the dedicated ZIP to a new folder. Open `host\RaceControl.Dedicated.exe`. The first run asks for a racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key and saves your choices. LAN events start immediately. Confirm Internet events in the Web GUI. Open the same executable again to reuse them.
+In Windows Setup, choose **Dedicated server only** or **Everything**, then open **Race Control Dedicated** from Start. For the commands below, open PowerShell in the installation's `lib` directory. If using the dedicated ZIP instead, extract it to a new folder and run `host\RaceControl.Dedicated.exe` from there.
+
+The first run asks for a racing preset JSON saved in the desktop launcher, a private AC folder containing `content`, a Web GUI address and a port. Press Enter for local access on port 8772. Choose a listed LAN IP for admin-only HTTPS. The host generates a private key and saves your choices. LAN events start immediately. Confirm Internet events in the Web GUI. Open the same executable again to reuse them.
 
 On the server PC, open the desktop launcher's **Settings → Web GUI → Copy admin key**. For a custom state folder, click **Choose folder** first. Paste the key into the dashboard. The desktop launcher's own Web GUI still uses a one-time code.
 
@@ -173,7 +175,10 @@ Use **Presets → Manage presets** to open, rename, duplicate or delete a saved 
 Open **Content** as an administrator. Choose **Cars** or **Tracks** and search by name or folder ID. A track folder includes every layout. Use a private, writable content directory for the host.
 
 1. **Back up** a server folder with **Download ZIP**, even while the game is running. The host needs free space to prepare the archive. Check the saved ZIP before removing the original.
-2. **Transfer** from another PC by stopping the game under **Admin** and choosing **Choose content folder** under **Content**. Select the local `assettocorsa/content` directory. The browser lists cars and tracks locally with previews. Select the folders you want and click **Upload selected**. The browser sends only the selected folders, one at a time. Already installed IDs are protected. **Disconnect** clears the local selection.
+2. **Transfer** from another PC by stopping the game under **Admin** and choosing **Choose content folder** under **Content**. Select the local `assettocorsa/content` directory. The browser lists cars and tracks locally with previews. Select the folders you want and click **Upload selected**. The browser sends only the selected folders, one at a time. Already installed IDs are protected.
+
+   On supported browsers, this site remembers the folder in the current browser profile. Open **Content** to rescan it. Click **Reconnect** if read permission has expired. Use **Choose once** for a temporary folder, or **Disconnect** to forget the saved selection. Browsers without folder persistence require a new selection each visit.
+
 3. **Delete** removes one server folder, including its skins or layouts. Stop the game first. The dialog offers a backup and requires a separate confirmation. Update any presets that reference removed items. If the startup preset is missing a car or track on restart, the Web GUI stays available for recovery.
 
 **Install ZIP** accepts a single new `content/cars/id/` or `content/tracks/id/` folder. Use letters, digits, underscores and hyphens for the folder ID. Include physics and skins for cars or models for tracks. Each upload is limited to 2 GiB of files and 10,000 entries, with a 1 GiB limit for ZIP uploads. Folder transfers report skipped hidden or unsupported files. ZIP imports reject unsupported files, scripts, links and overwrites. Backups preserve all regular files. For an archive outside the import limits, restore the trusted folder directly on the host while the game is stopped and select **Rescan**. Install matching client content separately.
