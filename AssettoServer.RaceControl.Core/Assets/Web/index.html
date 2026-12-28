@@ -28,6 +28,7 @@
       <button class="nav-item" data-view="content" hidden><span aria-hidden="true">▤</span>CONTENT</button>
       <button class="nav-item" data-view="network" hidden><span aria-hidden="true">⇄</span>NETWORK</button>
       <button class="nav-item" data-view="players"><span aria-hidden="true">♙</span>PLAYERS</button>
+      <button class="nav-item" data-view="boards" hidden><span aria-hidden="true">≡</span>LEADERBOARDS</button>
       <button class="nav-item" data-view="settings"><span aria-hidden="true">⚙</span>SETTINGS</button>
       <p class="owner-note" id="owner-note">Watching<br>Sign in on Players</p>
     </aside>
@@ -284,10 +285,15 @@
         <div class="page-heading"><div><p class="eyebrow">WEB GUI</p><h1>SETTINGS</h1></div></div>
         <article class="panel placeholder"><h2>LISTENER</h2><dl><dt>Address</dt><dd id="settings-address">—</dd><dt>Your access</dt><dd id="settings-role">—</dd><dt>API</dt><dd>Version 1</dd></dl><p>Enablement, bind address, and port are configured in the desktop launcher under <strong>Settings → Web GUI</strong>. Changes restart this listener without changing the game-server ports. Dedicated hosts configure this listener at startup. Use Admin to sign in.</p></article>
       </section>
+      <section id="view-boards" class="view">
+        <div class="page-heading"><div><p class="eyebrow">RACE ARCHIVE</p><h1>LEADERBOARDS</h1></div></div>
+        <div id="boards" class="editor"></div>
+      </section>
     </main>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js" defer></script>
+  <script src="/boards.js" defer></script>
   <script src="/editor.js" defer></script>
 </body>
 </html>

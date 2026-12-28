@@ -54,6 +54,18 @@ Race Control reads grip and braking from the car's default tyre compound. When t
 
 Race Control keeps one reusable runnable server rather than copying the self-contained payload for every start. Staging replaces `Instances\Current` only after preserving the previous run's compact configuration, logs, telemetry summary/events, track map, and gzip-compressed telemetry samples under `History`. Use **Export package…** when a complete portable server ZIP is actually needed; export is available while the server is stopped and does not disturb the working instance.
 
+## Leaderboards and chat
+
+In the admin Web GUI, stop the race server and open **Leaderboards → Settings**. Turn on session history, save and launch the event. History, sharing with all viewers and in-game chat logging start off. These settings apply across racing presets on this host. Simulations and FPS matches are excluded.
+
+By default a session needs at least one human driver who moved or completed a lap. Spectators and idle connections do not count. Drivers who disconnect still count. Race history keeps the overall order including AI, with optional human positions. Only finished races count toward wins and podiums. Standings exclude bots by default. Lap records compare each car on the same track and layout. Choose which session types contribute times and whether to exclude laps with cuts. Distance uses the racing line length. Select a driver to see personal bests and previous sessions.
+
+Signed-in players can see their own verified Steam results by default when history is enabled. Unverified identities are marked LAN and tracked separately. Sharing with all viewers exposes names and results on the player site. Public access to the site itself is configured separately. CSV exports contain the visible race results.
+
+Notify drivers before enabling recording. The independent chat option stores public in-game messages and server announcements for admins only. Slash commands are excluded. The log shows the latest 500 messages. The retention period applies to both history and chat across all seasons. Zero keeps them indefinitely. Starting a new season archives the current one. Clearing a season keeps the chat log.
+
+Use **Download backup** to save a private copy of all seasons, settings, driver identifiers and chat. Restoring replaces the archive and disables public sharing and chat recording. Deleting a lap promotes the next qualifying time. Resetting records for a track and car clears lap times across the selected season while preserving race classifications.
+
 ## Saved presets
 
 Use **Manage…** beside **Load** and **Save** in the Windows launcher, or **Presets → Manage presets** in the Web GUI. Rename a saved preset, duplicate it with its grid, or confirm deletion. Use the track and last saved time to distinguish older presets with identical names. Managing saved presets leaves the running session unchanged.

@@ -38,6 +38,8 @@
 
     <ItemGroup>
         <PackageReference Include="Autofac" Version="9.1.0" />
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+        <Compile Include="..\AssettoServer.RaceControl.Core\History\HistoryDatabase.cs" Link="Server\Runtime\HistoryDatabase.cs" />
         <PackageReference Include="Autofac.Extensions.DependencyInjection" Version="10.0.0" />
         <PackageReference Include="BepuPhysics" Version="2.4.0" />
         <PackageReference Include="CommandLineParser" Version="2.9.1" />

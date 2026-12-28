@@ -22,6 +22,7 @@ public class SteamSlotFilter : OpenSlotFilterBase
             return new AuthFailedResponse("Steam authentication failed.");
         }
         
+        client.SteamVerified = true;
         return await base.ShouldAcceptConnectionAsync(client, request);
     }
 }

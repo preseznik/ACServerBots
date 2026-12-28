@@ -11,7 +11,7 @@ public sealed class ServerManagementService(RaceControlPaths paths, RaceControlV
     ServerConfigurationRenderer renderer) : IDisposable
 {
     private readonly ServerInstanceStager _stager = new(paths, validator, renderer);
-    public ServerProcessController Process { get; } = new(paths.DownloadStatsDirectory);
+    public ServerProcessController Process { get; } = new(paths.DownloadStatsDirectory, paths.LeaderboardsFile);
     public StagedInstance? Instance { get; private set; }
 
     public async Task<StagedInstance> StageAsync(RaceControlPreset preset, AcContentCatalog catalog,

@@ -52,6 +52,7 @@ public sealed class RaceControlBridge : IHostedService
     private string _manualInputPath = null!;
     private string _resultsDirectory = null!;
     private readonly RaceResultsRecorder _raceResults = new();
+    private HistoryRecorder? _history;
     private long _initialServerTime;
     private long _sequence;
     private long _nextSnapshotAt;
@@ -113,6 +114,21 @@ public sealed class RaceControlBridge : IHostedService
             _entryCarManager.ClientConnected += _activity.Connected;
             _entryCarManager.ClientDisconnected += _activity.Disconnected;
             _entryCarManager.PublicChat += _activity.Chat;
+            double length = 0;
+            if (_spline != null)
+            {
+                var points = _spline.Points;
+                for (int i = 1; i < points.Length; i++)
+                    length += Vector3.Distance(points[i - 1].Position, points[i].Position);
+            }
+            _history = HistoryRecorder.Open(_configuration.Server.Name, _configuration.CSPTrackOptions.Track,
+                _configuration.Server.TrackConfig ?? "", length);
+            if (_history != null)
+            {
+                _entryCarManager.PublicChat += _history.Chat;
+                _entryCarManager.ClientDisconnected += _history.Disconnect;
+                _sessionManager.HistoryLap += _history.Lap;
+            }
         }
 
         _initialServerTime = _sessionManager.ServerTimeMilliseconds;
@@ -136,6 +152,13 @@ public sealed class RaceControlBridge : IHostedService
         if (_raceResults.Flush(DateTimeOffset.UtcNow) is { } unfinished)
             SaveRaceResults(unfinished);
         WriteSnapshot(serverRunning: false);
+        if (_history != null)
+        {
+            _entryCarManager.PublicChat -= _history.Chat;
+            _entryCarManager.ClientDisconnected -= _history.Disconnect;
+            _sessionManager.HistoryLap -= _history.Lap;
+            return _history.CloseAsync();
+        }
         return Task.CompletedTask;
     }
 
@@ -408,6 +431,7 @@ public sealed class RaceControlBridge : IHostedService
             : session.HasSentRaceOverPacket ? "finished"
             : "racing";
         var results = session.Results;
+        if (serverRunning) _history?.Observe(session, _entryCarManager.EntryCars, now, phase);
         if (serverRunning && !_runtimeOptions.IsRaceSimulation)
             RecordRaceResults(session, now, phase);
         var driverChanges = _sessionManager.GetDriverChangeRemainingMilliseconds();

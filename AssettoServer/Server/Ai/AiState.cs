@@ -608,7 +608,8 @@ public partial class AiState : IDisposable
                 if (_raceLapTracker.ObservePointTransition(previousPointId, nextPointId, segmentLength, movingForward: true))
                 {
                     var now = _sessionManager.ServerTimeMilliseconds;
-                    long startedAt = _raceLapStartedAt;
+                    // A car spawned ahead of the line may not cross it until the end of lap one.
+                    long startedAt = Math.Max(_raceLapStartedAt, _sessionManager.CurrentSession.StartTimeMilliseconds);
                     _raceLapStartedAt = now;
                     ReportRaceLap(now, startedAt, (byte)_raceLapTracker.CompletedLaps);
                 }

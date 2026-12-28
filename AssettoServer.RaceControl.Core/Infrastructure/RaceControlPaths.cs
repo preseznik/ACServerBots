@@ -63,6 +63,7 @@ public sealed class RaceControlPaths
     public string InstancesDirectory => Path.Combine(DataRoot, "Instances");
     public string WorkingInstanceDirectory => Path.Combine(InstancesDirectory, "Current");
     public string HistoryDirectory => Path.Combine(DataRoot, "History");
+    public string LeaderboardsFile => Path.Combine(DataRoot, "Leaderboards.sqlite");
     public string CacheDirectory => Path.Combine(DataRoot, "Cache");
     public string LogsDirectory => Path.Combine(DataRoot, "Logs");
 

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using AssettoServer.RaceControl.Core.History;
 using AssettoServer.RaceControl.Core.Infrastructure;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Web;
@@ -269,7 +270,8 @@ public sealed class PlayerRegistrationTests
             var html = await client.GetStringAsync("/");
             Assert.That(html, Does.Contain("player-page").And.Not.Contain("editor.js"));
             foreach (string route in new[] { "admin", "admin/", "admin/api/v1/status", "signin.js", "editor.js",
-                "api/v1/admin", "api/v1/network", "api/v1/content", "api/v1/editor" })
+                "api/v1/admin", "api/v1/network", "api/v1/content", "api/v1/editor",
+                "api/v1/history/chat", "api/v1/history/backup" })
                 Assert.That((await client.GetAsync(route)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), route);
             foreach (string route in new[] { "auth/admin", "admin/auth/admin", "api/v1/actions/stop-server", "api/v1/editor/players" })
                 Assert.That((await client.PostAsync(route, null)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), route);
@@ -298,7 +300,18 @@ public sealed class PlayerRegistrationTests
         replayRequest.Headers.Add("Cookie", $"asrc_signin={state}");
         var replay = await client.SendAsync(replayRequest);
 
+        using (var db = new HistoryDatabase(_paths.LeaderboardsFile))
+        {
+            db.Change(new("settings", new(Enabled: true)));
+            db.Save(new HistoryRun(Guid.NewGuid(), "Season 1", DateTimeOffset.UtcNow, "Cup", "monza", "",
+                "Race", "finished", 5793, [new(0, "RSS", "Team", 1, 1, 2, 180000, true, false,
+                    [new("steam:" + Alice, "Alice", false, false, 1, [90000]),
+                     new("steam:" + Bob, "Bob", false, false, 1, [90000])])]));
+        }
+        Assert.That(await client.GetStringAsync("api/v1/boards"), Does.Contain("\"off\"").And.Not.Contain("Alice"));
         client.DefaultRequestHeaders.Add("Cookie", $"{server.PlayerCookie}={sessionId}");
+        Assert.That(await client.GetStringAsync("api/v1/boards"),
+            Does.Contain("\"personal\"").And.Contain("Alice").And.Not.Contain("Bob").And.Not.Contain(Alice));
         if (dedicated)
         {
             Assert.That(await client.GetStringAsync("/api/v1/status"), Does.Contain("\"role\":\"player\"")

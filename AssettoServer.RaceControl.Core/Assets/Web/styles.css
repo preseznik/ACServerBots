@@ -252,6 +252,17 @@ dd { margin: 0; }
 .editor .action { width: auto; margin: 0; padding: 8px 16px; }
 .editor .primary:not(:disabled) { background: var(--accent-dark); border-color: var(--accent); }
 .editor .delete-preset { color: #ff898e; }
+.board-scroll { overflow-x: auto; }
+#boards .edit-fields { grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); }
+.board-race { border-top: 1px solid var(--border); }
+.board-race summary { cursor: pointer; padding: 14px 0; color: var(--cyan); }
+.board-race summary span { display: block; margin: 6px 0 0 16px; color: var(--muted); font-size: 13px; }
+.board-race .edit-bar { margin-top: 14px; }
+.editor .driver-link { color: var(--cyan); background: transparent; padding: 4px; border: 0; text-transform: none; }
+.editor .driver-link:hover { text-decoration: underline; }
+.board-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 12px; }
+.board-stats > div { background: var(--bg); padding: 12px; color: var(--muted); font-size: 13px; }
+.board-stats strong { display: block; margin-top: 6px; color: var(--text); font-size: 21px; }
 dialog.preset-dialog { width: min(460px, 94vw); padding: 22px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-top: 3px solid var(--accent); overflow-wrap: anywhere; }
 dialog.preset-dialog:not([open]) { display: none; }
 .preset-dialog::backdrop { background: #000a; }

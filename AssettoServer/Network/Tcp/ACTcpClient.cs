@@ -52,6 +52,7 @@ public class ACTcpClient : IClient
     internal bool CanControlRace => CanViewRace && IsAdministrator
         && (_adminPasswordVerified || _configuration.Extra.UseSteamAuth);
     public ulong Guid { get; internal set; }
+    internal bool SteamVerified { get; set; }
     public string HashedGuid { get; private set; } = "";
     public ulong? OwnerGuid { get; internal set; }
     public EntryCar EntryCar { get; internal set; } = null!;

@@ -30,7 +30,7 @@ public sealed partial class RaceControlWebServer
     // Keep new endpoints private unless explicitly published for spectators and drivers.
     private static bool PlayerRoute(HttpRequest request) => request.Method switch
     {
-        "GET" => request.Path.Value is "/" or "/styles.css" or "/app.js" or "/signin.js"
+        "GET" => request.Path.Value is "/" or "/styles.css" or "/app.js" or "/signin.js" or "/boards.js" or "/api/v1/boards"
             or "/auth/steam/login" or "/auth/steam/callback" or "/api/v1/status" or "/api/v1/track"
             or "/api/v1/me" or "/api/v1/overview" or "/api/v1/media" or "/api/v1/event",
         "POST" => request.Path.Value is "/auth/logout" or "/api/v1/registration",

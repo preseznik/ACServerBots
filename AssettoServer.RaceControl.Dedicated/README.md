@@ -1,6 +1,12 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.27 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.28 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+
+## Optional history and chat
+
+Stop the race server in the admin Web GUI and open **Leaderboards → Settings**. Session history, public sharing and in-game chat logging are separate and off by default. Save settings and launch the event again. The default minimum is one human driver. Spectators and idle connections do not count. With history enabled, Steam players can see their own verified results by default. Public sharing allows anyone with player website access to see recorded driver names and results.
+
+The state directory holds `Leaderboards.sqlite`. Set retention in days for both sessions and chat across all seasons or leave zero for unlimited storage. Inform players before enabling recording. Only admins can read the stored chat log. Use **Download backup** to export all recorded data, including private identifiers and chat. Protect these files. Restoring replaces the archive and turns off public sharing and chat logging.
 
 ## Windows x64 dedicated package
 
@@ -31,7 +37,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.27-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.28-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup

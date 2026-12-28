@@ -39,6 +39,7 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
     private readonly Dictionary<byte, long> _driverChangeDeadlines = new();
 
     public int CurrentSessionIndex { get; private set; } = -1;
+    internal event Action<SessionState, EntryCar, uint, bool>? HistoryLap;
     public bool IsLastRaceInverted { get; private set; } = false;
     public bool MustInvertGrid { get; private set; } = false;
     public SessionState CurrentSession { get; private set; } = null!;
@@ -188,9 +189,11 @@ public class SessionManager : BackgroundService, IHostedLifecycleService
             return null;
         }
         _configuration.Server.DynamicTrack.TotalLapCount++;
+        var session = CurrentSession;
         if (!RecordLap(entryCar, participantName, lap, latencyMilliseconds))
             return null;
 
+        HistoryLap?.Invoke(session, entryCar, lap.LapTime, lap.Cuts == 0);
         var packet = CreateLapCompletedPacket(entryCar.SessionId, lap.LapTime, lap.Cuts);
         _entryCarManager.BroadcastPacket(packet);
         return packet;

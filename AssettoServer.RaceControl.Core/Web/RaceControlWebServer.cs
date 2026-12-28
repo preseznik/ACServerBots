@@ -182,8 +182,12 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         app.MapGet("/", context => WriteAssetAsync(context, "index.html", "text/html; charset=utf-8"));
         app.MapGet("/styles.css", context => WriteAssetAsync(context, "styles.css", "text/css; charset=utf-8"));
         app.MapGet("/app.js", context => WriteAssetAsync(context, "app.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/boards.js", context => WriteAssetAsync(context, "boards.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/api/v1/boards", Leaderboards);
         if (!PlayersOnly)
         {
+            app.MapGet("/api/v1/history/{action}", HistoryAdmin);
+            app.MapPost("/api/v1/history", ChangeHistoryAsync);
             app.MapGet("/signin.js", context => WriteAssetAsync(context, "signin.js", "text/javascript; charset=utf-8"));
             app.MapGet("/api/v1/health", () => Results.Ok(new
             {

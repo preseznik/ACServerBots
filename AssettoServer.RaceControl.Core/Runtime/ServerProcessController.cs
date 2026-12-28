@@ -6,7 +6,7 @@ using AssettoServer.Shared.Model;
 
 namespace AssettoServer.RaceControl.Core.Runtime;
 
-public sealed class ServerProcessController(string? downloadStatsDirectory = null) : IDisposable
+public sealed class ServerProcessController(string? downloadStatsDirectory = null, string? historyFile = null) : IDisposable
 {
     private Process? _process;
 
@@ -42,6 +42,8 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
             shutdownFilePath, raceControlDirectory, simulation);
         if (downloadStatsDirectory != null && raceControlDirectory != null && simulation == null)
             startInfo.Environment[DownloadReceipt.DirectoryVariable] = downloadStatsDirectory;
+        if (historyFile != null && raceControlDirectory != null && simulation == null)
+            startInfo.Environment[History.HistoryDatabase.Variable] = historyFile;
 
         LastExitCode = null;
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };

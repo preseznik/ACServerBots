@@ -182,6 +182,7 @@ function showView(name) {
   else { adminSecret.value = ""; adminError.textContent = ""; }
   window.raceEditor?.refresh();
   if (name === "players") pollPlayers();
+  if (name === "boards") window.boards?.load();
   if (name === "overview") pollOverview();
   requestAnimationFrame(drawMap);
 }
@@ -224,6 +225,7 @@ async function pollStatus() {
     status = await fetchJson("/api/v1/status");
     const previous = controlToken;
     controlToken = status.controlToken || "";
+    window.boards?.access();
     if (previous !== controlToken) {
       adminDetails = null;
       adminLog.replaceChildren();
