@@ -242,6 +242,11 @@ dd { margin: 0; }
 .editor :focus-visible { outline: 2px solid var(--cyan); }
 .edit-note { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.45; }
 .edit-state { color: var(--cyan); font-size: 13px; margin: auto auto auto 0; }
+.preset-status { padding: 12px 16px; border-left: 3px solid var(--green); background: var(--panel-2); overflow-wrap: anywhere; }
+.preset-status strong { display: block; color: var(--green); margin-bottom: 4px; }
+.preset-status span { font-size: 14px; line-height: 1.5; }
+.preset-status.pending { border-color: var(--amber); background: #282219; }
+.preset-status.pending strong { color: var(--amber); }
 .edit-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 #network-editor fieldset { display: grid; gap: 14px; padding: 0; border: 0; margin: 0; min-width: 0; }
 #network-editor .password-field { display: grid; gap: 8px; }

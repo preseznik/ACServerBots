@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <SystemTextJsonMinVersion>10.0.16</SystemTextJsonMinVersion>
-    <RaceControlReleaseVersion>0.1.28</RaceControlReleaseVersion>
+    <RaceControlReleaseVersion>0.1.29</RaceControlReleaseVersion>
     <Version>$(RaceControlReleaseVersion)</Version>
     <MinVerVersionOverride>$(RaceControlReleaseVersion)</MinVerVersionOverride>
   </PropertyGroup>

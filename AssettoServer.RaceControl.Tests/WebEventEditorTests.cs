@@ -11,6 +11,27 @@ namespace AssettoServer.RaceControl.Tests;
 public sealed class WebEventEditorTests
 {
     [Test]
+    public void GridOnlyEditDiffersFromAppliedRevisionUntilActivated()
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var paths = new RaceControlPaths(files.DataRoot);
+        var editor = new WebEventEditor(paths);
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, false);
+        var id = host.Preset.Id;
+        new PresetStore(paths).Save(host.Preset);
+        var race = WebRace.From(host.Preset.ForStaging());
+        race.Grid[0].DriverName = "New driver";
+        editor.Save(host, new(id, host.Revision, false, race), _ => []);
+
+        var pending = JsonSerializer.SerializeToElement(editor.Describe(host, id));
+        var saved = pending.GetProperty("revision").GetString()!;
+        Assert.That(saved, Is.Not.EqualTo(pending.GetProperty("hostRevision").GetString()));
+        var applied = editor.ForActivation(host, new(id, saved, host.Revision), _ => []);
+        Assert.That(WebEventEditor.Revision(applied), Is.EqualTo(saved));
+    }
+
+    [Test]
     public void SavedGridIsIndependentAndActivationRequiresStoppedCurrentHost()
     {
         using var files = new TestContentFactory();

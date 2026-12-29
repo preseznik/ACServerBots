@@ -40,16 +40,38 @@
     return label(title, input);
   }
   function changed() { dirty = true; buttons(); }
+  function presetStatus() {
+    const node = el("div", "preset-status", el("strong", ""), el("span", ""));
+    node.setAttribute("role", "status");
+    return node;
+  }
+  function updatePresetStatus(view, stopped) {
+    const node = view.querySelector(".preset-status");
+    if (!node || !draft) return;
+    const pending = draft.revision !== draft.hostRevision;
+    const title = dirty ? "Unsaved changes" : pending ? "Saved changes not applied" : "Applied on host";
+    const host = "“" + draft.hostName + "”";
+    const next = stopped ? "Choose Apply to host before starting." : "Stop the server, then choose Apply to host.";
+    const detail = dirty ? "Save your edits first. The host still uses " + host + "."
+      : pending ? (draft.id === draft.hostId ? "The host still uses the previous version of " : "The host still uses ")
+        + host + ". " + next
+      : host + " and its grid will load on the next start.";
+    node.classList.toggle("pending", dirty || pending);
+    if (node.firstChild.textContent !== title) node.firstChild.textContent = title;
+    if (node.lastChild.textContent !== detail) node.lastChild.textContent = detail;
+  }
   function buttons() {
     const stopped = status?.launcher?.serverState === "STOPPED";
     for (const view of views) {
       view.inert = busy;
+      updatePresetStatus(view, stopped);
       view.querySelectorAll(".needs-stop").forEach(b => {
         b.disabled = !stopped || (b.classList.contains("apply") && (!draft?.id || dirty))
           || (b.classList.contains("transfer") && !selected.size);
       });
       view.querySelectorAll(".edit-state").forEach(node => {
-        node.textContent = busy ? progress || "Working…" : (dirty ? "Unsaved changes" : draft?.id ? "Saved preset" : "Applied event copy")
+        node.textContent = busy ? progress || "Working…" : (dirty ? "Unsaved changes"
+          : draft?.revision !== draft?.hostRevision ? "Saved changes not applied" : "Applied on host")
           + (stopped ? " · Server stopped" : view === library && catalog?.canInstall
             ? " · Stop the server to upload, delete or rescan" : " · Stop the server to apply or rescan");
       });
@@ -97,12 +119,8 @@
     let id;
     try { id = localStorage.getItem(selectionKey); } catch { /* Storage unavailable. */ }
     if (id === "applied") return host;
-    const selected = host.saved.find(p => p.id === id);
-    const saved = selected || host.saved.find(p => p.id === host.hostId);
-    if (!saved) return host;
-    const preset = await api("editor?id=" + saved.id);
-    // A saved preset can change independently of the copy the host is running.
-    return (selected || preset.revision === host.hostRevision) ? preset : host;
+    const saved = host.saved.find(p => p.id === id) || host.saved.find(p => p.id === host.hostId);
+    return saved ? api("editor?id=" + saved.id) : host;
   }
 
   function open(id) {
@@ -145,7 +163,8 @@
       draft = result;
       rememberSelection();
       dirty = false;
-      showToast("Saved “" + draft.race.name + "” and its grid.");
+      showToast("Saved “" + draft.race.name + "”." +
+        (draft.revision !== draft.hostRevision ? " Choose Apply to host to use it." : ""));
     });
   }
 
@@ -233,10 +252,9 @@
     note.maxLength = 500;
     note.oninput = () => { r.registrationNote = note.value; changed(); };
     preset.replaceChildren(
-      bar(el("strong", "", "Applied on host · " + draft.hostName),
-        button("View applied event", () => open(""))),
-      hint("To switch events, stop the server and choose Apply to host. Opening or saving a preset leaves the applied event unchanged."),
+      presetStatus(),
       bar(label("Open preset", list), button(managing ? "Close manager" : "Manage presets", toggleManager),
+        button("View applied event", () => open("")),
         button("Reload", () => open(draft.id)), button("Edit grid · " + r.grid.length, () => showView("grid"))),
       ...(managing ? [presetManager()] : []),
       panel("EVENT", fields(field(r, "name", "Preset name"), field(r, "serverName", "Server name"),
@@ -282,7 +300,7 @@
         changed();
       });
     };
-    grid.replaceChildren(bar(label("Slots", count), label("Car class", category), button("Auto-fill", fill),
+    grid.replaceChildren(presetStatus(), bar(label("Slots", count), label("Car class", category), button("Auto-fill", fill),
       button("Add car", () => showView("content")), button("Back to preset", () => showView("presets"))));
     if (slots.length) {
       const slot = slots[row], car = cars.find(c => c.id === slot.carId);
@@ -844,6 +862,13 @@
 
   async function confirmHosting() {
     const n = await api("network");
+    // Check the saved copy even if Admin was opened directly after a reload.
+    const host = await api("editor");
+    const saved = host.saved.some(p => p.id === host.hostId) ? await api("editor?id=" + host.hostId) : null;
+    const reason = dirty ? "Your unsaved edits will be skipped."
+      : saved && saved.revision !== host.hostRevision ? "The saved changes to this preset have not been applied."
+      : draft?.id && draft.id !== host.hostId ? "The open preset “" + draft.race.name + "” is not applied." : "";
+    if (reason && !confirm(reason + "\n\nStart with the applied event “" + host.hostName + "” and its grid?")) return null;
     if (n.hosting !== "Lan" && !confirm(warning(n) + (n.dedicated ? "" : "\nThe Windows launcher also requires desktop confirmation.") + "\n\nStart Internet hosting?")) return null;
     return n.revision;
   }

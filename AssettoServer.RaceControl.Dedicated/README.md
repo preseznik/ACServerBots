@@ -1,6 +1,6 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.28 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.29 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 ## Optional history and chat
 
@@ -37,7 +37,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.28-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.29-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup
@@ -206,6 +206,8 @@ Keep the state directory private. The applied snapshot in `active-event.json` in
 2. Open **Grid** to arrange entrants, choose skins and roles, reserve seats with Steam IDs, or auto-fill by car class. **Content** lists installed cars, physics, skins, layouts, pit capacity and AI lines. Use **Add to grid** or **Use track** to change the draft.
 3. Save the draft while the current race runs. **Save changes** updates the open preset. If a new draft matches an existing name, choose **Overwrite**, **Make a copy** or **Cancel**. Names ignore capitalization and surrounding spaces. **Save copy** keeps your edits in a separate preset with a unique name.
 4. Stop the game server under **Admin**, choose **Apply to host** under **Presets**, then launch from **Admin**. Applying saves the selected grid and race settings on the dedicated host. Network settings remain with the host. Editing a draft does not change the active event. Saved presets remain under `Presets` in the state directory.
+
+**Saved changes not applied** means the next launch will still use the previously applied event and grid. Stop the game server in **Admin**, choose **Apply to host** in **Presets** or **Grid**, then start the server. Use **View applied event** to check the current selection.
 
 Use **Presets → Manage presets** to open, rename, duplicate or delete a saved race. **Duplicate** copies the last saved grid and settings. Delete requires confirmation and leaves the applied host event unchanged. If another operator changes a preset, refresh the list before trying again.
 
