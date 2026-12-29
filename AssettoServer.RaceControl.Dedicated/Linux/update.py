@@ -102,7 +102,8 @@ def activate(build):
 
 
 def start():
-    system("reset-failed")
+    if system("show", "-p", "ActiveState", "--value") == "failed":
+        system("reset-failed")
     started = time.time()
     system("start")
     for _ in range(90):
