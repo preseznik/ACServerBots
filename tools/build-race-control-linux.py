@@ -51,7 +51,9 @@ def package(stage, output):
     hashes = {name: digest(path) for name, path in files(server)}
     (server / "payload-sha256.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
     for path in [ROOT / "LICENSE", ROOT / "THIRD_PARTY_NOTICES.md", DEDICATED / "README.md",
-                 DEDICATED / "Linux/install.sh", DEDICATED / "Linux/race-control.service"]:
+                 DEDICATED / "Linux/install.sh", DEDICATED / "Linux/race-control.service",
+                 DEDICATED / "Linux/update.py", DEDICATED / "Linux/race-control-update.timer",
+                 DEDICATED / "Linux/race-control-update.service"]:
         (stage / path.name).write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
     with (stage / "SHA256SUMS").open("w", encoding="utf-8", newline="\n") as checks:
         for name, path in files(stage):

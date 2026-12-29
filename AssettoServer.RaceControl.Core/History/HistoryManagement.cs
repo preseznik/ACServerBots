@@ -5,7 +5,8 @@ namespace AssettoServer.RaceControl.Core.History;
 internal sealed record HistoryBackup(int Version, HistoryConfig Config, List<HistoryRun> Runs, List<HistoryChat> Chat);
 internal sealed record HistoryChange(string Action, HistoryOptions? Options = null, string? Season = null,
     Guid? Run = null, int? Slot = null, int? Driver = null, uint? Lap = null, string? Track = null,
-    string? Layout = null, string? Model = null, HistoryBackup? Backup = null);
+    string? Layout = null, string? Model = null, HistoryBackup? Backup = null,
+    string? Snapshot = null, int[]? Points = null);
 
 internal sealed partial class HistoryDatabase
 {
@@ -25,11 +26,15 @@ internal sealed partial class HistoryDatabase
 
     private void Configure(HistoryConfig config)
     {
-        if (config.Options is not { MinimumHumans: >= 1 and <= 255, RetentionDays: >= 0 and <= 36500 }
+        if (config.Options is not { MinimumHumans: >= 1 and <= 255, RetentionDays: >= 0 and <= 36500,
+                BackupHours: >= 0 and <= 8760, KeepBackups: >= 1 and <= 100 }
             || config.Seasons == null || config.Seasons.Length == 0 || !config.Seasons.Contains(config.Season)
             || config.Seasons.Distinct(StringComparer.OrdinalIgnoreCase).Count() != config.Seasons.Length
             || config.Seasons.Any(s => string.IsNullOrWhiteSpace(s) || s == "*" || s.Length > 80 || s.Any(char.IsControl)))
-            throw new InvalidDataException("Check the season, minimum participant count and retention period.");
+            throw new InvalidDataException("Check the season, minimum participants, retention and backup settings.");
+        if (config.Points?.Any(p => !config.Seasons.Contains(p.Key) || p.Value is not { Length: > 0 and <= 255 }
+            || p.Value.Any(v => v is < 0 or > 100000)) == true)
+            throw new InvalidDataException("Enter up to 255 whole points values from 0 to 100000.");
         Execute("INSERT OR REPLACE INTO config VALUES(1,$p0)", JsonSerializer.Serialize(config, Json));
         Prune(config.Options.RetentionDays);
     }
@@ -43,9 +48,16 @@ internal sealed partial class HistoryDatabase
             case "settings" when edit.Options != null:
                 Configure(config with { Options = edit.Options });
                 break;
+            case "points" when edit.Points != null && edit.Season == config.Season:
+                var points = config.Points ?? new();
+                points[config.Season] = edit.Points;
+                Configure(config with { Points = points });
+                break;
             case "season" when !string.IsNullOrWhiteSpace(edit.Season):
                 string name = edit.Season.Trim();
-                Configure(config with { Season = name, Seasons = [.. config.Seasons, name] });
+                var rules = config.Points ?? new();
+                rules[name] = config.Scoring(config.Season);
+                Configure(config with { Season = name, Seasons = [.. config.Seasons, name], Points = rules });
                 break;
             case "delete" when edit.Run != null:
                 if (Execute("DELETE FROM runs WHERE id=$p0", edit.Run.ToString()!) == 0)
@@ -90,7 +102,9 @@ internal sealed partial class HistoryDatabase
     {
         // Restore typed data, never execute a user-supplied database or enable sharing from a backup.
         if (b.Config.Options == null) throw new InvalidDataException();
-        var settings = b.Config with { Options = b.Config.Options with { Public = false, Chat = false } };
+        var current = Config.Options;
+        var settings = b.Config with { Options = b.Config.Options with { Public = false, Chat = false,
+            BackupHours = current.BackupHours, KeepBackups = current.KeepBackups } };
         Configure(settings);
         Execute("DELETE FROM runs; DELETE FROM chat");
         var ids = new HashSet<Guid>();

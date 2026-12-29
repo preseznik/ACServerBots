@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for Race Control updates nightly
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

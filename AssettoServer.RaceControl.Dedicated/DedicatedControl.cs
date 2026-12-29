@@ -13,6 +13,7 @@ internal sealed class DedicatedControl(ServerManagementService management, RaceC
     private volatile DedicatedEvent _current = new(management, initial, initialCatalog, registrations, startOnBoot);
 
     public WebEventState ReadEvent() => _current.ReadEvent();
+    public object GetDiagnostics() => management.Process.Diagnostics();
 
     public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null)
     {

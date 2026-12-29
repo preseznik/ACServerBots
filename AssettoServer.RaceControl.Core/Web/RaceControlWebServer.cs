@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using AssettoServer.RaceControl.Core.Infrastructure;
+using AssettoServer.RaceControl.Core.History;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
 using AssettoServer.RaceControl.Core.Validation;
@@ -26,6 +27,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
 
     private readonly RaceControlWebServerOptions _options;
     private readonly RaceControlPaths _paths;
+    private readonly HistorySnapshots _snapshots;
     private readonly IRaceControlWebControl _control;
     private readonly PlayerRegistrationStore? _registrations;
     private readonly SteamOpenId _steam;
@@ -45,6 +47,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
         if (options.PlayerOrigin != null && (adminKey != null || sessions != null || options.Admins.Count != 0))
             throw new ArgumentException("Player listeners require independent sessions and no administrator credentials.");
         _adminKey = adminKey;
+        _snapshots = new(paths.LeaderboardsFile);
         _options = options;
         if (adminKey != null && options.Enabled)
         {
@@ -83,6 +86,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             ApplicationName = typeof(RaceControlWebServer).Assembly.GetName().Name,
         });
         builder.Logging.ClearProviders();
+        if (!PlayersOnly) builder.Services.AddHostedService(_ => _snapshots);
         builder.WebHost.UseKestrel(kestrel =>
         {
             if (PlayersOnly)

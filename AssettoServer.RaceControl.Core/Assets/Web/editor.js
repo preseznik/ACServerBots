@@ -148,21 +148,32 @@
     });
   }
 
-  function save(copy) {
+  function save(copy, activate = false) {
     const { id, revision, race } = draft;
+    if (activate && !confirmApply(race.name)) return;
     const session = token;
     run(async () => {
-      const result = await api("editor/save", { id, revision, copy, race });
-      if (!result.overwrite || session !== token) return result;
-      const choice = await overwriteChoice(result.name);
-      if (!choice || session !== token) return null;
-      return api("editor/save", { id, revision, race, copy: choice === "copy",
-        overwrite: choice === "overwrite" ? result.overwrite : null });
+      let result = await api("editor/save", { id, revision, copy, race });
+      if (result.overwrite && session === token) {
+        const choice = await overwriteChoice(result.name);
+        if (!choice || session !== token) return null;
+        result = await api("editor/save", { id, revision, race, copy: choice === "copy",
+          overwrite: choice === "overwrite" ? result.overwrite : null });
+      }
+      if (result.overwrite) throw Error("The destination changed. Review it and save again.");
+      if (!activate || session !== token) return result;
+      try {
+        return await api("editor/apply", { id:result.id, revision:result.revision, hostRevision:draft.hostRevision });
+      } catch (e) {
+        return { ...result, applyError:e.message };
+      }
     }, result => {
       if (!result) return;
+      if (activate && !result.applyError) return applied(result);
       draft = result;
       rememberSelection();
       dirty = false;
+      if (result.applyError) return showToast("Saved but not applied. " + result.applyError, true);
       showToast("Saved “" + draft.race.name + "”." +
         (draft.revision !== draft.hostRevision ? " Choose Apply to host to use it." : ""));
     });
@@ -214,23 +225,28 @@
     return panel("SAVED PRESETS", list);
   }
 
+  function confirmApply(name) {
+    return confirm("Replace the host selection with " + name + " for the next launch?"
+      + (draft.autoStart ? " Automatic Internet hosting is enabled for this host." : ""));
+  }
+  function applied(result) {
+    draft = result;
+    dirty = false;
+    rememberSelection();
+    networkState = checks = null;
+    network.replaceChildren();
+    pollStatus();
+    showToast("Event selected. Launch from Admin when ready.");
+  }
   function apply() {
     const { id, revision, hostRevision, race } = draft;
-    if (!confirm("Replace the host selection with " + race.name + " for the next launch?"
-        + (draft.autoStart ? " Automatic Internet hosting is enabled for this host." : ""))) return;
-    run(() => api("editor/apply", { id, revision, hostRevision }), result => {
-      draft = result;
-      rememberSelection();
-      networkState = checks = null;
-      network.replaceChildren();
-      pollStatus();
-      showToast("Event selected. Launch from Admin when ready.");
-    });
+    if (confirmApply(race.name)) run(() => api("editor/apply", { id, revision, hostRevision }), applied);
   }
 
   function actions() {
     return bar(el("span", "edit-state"), button(draft.id ? "Save changes" : "Save as preset", () => save(false), "primary"),
       button("Save copy", () => save(true)),
+      button("Save and apply", () => save(false, true), "needs-stop"),
       button("Apply to host", apply, "apply needs-stop"));
   }
 

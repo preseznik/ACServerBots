@@ -11,7 +11,8 @@ namespace AssettoServer.RaceControl.Core.History;
 internal sealed record HistoryOptions(bool Enabled = false, bool Chat = false, bool HumanOnly = true,
     int MinimumHumans = 1, bool ShowBots = true, bool RankBots = false, bool Practice = true,
     bool Qualifying = true, bool Race = true, bool CleanOnly = true, bool Public = false,
-    bool Personal = true, int RetentionDays = 0, bool HumanPositions = false);
+    bool Personal = true, int RetentionDays = 0, bool HumanPositions = false,
+    int BackupHours = 0, int KeepBackups = 7);
 
 internal sealed record HistoryDriver(string Key, string Name, bool Bot, bool Disconnected, int Laps,
     uint[] Times);
@@ -20,9 +21,11 @@ internal sealed record HistoryEntry(int Slot, string Model, string Team, int Gri
 internal sealed record HistoryRun(Guid Id, string Season, DateTimeOffset Started, string Event,
     string Track, string Layout, string Kind, string Status, double Metres, HistoryEntry[] Entries);
 internal sealed record HistoryChat(DateTimeOffset At, string Season, string Track, string Sender, string Message);
-internal sealed record HistoryConfig(HistoryOptions Options, string Season, string[] Seasons)
+internal sealed record HistoryConfig(HistoryOptions Options, string Season, string[] Seasons,
+    Dictionary<string, int[]>? Points = null)
 {
     internal static HistoryConfig Default => new(new(), "Season 1", ["Season 1"]);
+    internal int[] Scoring(string season) => Points?.GetValueOrDefault(season) ?? [25,18,15,12,10,8,6,4,2,1];
 }
 
 internal sealed partial class HistoryDatabase : IDisposable

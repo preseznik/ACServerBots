@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a stable Race Control dedicated update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/race-control/update.py --update
+TimeoutStartSec=15min
+PrivateTmp=yes
+UMask=0077

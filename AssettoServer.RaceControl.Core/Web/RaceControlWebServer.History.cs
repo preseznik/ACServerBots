@@ -12,9 +12,7 @@ public sealed partial class RaceControlWebServer
     {
         bool admin = !PlayersOnly && IsAdminRequest(context);
         var access = Access(context);
-        if (!File.Exists(_paths.LeaderboardsFile))
-            return Results.Ok(new { access = admin ? "admin" : "off", config = admin ? HistoryConfig.Default : null,
-                runs = Array.Empty<object>(), season = "Season 1", seasons = HistoryConfig.Default.Seasons });
+        if (!admin && !File.Exists(_paths.LeaderboardsFile)) return Results.Ok(new { access = "off" });
         try
         {
             using var db = new HistoryDatabase(_paths.LeaderboardsFile);
@@ -29,13 +27,18 @@ public sealed partial class RaceControlWebServer
             season ??= config.Season;
             var data = db.Runs(season == "*" ? null : season);
             var cutoff = options.RetentionDays == 0 ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow.AddDays(-options.RetentionDays);
+            var visible = data.Where(r => r.Started >= cutoff).ToArray();
+            var scoring = config.Scoring(season);
             return Results.Ok(new
             {
                 access = admin ? "admin" : personal ? "personal" : "public",
                 config = admin ? config : null,
                 seasons = config.Seasons, season,
                 options.RankBots, options.HumanPositions,
-                runs = ProjectRuns(data.Where(r => r.Started >= cutoff), options, admin, personal, mine)
+                scoring, currentScoring = admin ? config.Scoring(config.Season) : null,
+                championship = personal || season == "*" ? null : Championship.Calculate(visible, scoring, options.RankBots),
+                snapshots = admin ? _snapshots.List() : null, backupError = admin ? _snapshots.Error : null,
+                runs = ProjectRuns(visible, options, admin, personal, mine)
             });
         }
         catch (Exception e) when (e is SqliteException or IOException or JsonException)
@@ -110,20 +113,28 @@ public sealed partial class RaceControlWebServer
         if (!await _actionLock.WaitAsync(0, token)) return Results.Conflict(new { message = "Another action is running." });
         try
         {
-            if (_control.GetState().ServerState != "STOPPED")
-                return Results.Conflict(new { message = "Stop the race server before changing recorded history." });
             if (!context.Request.HasJsonContentType()) return Results.BadRequest();
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
                 size.MaxRequestBodySize = 128 * 1024 * 1024;
             var change = await context.Request.ReadFromJsonAsync<HistoryChange>(token);
             if (change == null) return Results.BadRequest();
+            if (change.Action == "snapshot")
+            {
+                _snapshots.Save(manual: true);
+                RecordAction(context, "History backup", true);
+                return Results.Ok(new { message = "Backup saved." });
+            }
+            if (_control.GetState().ServerState != "STOPPED")
+                return Results.Conflict(new { message = "Stop the race server before changing recorded history." });
+            if (change.Action == "restore" && change.Snapshot != null)
+                change = change with { Backup = _snapshots.Read(change.Snapshot) };
             using var db = new HistoryDatabase(_paths.LeaderboardsFile);
             db.Change(change);
             RecordAction(context, "History " + change.Action, true);
             return Results.Ok(new { message = "History updated." });
         }
         catch (InvalidDataException e) { return Results.BadRequest(new { message = e.Message }); }
-        catch (Exception e) when (e is JsonException or SqliteException or IOException)
+        catch (Exception e) when (e is JsonException or SqliteException or IOException or UnauthorizedAccessException)
         {
             return Results.BadRequest(new { message = "Cannot save history. Check the backup and available space." });
         }

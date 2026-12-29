@@ -9,6 +9,49 @@ namespace AssettoServer.RaceControl.Core.Runtime;
 public sealed class ServerProcessController(string? downloadStatsDirectory = null, string? historyFile = null) : IDisposable
 {
     private Process? _process;
+    private readonly Queue<string> _errors = new();
+    private (int Id, long Stamp, TimeSpan Cpu) _sample;
+    private double? _cpuPercent;
+
+    internal void RecordError(string message)
+    {
+        lock (_errors)
+        {
+            if (_errors.Count >= 8) _errors.Dequeue();
+            _errors.Enqueue($"{DateTime.UtcNow:HH:mm:ss} UTC · {message}");
+        }
+    }
+
+    public object Diagnostics()
+    {
+        lock (_errors)
+        {
+            var errors = _errors.Reverse().ToArray();
+            try
+            {
+                if (_process is { HasExited: false } process)
+                {
+                    process.Refresh();
+                    var now = Stopwatch.GetTimestamp();
+                    var cpu = process.TotalProcessorTime;
+                    var elapsed = Stopwatch.GetElapsedTime(_sample.Stamp, now).TotalSeconds;
+                    if (_sample.Id != process.Id || elapsed >= 1)
+                    {
+                        _cpuPercent = _sample.Id != process.Id ? null : Math.Clamp(
+                            100 * (cpu - _sample.Cpu).TotalSeconds / elapsed / Environment.ProcessorCount, 0, 100);
+                        _sample = (process.Id, now, cpu);
+                    }
+                    return new { errors, cpuPercent = _cpuPercent, memory = process.WorkingSet64,
+                        started = process.StartTime.ToUniversalTime() };
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or Win32Exception or IOException)
+            {
+                // The game can exit during sampling.
+            }
+            return new { errors };
+        }
+    }
 
     public event EventHandler<string>? LogReceived;
     public event EventHandler<ServerProcessState>? StateChanged;
@@ -201,6 +244,16 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
     {
         if (!string.IsNullOrWhiteSpace(args.Data))
         {
+            // Never forward raw server output to the browser. It can include credentials or chat.
+            if (args.Data.Contains(" ERR]") || args.Data.Contains(" FTL]"))
+                RecordError(args.Data.ToLowerInvariant() switch
+                {
+                    var line when line.Contains("socket") || line.Contains("bind") => "Network or port error",
+                    var line when line.Contains("steam") => "Steam error",
+                    var line when line.Contains("checksum") => "Content checksum error",
+                    var line when line.Contains("history") => "History recording error",
+                    _ => "Game server error · check the host log"
+                });
             LogReceived?.Invoke(this, args.Data);
         }
     }
@@ -214,6 +267,7 @@ public sealed class ServerProcessController(string? downloadStatsDirectory = nul
         if (ReferenceEquals(_process, exitedProcess))
         {
             LastExitCode = exitCode;
+            if (exitCode is not (null or 0)) RecordError($"Server exited with code {exitCode}");
             IsSimulation = false;
             ChangeState(ServerProcessState.Stopped);
         }

@@ -104,9 +104,16 @@ fi
 
 # Switch only after validating the new tree. Keep the previous version for recovery.
 release=$(mktemp -d "$base/build.XXXXXXXX")
-cp -R -- "$src"/{host,server,LICENSE,THIRD_PARTY_NOTICES.md,README.md,race-control.service,install.sh,SHA256SUMS} "$release/"
+cp -R -- "$src"/{host,server,LICENSE,THIRD_PARTY_NOTICES.md,README.md,race-control.service,install.sh,SHA256SUMS,update.py,race-control-update.service,race-control-update.timer} "$release/"
 (cd "$release" && sha256sum --strict --quiet -c SHA256SUMS)
 chmod -R u=rwX,go=rX "$release"
+if [[ -L $base/current ]]; then
+    ln -s "$(readlink -f "$base/current")" "$release.previous"
+    mv -Tf "$release.previous" "$base/previous"
+fi
+# Keep the updater available when rolling back to a build without it. Scheduling is opt-in.
+install -m 0755 "$release/update.py" "$base/update.py"
+install -m 0644 "$release"/race-control-update.{service,timer} /etc/systemd/system/
 ln -s "$release" "$release.link"
 mv -Tf "$release.link" "$base/current"
 install -m 0644 "$release/race-control.service" "$unit"

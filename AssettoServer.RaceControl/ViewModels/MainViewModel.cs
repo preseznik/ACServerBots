@@ -40,6 +40,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly CmPresetService _cmPresetService = new();
     private readonly ServerManagementService _management;
     private ServerProcessController _processController => _management.Process;
+    internal object GetServerDiagnostics() => _processController.Diagnostics();
     private readonly CancellationTokenSource _liveMonitorCancellation = new();
     private readonly FpsArenaStore _fpsArenaStore;
     private PresetStore? _presetStore;

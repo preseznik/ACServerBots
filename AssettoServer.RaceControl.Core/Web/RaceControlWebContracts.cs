@@ -82,6 +82,7 @@ public sealed record PlayerEventInfo(
 
 public interface IRaceControlWebControl
 {
+    object? GetDiagnostics() => null;
     RaceControlWebControlState GetState();
     Task<RaceControlWebActionResult> ExecuteAsync(RaceControlWebAction action,
         CancellationToken cancellationToken = default);

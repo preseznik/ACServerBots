@@ -1,7 +1,7 @@
 (() => {
   const root = document.getElementById("boards");
   const nav = document.querySelector('[data-view="boards"]');
-  const tabs = ["Race history", "Lap records", "Driver standings", "Driver profiles"];
+  const tabs = ["Race history", "Lap records", "Driver standings", "Driver profiles", "Championship"];
   let data, page = tabs[0], filters = {}, accessKey, checked = 0, version = 0, order = "Wins";
   const el = (tag, cls, ...children) => {
     const node = document.createElement(tag);
@@ -100,7 +100,7 @@
   async function change(body, warning) {
     if (!admin() || (warning && !confirm(warning))) return;
     await api("history", body);
-    showToast("History updated.");
+    showToast(body.action === "snapshot" ? "Backup saved." : "History updated.");
     await load(["season", "restore"].includes(body.action) ? null : data.season);
   }
   function download(blob, file) {
@@ -275,6 +275,15 @@
         p.history.map(({run:r,car:c,driver:d}) => [date(r),r.event,track(r),r.kind,c.model,c.grid || "—",
           r.kind !== "Race" ? "—" : c.dnf ? "DNF" : c.finished ? c.position : "Incomplete", d.laps,clock(d.best)]))));
   }
+  function championship() {
+    root.append(fields(select("Season",data.seasons.map(s => [s,s]),data.season, s => load(s))));
+    if (!data.championship) return;
+    root.append(panel(data.season + " · CHAMPIONSHIP",
+      hint("Points by finishing position · " + data.scoring.join(" / ")),
+      hint("Finished races across all tracks. Retirements score zero. Ties use wins, then podiums, then driver name."),
+      table(["Rank","Driver","Starts","Wins","Podiums","Points"], data.championship.map((r,i) =>
+        [i + 1,r.name + (r.bot ? " · AI" : ""),r.starts,r.wins,r.podiums,r.points]))));
+  }
   function settings() {
     const cfg = data.config, opts = {...cfg.options};
     function check(key, title) {
@@ -285,6 +294,7 @@
       return el("label", "check", box, title);
     }
     let next = "", season = cfg.season;
+    let scores = data.currentScoring.join(", ");
     const restore = el("input", "");
     restore.type = "file";
     restore.accept = ".json";
@@ -301,15 +311,33 @@
       el("h2","","CHAT & RETENTION"),
       fields(check("chat","Log in-game chat for admins"),input("Keep days · 0 for unlimited","number",opts.retentionDays,v => opts.retentionDays=v)),
       hint("Chat logging works independently. Commands are excluded. Tell drivers when logging is on. Retention covers all seasons and chat."),
+      el("h2","","AUTOMATIC BACKUPS"),
+      fields(input("Interval in hours · 0 for off","number",opts.backupHours,v => opts.backupHours=v),
+        input("Backups to keep · 1–100","number",opts.keepBackups,v => opts.keepBackups=v)),
+      hint("Runs while the admin Web UI service is running. The next successful backup removes older copies beyond this limit."),
       bar(button("Save settings", () => change({action:"settings", options:opts},
         [opts.public && !cfg.options.public ? "Share all recorded results and driver names with everyone who can access the player site?" : "",
           opts.retentionDays && opts.retentionDays !== cfg.options.retentionDays ? "Older results and messages will be permanently deleted." : ""].filter(Boolean).join(" ")), "primary"))),
+      panel("CHAMPIONSHIP · " + cfg.season,
+        fields(input("Points from first place down, separated by commas","text",scores,v => scores=v)),
+        hint("Overall positions count, including AI. Each co-driver earns the car’s points. New seasons inherit this table."),
+        bar(button("Save points", () => {
+          if (!/^\s*\d+(\s*,\s*\d+)*\s*$/.test(scores)) throw Error("Enter whole points separated by commas.");
+          return change({action:"points",season:cfg.season,points:scores.split(",").map(Number)},
+            "Recalculate all races in " + cfg.season + " with these points?");
+        }))),
       panel("SEASONS · " + cfg.season,fields(input("New season name","text","",v => next=v)),
         bar(button("Start season", () => change({action:"season",season:next}, "Archive the current season and start a new one?"))),
         fields(select("Season to clear",cfg.seasons.map(s=>[s,s]),season,v=>season=v)),
         bar(button("Clear season", () => change({action:"clear-season",season},"Permanently remove every result and lap in " + season + "? Chat is kept.")))),
       panel("BACKUP & RESTORE",hint("Keep backups private. They include driver identifiers, settings, all seasons and chat."),
-        bar(button("Download backup",async () => download(await api("history/backup",null,true),"race-control-history.json"))),
+        bar(button("Back up now", () => change({action:"snapshot"})),
+          button("Download backup",async () => download(await api("history/backup",null,true),"race-control-history.json"))),
+        ...(data.backupError ? [hint(data.backupError)] : []),
+        ...(data.snapshots.length ? [table(["Server backup","Size",""],data.snapshots.map(s =>
+          [new Date(s.at).toLocaleString(), Math.ceil(s.bytes/1024) + " KB",
+            button("Restore", () => change({action:"restore",snapshot:s.name},
+              "Replace history and settings with this backup? Public sharing and chat logging will be switched off."))]))] : [hint("No server backups yet.")]),
         fields(file),bar(button("Restore backup",async () => {
           if (!restore.files.length) throw Error("Choose a backup first.");
           await change({action:"restore",backup:JSON.parse(await restore.files[0].text())},
@@ -332,11 +360,12 @@
         button("Clear chat log",() => change({action:"clear-chat"},"Permanently delete all recorded messages across every season?"))),box));
   }
   function render() {
-    const pages = admin() ? [...tabs,"Chat log","Settings"] : tabs;
+    const pages = admin() ? [...tabs,"Chat log","Settings"] : data.access === "personal" ? tabs.slice(0,4) : tabs;
     if (!pages.includes(page)) page = tabs[0];
     root.replaceChildren(bar(...pages.map(p => button(p,() => { page=p; render(); },page===p ? "primary" : ""))));
     if (page === "Settings") return settings();
     if (page === "Chat log") return chat().catch(fail);
+    if (page === "Championship") return data.season === "*" ? load(data.seasons.at(-1)) : championship();
     root.append(filterPanel());
     if (page === tabs[0]) results();
     else if (page === tabs[1]) records();

@@ -114,9 +114,19 @@ public sealed partial class RaceControlWebServer
     {
         var access = Access(context);
         if (access.Role != WebRole.Admin) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        long? diskFree = null, diskTotal = null;
+        try
+        {
+            var drive = new DriveInfo(_paths.DataRoot);
+            diskFree = drive.AvailableFreeSpace;
+            diskTotal = drive.TotalSize;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        var game = _control.GetDiagnostics();
         lock (_adminLock)
             return Results.Ok(new
             {
+                game, diskFree, diskTotal, backupError = _snapshots.Error,
                 platform = OperatingSystem.IsLinux() ? "Linux" : "Windows",
                 host = _adminKey == null ? "Desktop" : "Dedicated",
                 started = _started,

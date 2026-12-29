@@ -1,12 +1,16 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.29 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.30 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 ## Optional history and chat
 
 Stop the race server in the admin Web GUI and open **Leaderboards → Settings**. Session history, public sharing and in-game chat logging are separate and off by default. Save settings and launch the event again. The default minimum is one human driver. Spectators and idle connections do not count. With history enabled, Steam players can see their own verified results by default. Public sharing allows anyone with player website access to see recorded driver names and results.
 
 The state directory holds `Leaderboards.sqlite`. Set retention in days for both sessions and chat across all seasons or leave zero for unlimited storage. Inform players before enabling recording. Only admins can read the stored chat log. Use **Download backup** to export all recorded data, including private identifiers and chat. Protect these files. Restoring replaces the archive and turns off public sharing and chat logging.
+
+In **Leaderboards → Settings**, choose an automatic backup interval in hours (zero disables it) and keep 1–100 copies. The private Web service checks every minute and writes a first backup when due. **Back up now** shares the same retention limit. Keep a separate download off the server. Server backups live in `HistoryBackups` under the state folder. Stop the game before restoring. Restore replaces history and settings, keeps the local backup schedule, and turns off public history sharing and chat logging.
+
+**Championship** scores completed races for one season. Set points from first place down in **Settings**. The default table awards 25, 18, 15, 12, 10, 8, 6, 4, 2 and 1. Changes rescore the current season. New seasons inherit the rules. Overall positions count even if AI drivers are hidden. Each co-driver gets the car's points. A retirement earns zero. Wins, podiums and then name break ties. Personal-only access hides other drivers and the championship.
 
 ## Windows x64 dedicated package
 
@@ -37,7 +41,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.29-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.30-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup
@@ -62,6 +66,26 @@ sudo systemctl start race-control
 - **Stop server** in the GUI leaves the dashboard running. `sudo systemctl stop race-control` stops both processes. Check `sudo journalctl -u race-control -b` on errors. After correcting repeated startup failures use `sudo systemctl reset-failed race-control` and start again.
 - To upgrade, verify and extract the next archive, stop the service, run `sudo ./install.sh --upgrade` from the new extracted directory, then run `sudo systemctl start race-control`. This switches `/opt/race-control/current` and updates the unit while preserving the library, configuration, key and state. Previous build directories remain under `/opt/race-control`. To roll back, run the earlier archive's installer with `--upgrade` while stopped. Restore compatible backups if needed.
 - To retire a host, use `sudo systemctl disable --now race-control`. This leaves all files and the service account in place.
+
+## Optional automatic Linux updates
+
+Managed installations include a disabled systemd timer. Use Python 3.11 or later. Back up configuration, content and runtime data first. These commands check the latest stable GitHub release, enable nightly checks around 04:00 local time and display the update log.
+
+```bash
+sudo /opt/race-control/update.py --check
+sudo systemctl enable --now race-control-update.timer
+sudo journalctl -u race-control-update.service
+```
+
+Run `sudo /opt/race-control/update.py --update` for an immediate check. The updater verifies the release digest and archive checksums, then checks again for connected drivers before stopping the service. It defers if the game is stopped, telemetry is stale or Internet hosting needs manual confirmation. A successful restart requires fresh game telemetry and the Web listener. Startup failure restores the previous binaries. The updater keeps prior builds under `/opt/race-control`. Monitor free space.
+
+For manual rollback, disable the timer first so the next check does not reapply the release. Wait for drivers to disconnect. Stop the service first if the race requires manual confirmation. Rollback switches builds without restoring older data.
+
+```bash
+sudo systemctl disable --now race-control-update.timer
+sudo /opt/race-control/update.py --rollback
+sudo systemctl start race-control
+```
 
 ## Manual build
 
@@ -91,6 +115,8 @@ host/RaceControl.Dedicated "$HOME/event.json" "$HOME/ac" "$OUT/server" "$HOME/ra
 Use a new empty state directory for each instance. Subsequent runs reuse the same directory and physics cache. Only one host may use it at a time. The staged preset can contain passwords, so keep this directory private. The live state is in `Instances/Current/race-control-live/state.json` under the state directory. Use Ctrl+C or Linux SIGTERM to request a graceful shutdown.
 
 ## Web administration
+
+**Admin** shows host and game uptime, game CPU and memory, data disk usage and recent error categories. CPU appears after two samples. Check the host log for details. With the game stopped, **Save and apply** in **Presets** or **Grid** saves the edits and selects the event for the next launch. If application fails, the saved preset remains available.
 
 The four-argument command runs without a browser listener and exits when the server exits. Add `--web 8772` to keep the dashboard running independently, even when an admin stops the game server. The web port must be separate from the game's TCP and HTTP ports.
 

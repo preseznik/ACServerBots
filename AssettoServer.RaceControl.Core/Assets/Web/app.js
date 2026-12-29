@@ -116,6 +116,13 @@ async function pollAdmin() {
     const data = await fetchJson("/api/v1/admin");
     if (token !== controlToken) return;
     adminDetails = data;
+    const errors = [...(data.game?.errors || [])];
+    if (data.backupError) errors.unshift(data.backupError);
+    document.getElementById("admin-errors").replaceChildren(...(errors.length ? errors : ["No recent errors."]).map(message => {
+      const row = document.createElement("div");
+      row.textContent = message;
+      return row;
+    }));
     adminLog.replaceChildren(...data.activity.map(item => {
       const row = document.createElement("li");
       if (!item.accepted) row.className = "rejected";
@@ -161,6 +168,12 @@ function renderAdmin() {
   const text = (id, value) => { document.getElementById("admin-" + id).textContent = value; };
   text("host-type", adminDetails.host.toUpperCase() + " HOST");
   text("host", adminDetails.platform);
+  const {game,diskFree,diskTotal} = adminDetails;
+  text("game-time", game?.started ? formatDuration(Date.parse(status.generatedAt) - Date.parse(game.started), true) : "—");
+  text("cpu", game?.cpuPercent == null ? "—" : game.cpuPercent.toFixed(1) + "%");
+  text("memory", game?.memory ? Math.round(game.memory / 1048576) + " MiB" : "—");
+  text("used", diskTotal ? (100 * (1 - diskFree / diskTotal)).toFixed(1) + "%" : "—");
+  text("free", diskFree == null ? "—" : (diskFree / 1073741824).toFixed(1) + " GiB");
   text("uptime", formatDuration(Date.parse(status.generatedAt) - Date.parse(adminDetails.started), true));
   text("state", launcher.serverState.split("  ")[0]);
   text("grid", players + " / " + bots);

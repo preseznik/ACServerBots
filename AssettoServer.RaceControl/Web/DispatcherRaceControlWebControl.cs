@@ -9,6 +9,7 @@ public sealed class DispatcherRaceControlWebControl(
     MainViewModel viewModel, Dispatcher dispatcher) : IRaceControlWebControl, IWebEventHost
 {
     public WebEventState? ReadEvent() => dispatcher.Invoke(viewModel.ReadWebEvent);
+    public object GetDiagnostics() => viewModel.GetServerDiagnostics();
 
     public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null)
         => dispatcher.Invoke(() => viewModel.TryApplyWebEvent(revision, preset, catalog));
