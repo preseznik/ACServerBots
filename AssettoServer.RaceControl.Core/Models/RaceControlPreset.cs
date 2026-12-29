@@ -26,6 +26,11 @@ public sealed class RaceControlPreset
     public NetworkOptions Network { get; set; } = new();
     public RegistrationOptions Registration { get; set; } = new();
 
+    public string? SessionSelectionError() =>
+        Mode == EventMode.Racing && !Sessions.PracticeEnabled && !Sessions.QualifyingEnabled && !Sessions.RaceEnabled
+            ? "Select at least one session: Practice, Qualifying or Race."
+            : null;
+
     // Keep an independent snapshot of the event that actually launched. The editor stays mutable.
     public RaceControlPreset ForStaging(bool forceLan = false)
     {
@@ -118,6 +123,7 @@ public sealed class SessionOptions
     public int PracticeMinutes { get; set; } = 10;
     public bool QualifyingEnabled { get; set; }
     public int QualifyingMinutes { get; set; } = 10;
+    public bool RaceEnabled { get; set; } = true;
     public int RaceLaps { get; set; } = 3;
     public int RaceOverTimeSeconds { get; set; } = 60;
     public int ResultScreenSeconds { get; set; } = 30;

@@ -278,6 +278,8 @@ The Settings window separates **General** preferences, **Local Installations**, 
 
 ## Web GUI
 
+In the admin **Presets** tab, open **Sessions** and select any combination of **Practice**, **Qualifying** and **Race**. The Windows launcher has the same checkboxes under **Sessions**. At least one session must be selected. They run in that order and repeat. Unchecking a session preserves its minutes or laps for later. For a race-only event, leave just **Race** checked. In the Web GUI, stop the server, choose **Save and apply**, then start it again. Leaderboard recording settings are separate.
+
 Race Control starts a browser dashboard automatically with the desktop launcher. The safe defaults are **enabled**, bind address `127.0.0.1`, and port `8772`; use the header's **WEB GUI** button or **View -> Open Web GUI** to open it. The Web GUI port is independent of AssettoServer's game TCP/UDP and HTTP ports. Saving changed Web GUI settings restarts only this listener.
 
 Closing the main Race Control window owns the desktop process lifetime. The close path first cancels

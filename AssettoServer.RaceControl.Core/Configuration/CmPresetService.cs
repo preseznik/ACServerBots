@@ -72,6 +72,7 @@ public sealed class CmPresetService
         preset.Sessions.PracticeMinutes = ParseInt(server.Get("PRACTICE", "TIME"), 10);
         preset.Sessions.QualifyingEnabled = server.FindSection("QUALIFY") is not null;
         preset.Sessions.QualifyingMinutes = ParseInt(server.Get("QUALIFY", "TIME"), 10);
+        preset.Sessions.RaceEnabled = server.FindSection("RACE") is not null;
         preset.Sessions.RaceLaps = ParseInt(server.Get("RACE", "LAPS"), 3);
         preset.Sessions.RaceOverTimeSeconds = ParseInt(server.Get("SERVER", "RACE_OVER_TIME"), 60);
         preset.Sessions.ResultScreenSeconds = ParseInt(server.Get("SERVER", "RESULT_SCREEN_TIME"), 30);

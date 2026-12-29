@@ -31,6 +31,8 @@ public sealed class ServerConfigurationRenderer
     {
         ArgumentNullException.ThrowIfNull(preset);
         ArgumentNullException.ThrowIfNull(catalog);
+        if (preset.SessionSelectionError() is { } error)
+            throw new InvalidOperationException(error);
         var track = catalog.Tracks.Single(candidate =>
             candidate.TrackId.Equals(preset.TrackId, StringComparison.OrdinalIgnoreCase)
             && candidate.LayoutId.Equals(preset.TrackLayoutId, StringComparison.OrdinalIgnoreCase));
@@ -137,7 +139,7 @@ public sealed class ServerConfigurationRenderer
         Set(ini, "SERVER", "TYRE_BLANKETS_ALLOWED", Bool(preset.Rules.TyreBlanketsAllowed));
         Set(ini, "SERVER", "FORCE_VIRTUAL_MIRROR", Bool(preset.Rules.VirtualMirrorAllowed));
         var racingSlotCount = grid.Count(slot => slot.Mode != SlotMode.Spectator);
-        Set(ini, "SERVER", "REVERSED_GRID_RACE_POSITIONS", preset.Sessions.ReverseGrid ? racingSlotCount : 0);
+        Set(ini, "SERVER", "REVERSED_GRID_RACE_POSITIONS", preset.Sessions.RaceEnabled && preset.Sessions.ReverseGrid ? racingSlotCount : 0);
         Set(ini, "SERVER", "REGISTER_TO_LOBBY",
             preset.Mode == EventMode.Racing && preset.Network.Hosting == HostingMode.Public ? 1 : 0);
         Set(ini, "SERVER", "MAX_CLIENTS", grid.Count);
@@ -168,7 +170,7 @@ public sealed class ServerConfigurationRenderer
             Set(ini, "QUALIFY", "IS_OPEN", 1);
         }
 
-        if (preset.Mode != EventMode.Fps)
+        if (preset.Mode != EventMode.Fps && preset.Sessions.RaceEnabled)
         {
             Set(ini, "RACE", "NAME", track.IsPointToPoint ? "Hillclimb" : $"{preset.Sessions.RaceLaps}-lap race");
             Set(ini, "RACE", "TIME", 0);
@@ -237,6 +239,7 @@ public sealed class ServerConfigurationRenderer
         // Only a staged AI=auto entry can be taken over. Reserved cars render as AI=none.
         int auto = preset.Mode == EventMode.Racing && preset.Bots.Enabled
             ? racingGrid.Count(slot => slot.Mode == SlotMode.Auto && RenderGuids(preset, slot).Length == 0) : 0;
+        bool midRaceTakeover = preset.Sessions.RaceEnabled && auto > 0 && preset.Bots.AllowMidRaceTakeover;
         Line($"UseSteamAuth: {Lower(internet)}");
         Line($"EnableUPnP: {Lower(internet && preset.Network.EnableUpnp)}");
         if (internet)
@@ -251,7 +254,7 @@ public sealed class ServerConfigurationRenderer
             if (fixedBots > 0) details.Add($"{fixedBots} fixed AI");
             if (auto > 0) details.Add(auto == 1 ? "1 Auto slot" : $"{auto} Auto slots");
             if (fixedBots + auto > 0) details.Add($"Starting AI skill {Math.Round(preset.Bots.Difficulty * 100)}%");
-            if (auto > 0 && preset.Bots.AllowMidRaceTakeover) details.Add("Mid-race takeover");
+            if (midRaceTakeover) details.Add("Mid-race takeover");
             Line($"ServerDescription: {Yaml(string.Join(" · ", details))}");
         }
         Line("IgnoreConfigurationErrors:");
@@ -294,7 +297,7 @@ public sealed class ServerConfigurationRenderer
         Line($"      Fidelity: {preset.Bots.PhysicsFidelity}");
         Line("      AssetFile: race-physics.bin");
         Line($"      Friction: {preset.Bots.SurfaceFriction.ToString("0.###", invariant)}");
-        Line($"    AllowMidRaceBotTakeover: {Lower(auto > 0 && preset.Bots.AllowMidRaceTakeover)}");
+        Line($"    AllowMidRaceBotTakeover: {Lower(midRaceTakeover)}");
         Line($"    JoinSlotSelection: {preset.Bots.JoinSlotSelection}");
         Line($"    RestartSessionOnFirstHumanConnect: {Lower(startRequirement.Count == 0 && preset.Mode != EventMode.Fps && preset.Bots.Enabled && preset.Bots.RestartWhenFirstHumanConnects)}");
         if (raceBots)

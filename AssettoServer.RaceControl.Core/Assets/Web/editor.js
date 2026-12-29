@@ -150,6 +150,8 @@
 
   function save(copy, activate = false) {
     const { id, revision, race } = draft;
+    if (!race.practiceEnabled && !race.qualifyingEnabled && !race.raceEnabled)
+      return showToast("Select at least one session in the preset.", true);
     if (activate && !confirmApply(race.name)) return;
     const session = token;
     run(async () => {
@@ -250,6 +252,38 @@
       button("Apply to host", apply, "apply needs-stop"));
   }
 
+  function sessions(r) {
+    const summary = hint("");
+    summary.setAttribute("role", "status");
+    function updateSummary() {
+      const phases = [r.practiceEnabled && "Practice", r.qualifyingEnabled && "Qualifying", r.raceEnabled && "Race"];
+      summary.textContent = phases.filter(Boolean).join(" → ") || "Select at least one session.";
+    }
+    function phase(title, enabled, key, unit, max) {
+      const value = field(r, key, unit, 1, max);
+      const input = value.querySelector("input");
+      input.setAttribute("aria-label", title + " " + unit);
+      input.disabled = !r[enabled];
+      let lastValid = r[key];
+      input.addEventListener("input", () => {
+        if (input.value && input.validity.valid) lastValid = r[key];
+      });
+      const toggle = tick(title, r[enabled], on => {
+        r[enabled] = on;
+        if (!on) input.value = r[key] = lastValid;
+        input.disabled = !on;
+        updateSummary();
+        changed();
+      });
+      return el("div", "session-field", toggle, value);
+    }
+    updateSummary();
+    return panel("SESSIONS", fields(field(r, "hour", "Start hour · 0–23", 0, 23),
+      phase("Practice", "practiceEnabled", "practice", "minutes", 1440),
+      phase("Qualifying", "qualifyingEnabled", "qualifying", "minutes", 1440),
+      phase("Race", "raceEnabled", "laps", "laps", 999)), summary);
+  }
+
   function renderPreset() {
     const r = draft.race;
     const list = select(draft.saved.map(p => [p.id, p.name]), draft.id || "", open);
@@ -278,9 +312,7 @@
       panel("RACE REGISTRATION", fields(
         tick("Open registration", r.registrationOpen, value => { r.registrationOpen = value; changed(); }),
         label("Note for drivers", note))),
-      panel("SESSIONS", fields(field(r, "hour", "Start hour · 0–23", 0, 23), field(r, "practice", "Practice · min", 0, 1440),
-        field(r, "qualifying", "Qualifying · min", 0, 1440), field(r, "laps", "Race laps", 1, 999)),
-        hint("Set practice or qualifying to 0 to skip it.")),
+      sessions(r),
       panel("AI DRIVERS", fields(label("Bots", select([[1, "Enabled"], [0, "Disabled"]], +r.bots,
         value => { r.bots = value === "1"; changed(); })),
         label("Driver model", select([[0, "Classic"], [1, "Learned racecraft"]], r.driverModel,

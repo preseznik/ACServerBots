@@ -8,7 +8,7 @@ public sealed record RaceStartRequirement(ExpectedPlayersMode Mode, int Count, I
 
     public static RaceStartRequirement Resolve(RaceControlPreset preset, IEnumerable<string>? registeredDrivers = null)
     {
-        if (preset.Mode == EventMode.Fps || preset.Sessions.ExpectedPlayers == ExpectedPlayersMode.Off)
+        if (preset.Mode == EventMode.Fps || !preset.Sessions.RaceEnabled || preset.Sessions.ExpectedPlayers == ExpectedPlayersMode.Off)
             return Off;
         if (preset.Sessions.ExpectedPlayers != ExpectedPlayersMode.Registered)
             return new(preset.Sessions.ExpectedPlayers, preset.Sessions.ManualPlayerCount, []);

@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Text.Json;
+using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Infrastructure;
+using AssettoServer.RaceControl.Core.Models;
 using AssettoServer.RaceControl.Core.Storage;
 using AssettoServer.RaceControl.Core.Web;
 using NUnit.Framework;
@@ -10,6 +12,67 @@ namespace AssettoServer.RaceControl.Tests;
 [TestFixture]
 public sealed class WebEventEditorTests
 {
+    [TestCase(true, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(false, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(true, false, true)]
+    [TestCase(false, true, true)]
+    [TestCase(true, true, true)]
+    public void SelectedSessionsSurviveSaveApplyAndContentManager(bool practice, bool qualifying, bool race)
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var paths = new RaceControlPaths(files.DataRoot);
+        var editor = new WebEventEditor(paths);
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, false);
+        if (!race) host.Preset.Sessions.ExpectedPlayers = ExpectedPlayersMode.Registered;
+        var draft = WebRace.From(host.Preset) with
+        {
+            PracticeEnabled = practice, QualifyingEnabled = qualifying, RaceEnabled = race,
+            Practice = 17, Qualifying = 9, Laps = 5
+        };
+        var id = editor.Save(host, new(null, host.Revision, false, draft), _ => []);
+        var saved = JsonSerializer.SerializeToElement(editor.Describe(host, id));
+        var active = editor.ForActivation(host, new(id, saved.GetProperty("revision").GetString()!, host.Revision), _ => []);
+        var reopened = WebRace.From(active);
+        Assert.That((reopened.Practice, reopened.Qualifying, reopened.Laps), Is.EqualTo((17, 9, 5)));
+        Assert.That((reopened.PracticeEnabled, reopened.QualifyingEnabled, reopened.RaceEnabled),
+            Is.EqualTo((practice, qualifying, race)));
+        var renderer = new ServerConfigurationRenderer();
+        var rendered = renderer.Render(active, host.Catalog);
+        var ini = rendered.ServerConfiguration;
+        Assert.That(ini.Get("PRACTICE", "TIME"), Is.EqualTo(practice ? "17" : null));
+        Assert.That(ini.Get("QUALIFY", "TIME"), Is.EqualTo(qualifying ? "9" : null));
+        Assert.That(ini.Get("RACE", "LAPS"), Is.EqualTo(race ? "5" : null));
+        Assert.That(rendered.ExtraConfiguration, Does.Not.Contain("RequiredRacePlayers:"));
+        Assert.That(rendered.ExtraConfiguration, Does.Contain("AllowMidRaceBotTakeover: " + (race ? "true" : "false")));
+        var cm = new CmPresetService();
+        cm.ExportNew(active, host.Catalog, renderer);
+        var imported = cm.Import(cm.List(files.AcRoot).Single(), files.AcRoot, files.PayloadRoot).Sessions;
+        Assert.That((imported.PracticeEnabled, imported.QualifyingEnabled, imported.RaceEnabled),
+            Is.EqualTo((practice, qualifying, race)));
+    }
+
+    [Test]
+    public void LegacyRaceOnlyPresetKeepsRaceAndCannotSaveOrRenderAnEmptySchedule()
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var editor = new WebEventEditor(new RaceControlPaths(files.DataRoot));
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, false);
+        host.Preset.Sessions = JsonSerializer.Deserialize<SessionOptions>("""{"PracticeEnabled":false,"RaceLaps":5}""")!;
+        var draft = WebRace.From(host.Preset);
+        Assert.That(draft.RaceEnabled, Is.True);
+        var empty = draft with { RaceEnabled = false };
+        Assert.That(() => editor.Save(host, new(null, host.Revision, false, empty), _ => []),
+            Throws.TypeOf<EditorError>().With.Message.Contains("at least one session"));
+        var revision = host.Revision;
+        host.Preset.Sessions.RaceEnabled = false;
+        Assert.That(host.Revision, Is.Not.EqualTo(revision));
+        Assert.Throws<InvalidOperationException>(() => new ServerConfigurationRenderer().Render(host.Preset, host.Catalog));
+    }
+
     [Test]
     public void GridOnlyEditDiffersFromAppliedRevisionUntilActivated()
     {

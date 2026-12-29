@@ -822,7 +822,7 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsChecked, ElementName=RacePhase}">
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
                                     <Style.Triggers>
@@ -927,20 +927,25 @@
                         <Border Style="{StaticResource Card}" Width="390">
                             <StackPanel>
                                 <TextBlock Text="Sessions" Style="{StaticResource SectionTitle}" />
-                                <CheckBox Content="Practice" IsChecked="{Binding Preset.Sessions.PracticeEnabled}"
-                                          ToolTip="Include an open practice session before qualifying or the race." />
+                                <TextBlock Text="Select at least one session. Sessions run in this order."
+                                           TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,10" />
+                                <CheckBox x:Name="PracticePhase" Content="Practice" IsChecked="{Binding Preset.Sessions.PracticeEnabled}"
+                                          ToolTip="Include an open practice session." />
                                 <TextBlock Text="Practice minutes" Style="{StaticResource FieldLabel}" Margin="0,7,0,5" />
-                                <TextBox Text="{Binding Preset.Sessions.PracticeMinutes}"
+                                <TextBox Text="{Binding Preset.Sessions.PracticeMinutes}" IsEnabled="{Binding IsChecked, ElementName=PracticePhase}"
                                          ToolTip="Duration of practice in minutes when practice is enabled." />
-                                <CheckBox Content="Qualifying" IsChecked="{Binding Preset.Sessions.QualifyingEnabled}" Margin="0,14,0,5"
-                                          ToolTip="Include a timed qualifying session before the race." />
+                                <CheckBox x:Name="QualifyingPhase" Content="Qualifying" IsChecked="{Binding Preset.Sessions.QualifyingEnabled}" Margin="0,14,0,5"
+                                          ToolTip="Include a timed qualifying session." />
                                 <TextBlock Text="Qualifying minutes" Style="{StaticResource FieldLabel}" />
-                                <TextBox Text="{Binding Preset.Sessions.QualifyingMinutes}"
+                                <TextBox Text="{Binding Preset.Sessions.QualifyingMinutes}" IsEnabled="{Binding IsChecked, ElementName=QualifyingPhase}"
                                          ToolTip="Duration of qualifying in minutes when qualifying is enabled." />
-                                <TextBlock Text="Race laps" Style="{StaticResource FieldLabel}" Margin="0,14,0,5" />
-                                <TextBox Text="{Binding Preset.Sessions.RaceLaps}"
+                                <CheckBox x:Name="RacePhase" Content="Race" IsChecked="{Binding Preset.Sessions.RaceEnabled}" Margin="0,14,0,5"
+                                          ToolTip="Include a race after any selected timed sessions." />
+                                <TextBlock Text="Race laps" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Preset.Sessions.RaceLaps}" IsEnabled="{Binding IsChecked, ElementName=RacePhase}"
                                          ToolTip="Number of laps required to finish the race." />
                                 <CheckBox Content="Reverse grid" IsChecked="{Binding Preset.Sessions.ReverseGrid}" Margin="0,10,0,0"
+                                          IsEnabled="{Binding IsChecked, ElementName=RacePhase}"
                                           ToolTip="Reverse the qualifying order when assigning race grid positions." />
                                 <TextBlock Text="Driver change time (minutes)" Style="{StaticResource FieldLabel}" Margin="0,14,0,5" />
                                 <TextBox Text="{Binding Preset.Sessions.DriverSwapGraceMinutes}"

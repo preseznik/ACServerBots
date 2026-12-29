@@ -1764,6 +1764,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SaveCurrentPreset(Action<RaceControlPreset>? validate = null)
     {
+        if (Preset.SessionSelectionError() is { } error)
+            throw new InvalidOperationException(error);
         var store = _presetStore ?? throw new InvalidOperationException("Preset storage is not initialized.");
         try { store.SaveDraft(Preset, false, null, validate); }
         catch (PresetConflict conflict)
@@ -2603,6 +2605,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsBusy = true;
             if (!Preset.Bots.Enabled)
                 throw new InvalidOperationException("Enable race bots before starting an accelerated simulation.");
+            if (!Preset.Sessions.RaceEnabled)
+                throw new InvalidOperationException("Enable Race in Sessions before starting an accelerated race simulation.");
 
             int recoveredServers = await _processController.StopOrphanedServersAsync(
                 _paths.InstancesDirectory);

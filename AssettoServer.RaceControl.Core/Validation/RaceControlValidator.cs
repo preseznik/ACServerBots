@@ -61,7 +61,7 @@ public sealed class RaceControlValidator
         else if (track is not null)
         {
             ErrorIf(messages, !track.HasModels, "Track", "The selected layout has no models INI or standalone KN5.");
-            if (!isFps && track.IsPointToPoint && preset.Sessions.RaceLaps != 1)
+            if (!isFps && preset.Sessions.RaceEnabled && track.IsPointToPoint && preset.Sessions.RaceLaps != 1)
                 messages.Add(new(ValidationSeverity.Warning, "Sessions", "This hillclimb stages one point-to-point run."));
             if (track.PitBoxes < 2)
             {
@@ -168,9 +168,11 @@ public sealed class RaceControlValidator
                 messages.Add(new(ValidationSeverity.Error, "Grid", waitError));
         }
 
+        if (preset.SessionSelectionError() is { } selectionError)
+            messages.Add(new(ValidationSeverity.Error, "Sessions", selectionError));
         ErrorIf(messages, !isFps && preset.Sessions.PracticeEnabled && preset.Sessions.PracticeMinutes is < 1 or > 1440, "Sessions", "Practice duration must be 1..1440 minutes.");
         ErrorIf(messages, !isFps && preset.Sessions.QualifyingEnabled && preset.Sessions.QualifyingMinutes is < 1 or > 1440, "Sessions", "Qualifying duration must be 1..1440 minutes.");
-        ErrorIf(messages, !isFps && preset.Sessions.RaceLaps is < 1 or > 999, "Sessions", "Race laps must be 1..999.");
+        ErrorIf(messages, !isFps && preset.Sessions.RaceEnabled && preset.Sessions.RaceLaps is < 1 or > 999, "Sessions", "Race laps must be 1..999.");
         ErrorIf(messages, !isFps && preset.Sessions.DriverSwapGraceMinutes is < 0 or > 60, "Sessions", "Driver change time must be 0..60 minutes.");
         ErrorIf(messages, preset.Conditions.TimeOfDayHour is < 0 or > 23,
             "Conditions", "Time of day must be between 00:00 and 23:00.");

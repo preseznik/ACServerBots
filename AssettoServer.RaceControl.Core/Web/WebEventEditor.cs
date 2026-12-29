@@ -25,15 +25,16 @@ internal sealed class EditorError(string message) : Exception(message);
 // Race drafts never carry host paths, network policy or secrets over HTTP.
 internal sealed record WebRace(string Name, string ServerName, string Track, string Weather, int Hour,
     int Practice, int Qualifying, int Laps, bool Bots, double Difficulty, double Aggression,
-    RaceDriverModel DriverModel, List<GridSlotPreset> Grid, bool RegistrationOpen, string RegistrationNote)
+    RaceDriverModel DriverModel, List<GridSlotPreset> Grid, bool RegistrationOpen, string RegistrationNote,
+    bool? PracticeEnabled = null, bool? QualifyingEnabled = null, bool? RaceEnabled = null)
 {
     internal static WebRace From(RaceControlPreset p) => new(p.Name, p.ServerName,
         string.IsNullOrEmpty(p.TrackLayoutId) ? p.TrackId : $"{p.TrackId}/{p.TrackLayoutId}",
         p.Conditions.WeatherId, p.Conditions.TimeOfDayHour,
-        p.Sessions.PracticeEnabled ? p.Sessions.PracticeMinutes : 0,
-        p.Sessions.QualifyingEnabled ? p.Sessions.QualifyingMinutes : 0,
+        p.Sessions.PracticeMinutes, p.Sessions.QualifyingMinutes,
         p.Sessions.RaceLaps, p.Bots.Enabled, p.Bots.Difficulty, p.Bots.Aggression, p.Bots.DriverModel, p.Grid,
-        p.Registration.IsOpen, p.Registration.Note);
+        p.Registration.IsOpen, p.Registration.Note,
+        p.Sessions.PracticeEnabled, p.Sessions.QualifyingEnabled, p.Sessions.RaceEnabled);
 
     internal void Update(RaceControlPreset p, AcContentCatalog catalog)
     {
@@ -80,10 +81,12 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
         p.TrackLayoutId = track.LayoutId;
         p.Conditions.WeatherId = Weather;
         if (p.Conditions.TimeOfDayHour != Hour) p.Conditions.TimeOfDayHour = Hour;
-        p.Sessions.PracticeEnabled = Practice > 0;
-        if (Practice > 0) p.Sessions.PracticeMinutes = Practice;
-        p.Sessions.QualifyingEnabled = Qualifying > 0;
-        if (Qualifying > 0) p.Sessions.QualifyingMinutes = Qualifying;
+        // Older clients use zero minutes to skip a timed session.
+        p.Sessions.PracticeEnabled = PracticeEnabled ?? Practice > 0;
+        if (PracticeEnabled.HasValue || Practice > 0) p.Sessions.PracticeMinutes = Practice;
+        p.Sessions.QualifyingEnabled = QualifyingEnabled ?? Qualifying > 0;
+        if (QualifyingEnabled.HasValue || Qualifying > 0) p.Sessions.QualifyingMinutes = Qualifying;
+        p.Sessions.RaceEnabled = RaceEnabled ?? p.Sessions.RaceEnabled;
         p.Sessions.RaceLaps = Laps;
         p.Bots.Enabled = Bots;
         p.Bots.Difficulty = Difficulty;
