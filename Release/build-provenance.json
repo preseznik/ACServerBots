@@ -1,6 +1,6 @@
 {
-  "version": "0.1.30",
-  "baselineCommit": "51367676d1c6718f6ffe6f617261101c22067458",
+  "version": "0.1.31",
+  "baselineCommit": "fdfc261a259aa78021fbbcd7feaba65813a68630",
   "fpsClientPackVersion": 60,
   "fpsMapPackVersion": 2,
   "includesCurrentFpsSourceAndAssets": true,
@@ -16,5 +16,5 @@
   "mapSourceOverrides": {
     "bo2_nuketown_2020": "authoring snapshot 0.1.16 with bus movement volume"
   },
-  "sourceSelection": "Race Control 0.1.29 with scheduled history backups, championships, save and apply, diagnostics and optional Linux updates."
+  "sourceSelection": "Race Control 0.1.30 with independent practice, qualifying and race selection in the Windows launcher and Web GUI."
 }
