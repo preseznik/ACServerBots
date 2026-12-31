@@ -31,7 +31,7 @@ public sealed class ServerConfigurationRenderer
     {
         ArgumentNullException.ThrowIfNull(preset);
         ArgumentNullException.ThrowIfNull(catalog);
-        if (preset.SessionSelectionError() is { } error)
+        if (preset.SessionSettingsError() is { } error)
             throw new InvalidOperationException(error);
         var track = catalog.Tracks.Single(candidate =>
             candidate.TrackId.Equals(preset.TrackId, StringComparison.OrdinalIgnoreCase)

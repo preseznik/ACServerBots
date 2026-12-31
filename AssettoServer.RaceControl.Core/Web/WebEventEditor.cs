@@ -27,7 +27,8 @@ internal sealed class EditorError(string message) : Exception(message);
 internal sealed record WebRace(string Name, string ServerName, string Track, string Weather, int Hour,
     int Practice, int Qualifying, int Laps, bool Bots, double Difficulty, double Aggression,
     RaceDriverModel DriverModel, List<GridSlotPreset> Grid, bool RegistrationOpen, string RegistrationNote,
-    bool? PracticeEnabled = null, bool? QualifyingEnabled = null, bool? RaceEnabled = null)
+    bool? PracticeEnabled = null, bool? QualifyingEnabled = null, bool? RaceEnabled = null,
+    int? RaceOverTimeSeconds = null, int? ResultScreenSeconds = null)
 {
     internal static WebRace From(RaceControlPreset p) => new(p.Name, p.ServerName,
         string.IsNullOrEmpty(p.TrackLayoutId) ? p.TrackId : $"{p.TrackId}/{p.TrackLayoutId}",
@@ -35,7 +36,8 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
         p.Sessions.PracticeMinutes, p.Sessions.QualifyingMinutes,
         p.Sessions.RaceLaps, p.Bots.Enabled, p.Bots.Difficulty, p.Bots.Aggression, p.Bots.DriverModel, p.Grid,
         p.Registration.IsOpen, p.Registration.Note,
-        p.Sessions.PracticeEnabled, p.Sessions.QualifyingEnabled, p.Sessions.RaceEnabled);
+        p.Sessions.PracticeEnabled, p.Sessions.QualifyingEnabled, p.Sessions.RaceEnabled,
+        p.Sessions.RaceOverTimeSeconds, p.Sessions.ResultScreenSeconds);
 
     internal void Update(RaceControlPreset p, AcContentCatalog catalog)
     {
@@ -89,6 +91,8 @@ internal sealed record WebRace(string Name, string ServerName, string Track, str
         if (QualifyingEnabled.HasValue || Qualifying > 0) p.Sessions.QualifyingMinutes = Qualifying;
         p.Sessions.RaceEnabled = RaceEnabled ?? p.Sessions.RaceEnabled;
         p.Sessions.RaceLaps = Laps;
+        p.Sessions.RaceOverTimeSeconds = RaceOverTimeSeconds ?? p.Sessions.RaceOverTimeSeconds;
+        p.Sessions.ResultScreenSeconds = ResultScreenSeconds ?? p.Sessions.ResultScreenSeconds;
         p.Bots.Enabled = Bots;
         p.Bots.Difficulty = Difficulty;
         p.Bots.Aggression = Aggression;

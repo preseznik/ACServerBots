@@ -30,18 +30,21 @@ public sealed class WebEventEditorTests
         var draft = WebRace.From(host.Preset) with
         {
             PracticeEnabled = practice, QualifyingEnabled = qualifying, RaceEnabled = race,
-            Practice = 17, Qualifying = 9, Laps = 5
+            Practice = 17, Qualifying = 9, Laps = 5, RaceOverTimeSeconds = 120, ResultScreenSeconds = 13
         };
         var id = editor.Save(host, new(null, host.Revision, false, draft), _ => []);
         var saved = JsonSerializer.SerializeToElement(editor.Describe(host, id));
         var active = editor.ForActivation(host, new(id, saved.GetProperty("revision").GetString()!, host.Revision), _ => []);
         var reopened = WebRace.From(active);
+        Assert.That((reopened.RaceOverTimeSeconds, reopened.ResultScreenSeconds), Is.EqualTo((120, 13)));
         Assert.That((reopened.Practice, reopened.Qualifying, reopened.Laps), Is.EqualTo((17, 9, 5)));
         Assert.That((reopened.PracticeEnabled, reopened.QualifyingEnabled, reopened.RaceEnabled),
             Is.EqualTo((practice, qualifying, race)));
         var renderer = new ServerConfigurationRenderer();
         var rendered = renderer.Render(active, host.Catalog);
         var ini = rendered.ServerConfiguration;
+        Assert.That(ini.Get("SERVER", "RACE_OVER_TIME"), Is.EqualTo("120"));
+        Assert.That(ini.Get("SERVER", "RESULT_SCREEN_TIME"), Is.EqualTo("13"));
         Assert.That(ini.Get("PRACTICE", "TIME"), Is.EqualTo(practice ? "17" : null));
         Assert.That(ini.Get("QUALIFY", "TIME"), Is.EqualTo(qualifying ? "9" : null));
         Assert.That(ini.Get("RACE", "LAPS"), Is.EqualTo(race ? "5" : null));
@@ -50,8 +53,46 @@ public sealed class WebEventEditorTests
         var cm = new CmPresetService();
         cm.ExportNew(active, host.Catalog, renderer);
         var imported = cm.Import(cm.List(files.AcRoot).Single(), files.AcRoot, files.PayloadRoot).Sessions;
+        Assert.That((imported.RaceOverTimeSeconds, imported.ResultScreenSeconds), Is.EqualTo((120, 13)));
         Assert.That((imported.PracticeEnabled, imported.QualifyingEnabled, imported.RaceEnabled),
             Is.EqualTo((practice, qualifying, race)));
+    }
+
+    [Test]
+    public void TimerChangesArePerPresetAndOmittedFieldsKeepSavedValues()
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var paths = new RaceControlPaths(files.DataRoot);
+        var editor = new WebEventEditor(paths);
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, false);
+        new PresetStore(paths).Save(host.Preset);
+        var original = WebRace.From(host.Preset);
+        var draft = original with { RaceOverTimeSeconds = 0, ResultScreenSeconds = 1 };
+        var id = editor.Save(host, new(host.Preset.Id, host.Revision, false, draft), _ => []);
+        var revision = JsonSerializer.SerializeToElement(editor.Describe(host, id)).GetProperty("revision").GetString()!;
+        Assert.That(revision, Is.Not.EqualTo(host.Revision));
+        var legacy = original with { RaceOverTimeSeconds = null, ResultScreenSeconds = null };
+        editor.Save(host, new(id, revision, false, legacy), _ => []);
+        var active = editor.ForActivation(host, new(id, revision, host.Revision), _ => []);
+        Assert.That((active.Sessions.RaceOverTimeSeconds, active.Sessions.ResultScreenSeconds), Is.EqualTo((0, 1)));
+        Assert.That((host.Preset.Sessions.RaceOverTimeSeconds, host.Preset.Sessions.ResultScreenSeconds), Is.EqualTo((60, 30)));
+    }
+
+    [TestCase(-1, 30)]
+    [TestCase(60, 0)]
+    [TestCase(60, -1)]
+    public void InvalidTimersCannotBeSavedOrRendered(int finish, int results)
+    {
+        using var files = new TestContentFactory();
+        files.CreateInstallation();
+        var editor = new WebEventEditor(new RaceControlPaths(files.DataRoot));
+        var host = new WebEventState(files.CreatePreset(), files.Scan(), true, false);
+        var draft = WebRace.From(host.Preset) with { RaceOverTimeSeconds = finish, ResultScreenSeconds = results };
+        Assert.Throws<EditorError>(() => editor.Save(host, new(null, host.Revision, false, draft), _ => []));
+        host.Preset.Sessions.RaceOverTimeSeconds = finish;
+        host.Preset.Sessions.ResultScreenSeconds = results;
+        Assert.Throws<InvalidOperationException>(() => new ServerConfigurationRenderer().Render(host.Preset, host.Catalog));
     }
 
     [Test]
@@ -64,6 +105,7 @@ public sealed class WebEventEditorTests
         host.Preset.Sessions = JsonSerializer.Deserialize<SessionOptions>("""{"PracticeEnabled":false,"RaceLaps":5}""")!;
         var draft = WebRace.From(host.Preset);
         Assert.That(draft.RaceEnabled, Is.True);
+        Assert.That((draft.RaceOverTimeSeconds, draft.ResultScreenSeconds), Is.EqualTo((60, 30)));
         var empty = draft with { RaceEnabled = false };
         Assert.That(() => editor.Save(host, new(null, host.Revision, false, empty), _ => []),
             Throws.TypeOf<EditorError>().With.Message.Contains("at least one session"));

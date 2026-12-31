@@ -72,6 +72,15 @@ Use **Manage…** beside **Load** and **Save** in the Windows launcher, or **Pre
 
 When a new setup matches an existing name in the same mode, choose **Overwrite**, **Make a copy** or **Cancel**. Matching ignores capitalization and surrounding spaces. Overwriting keeps the destination’s ID and player registrations. A copy gets a new ID and a unique name. In the launcher, cancelling this prompt during staging also cancels the launch.
 
+### Finish and results timers
+
+Open **Sessions & Rules** in the Windows launcher or **Presets → Sessions** in the admin Web UI. Each preset stores both timers in whole seconds.
+
+- **Race finish window** sets the maximum wait after the winner crosses the line. Results can start sooner when everyone finishes. Use 0 for immediate results. Turning Race off keeps this value for the next time you enable it.
+- **Results screen** sets how long results stay visible after each session, including Practice and Qualifying. The minimum is 1 second.
+
+New presets default to 60 seconds for the finish window and 30 seconds for results. Existing presets keep their values. For a mixed grid at Spa, try a 120-second window and 30 seconds of results. To change the hosted event in the Web UI, stop the game server, choose **Save and apply**, then start it again.
+
 ## Endurance races with driver swaps
 
 Two or more friends can share one car and hand it over during a race, as in a real endurance pit stop.

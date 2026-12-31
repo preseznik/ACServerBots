@@ -4,6 +4,7 @@
   const views = [preset, grid, library];
   let token = "", draft, catalog, busy = false, dirty = false, row = 0, search = "";
   const roles = ["Open with bot", "Bot", "Player", "Spectator"];
+  const maxSeconds = 2147483647;
 
   function el(tag, cls, ...children) {
     const node = document.createElement(tag);
@@ -152,6 +153,9 @@
     const { id, revision, race } = draft;
     if (!race.practiceEnabled && !race.qualifyingEnabled && !race.raceEnabled)
       return showToast("Select at least one session in the preset.", true);
+    const validSeconds = (value, min) => Number.isInteger(value) && value >= min && value <= maxSeconds;
+    if (!validSeconds(race.raceOverTimeSeconds, 0) || !validSeconds(race.resultScreenSeconds, 1))
+      return showToast("Use whole seconds in Sessions. The finish window can be zero. Results must last at least one second.", true);
     if (activate && !confirmApply(race.name)) return;
     const session = token;
     run(async () => {
@@ -259,29 +263,44 @@
       const phases = [r.practiceEnabled && "Practice", r.qualifyingEnabled && "Qualifying", r.raceEnabled && "Race"];
       summary.textContent = phases.filter(Boolean).join(" → ") || "Select at least one session.";
     }
-    function phase(title, enabled, key, unit, max) {
-      const value = field(r, key, unit, 1, max);
+    function sessionValue(key, unit, min, max) {
+      const value = field(r, key, unit, min, max);
       const input = value.querySelector("input");
-      input.setAttribute("aria-label", title + " " + unit);
-      input.disabled = !r[enabled];
       let lastValid = r[key];
       input.addEventListener("input", () => {
         if (input.value && input.validity.valid) lastValid = r[key];
       });
-      const toggle = tick(title, r[enabled], on => {
-        r[enabled] = on;
+      function enable(on) {
         if (!on) input.value = r[key] = lastValid;
         input.disabled = !on;
+      }
+      return { value, input, enable };
+    }
+    const finish = sessionValue("raceOverTimeSeconds", "Race finish window (seconds)", 0, maxSeconds);
+    function phase(title, enabled, key, unit, max) {
+      const duration = sessionValue(key, unit, 1, max);
+      duration.input.setAttribute("aria-label", title + " " + unit);
+      function enable(on) {
+        duration.enable(on);
+        if (enabled === "raceEnabled") finish.enable(on);
+      }
+      enable(r[enabled]);
+      const toggle = tick(title, r[enabled], on => {
+        r[enabled] = on;
+        enable(on);
         updateSummary();
         changed();
       });
-      return el("div", "session-field", toggle, value);
+      return el("div", "session-field", toggle, duration.value);
     }
     updateSummary();
     return panel("SESSIONS", fields(field(r, "hour", "Start hour · 0–23", 0, 23),
       phase("Practice", "practiceEnabled", "practice", "minutes", 1440),
       phase("Qualifying", "qualifyingEnabled", "qualifying", "minutes", 1440),
-      phase("Race", "raceEnabled", "laps", "laps", 999)), summary);
+      phase("Race", "raceEnabled", "laps", "laps", 999)), summary,
+      fields(finish.value, field(r, "resultScreenSeconds", "Results screen (seconds)", 1, maxSeconds)),
+      hint("The finish window starts when the winner crosses the line and ends early if everyone finishes. " +
+        "Use 0 for immediate results. Results appear after each session for at least 1 second."));
   }
 
   function renderPreset() {

@@ -168,8 +168,8 @@ public sealed class RaceControlValidator
                 messages.Add(new(ValidationSeverity.Error, "Grid", waitError));
         }
 
-        if (preset.SessionSelectionError() is { } selectionError)
-            messages.Add(new(ValidationSeverity.Error, "Sessions", selectionError));
+        if (preset.SessionSettingsError() is { } sessionError)
+            messages.Add(new(ValidationSeverity.Error, "Sessions", sessionError));
         ErrorIf(messages, !isFps && preset.Sessions.PracticeEnabled && preset.Sessions.PracticeMinutes is < 1 or > 1440, "Sessions", "Practice duration must be 1..1440 minutes.");
         ErrorIf(messages, !isFps && preset.Sessions.QualifyingEnabled && preset.Sessions.QualifyingMinutes is < 1 or > 1440, "Sessions", "Qualifying duration must be 1..1440 minutes.");
         ErrorIf(messages, !isFps && preset.Sessions.RaceEnabled && preset.Sessions.RaceLaps is < 1 or > 999, "Sessions", "Race laps must be 1..999.");

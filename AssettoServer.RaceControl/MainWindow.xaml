@@ -944,6 +944,13 @@
                                 <TextBlock Text="Race laps" Style="{StaticResource FieldLabel}" />
                                 <TextBox Text="{Binding Preset.Sessions.RaceLaps}" IsEnabled="{Binding IsChecked, ElementName=RacePhase}"
                                          ToolTip="Number of laps required to finish the race." />
+                                <TextBlock Text="Race finish window (seconds)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Preset.Sessions.RaceOverTimeSeconds}" IsEnabled="{Binding IsChecked, ElementName=RacePhase}"
+                                         AutomationProperties.Name="Race finish window (seconds)"
+                                         ToolTip="Maximum time for other drivers to finish after the winner. Use 0 for immediate results." />
+                                <TextBlock Text="Results screen (seconds)" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Preset.Sessions.ResultScreenSeconds}" AutomationProperties.Name="Results screen (seconds)"
+                                         ToolTip="How long to show results after each session. Minimum 1 second." />
                                 <CheckBox Content="Reverse grid" IsChecked="{Binding Preset.Sessions.ReverseGrid}" Margin="0,10,0,0"
                                           IsEnabled="{Binding IsChecked, ElementName=RacePhase}"
                                           ToolTip="Reverse the qualifying order when assigning race grid positions." />

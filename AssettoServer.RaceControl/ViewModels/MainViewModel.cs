@@ -1764,7 +1764,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SaveCurrentPreset(Action<RaceControlPreset>? validate = null)
     {
-        if (Preset.SessionSelectionError() is { } error)
+        if (Preset.SessionSettingsError() is { } error)
             throw new InvalidOperationException(error);
         var store = _presetStore ?? throw new InvalidOperationException("Preset storage is not initialized.");
         try { store.SaveDraft(Preset, false, null, validate); }
