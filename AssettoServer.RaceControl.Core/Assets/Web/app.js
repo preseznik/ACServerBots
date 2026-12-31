@@ -562,7 +562,9 @@ function drawMap() {
   const scale = Math.min((width - padding * 2) / Math.max(1, bounds.maxX - bounds.minX), (height - padding * 2) / Math.max(1, bounds.maxZ - bounds.minZ));
   const offsetX = (width - (bounds.maxX - bounds.minX) * scale) / 2;
   const offsetY = (height - (bounds.maxZ - bounds.minZ) * scale) / 2;
-  const project = (x, z) => [offsetX + (x - bounds.minX) * scale, offsetY + (bounds.maxZ - z) * scale];
+  // AC track maps use +Z down. FPS arenas use +Z up.
+  const project = (x, z) => [offsetX + (x - bounds.minX) * scale,
+    offsetY + (track.hasFpsArena ? bounds.maxZ - z : z - bounds.minZ) * scale];
 
   if (track.hasFpsArena) drawArena(ctx, track, project, scale);
   else drawTrack(ctx, track.points, project, scale);
@@ -610,8 +612,10 @@ function drawActor(ctx, car, project) {
   const heading = Number(car.headingRadians) || 0;
   ctx.save();
   ctx.translate(x, y);
-  // Telemetry starts at world -X (left). The unrotated triangle points up (+Z).
-  ctx.rotate(heading - Math.PI / 2);
+  // Match the desktop map: show travel direction at speed, facing direction at rest.
+  const vx = car.velocityX, vz = car.velocityZ;
+  ctx.rotate(track.hasFpsArena ? heading - Math.PI / 2
+    : vx * vx + vz * vz > 0.25 ? Math.atan2(vx, -vz) : -heading - Math.PI / 2);
   ctx.beginPath();
   ctx.moveTo(0, -9);
   ctx.lineTo(6, 7);

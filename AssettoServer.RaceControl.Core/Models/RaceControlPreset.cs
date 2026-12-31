@@ -372,6 +372,7 @@ public enum HostingMode { Lan, Unlisted, Public }
 
 public sealed record NetworkOptions
 {
+    public Network.LanBinding? AutomaticBinding { get; set; }
     public string BindAddress { get; set; } = "127.0.0.1";
     public ushort TcpPort { get; set; } = 9600;
     public ushort UdpPort { get; set; } = 9600;

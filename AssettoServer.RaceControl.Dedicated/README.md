@@ -1,6 +1,6 @@
 # Race Control Dedicated for Linux and Windows x64
 
-Race Control 0.1.31 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
+Race Control 0.1.32 dedicated server preview for LAN, unlisted and public races. It reads a trusted racing preset, stages a private server instance, prepares physics on the host and starts AssettoServer. The desktop launcher and dedicated host share staging and process management.
 
 Under **Presets → Sessions**, select at least one of **Practice**, **Qualifying** and **Race**. The server runs the selected sessions in that order. Unchecked sessions keep their saved durations or lap count. Stop the game server, choose **Save and apply**, then start it to use the new schedule.
 
@@ -43,7 +43,7 @@ Use a private x86-64 glibc host running systemd 247 or newer. Tested on Ubuntu 2
 Prepare a LAN racing preset with the correct private `Network.BindAddress`, UPnP off and downloads off. Supply a separate AC root containing only the cars, tracks and weather you need. The installer copies those three directories into a private, writable library. Include `system/data/surfaces.ini` in the AC root to check global surfaces too. For an existing installation, place a matching copy at `/var/lib/race-control/ac/system/data/surfaces.ini` readable by the service account. It rejects symlinks. Allow disk space for both the content copy and the staged instance.
 
 ```bash
-pkg=RaceControl-Dedicated-0.1.31-preview-linux-x64
+pkg=RaceControl-Dedicated-0.1.32-preview-linux-x64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 sudo "$pkg/install.sh" --setup
@@ -141,6 +141,14 @@ For loopback HTTP only, optionally set `ASRC_WEB_ADMIN_STEAM_IDS` to a comma-sep
 Administrator sessions last two hours. Sign out on shared devices. The Admin page shows host and server state, the current grid counts, controls and the last 20 admin actions in memory. Server logs also record the action and outcome. Key sign-ins share the label “Operator”. To revoke a key, restart the host with a new one. Stopping only the game server leaves the dashboard sessions intact.
 
 The desktop **WEB GUI** button issues a single-use two-minute code for a loopback listener. The dedicated key flow works independently of the desktop application.
+
+## Automatic game binding (DHCP)
+
+Windows and Linux dedicated hosts use a fixed game address by default. Stop the game server in **Admin**, open **Network**, select the adapter's current private IPv4 address, enable **Automatic game binding (DHCP)**, save and start. This is a host setting shared by all racing presets. Internet hosting still requires explicit approval for automatic startup.
+
+The host remembers the adapter ID, hardware address and subnet. If the original address disappears, a single replacement on that adapter and subnet can be used. The host checks every five seconds, waits for an address at startup and restarts the event on a changed address once live telemetry shows no connected drivers. A restart resets the session. A manual stop stays stopped. Check **Network status** and the host log for address changes. After an adapter replacement or subnet change, select the new address explicitly.
+
+The admin listener stays on its configured HTTPS address. If that address is unavailable, use the local key sign-in at `http://127.0.0.1:8772/admin` on the host, or reach it through an SSH tunnel using the configured port. The HTTPS listener returns when the configured IP becomes available. The host never issues a replacement certificate or enables public Web access automatically. Keep a DHCP reservation for stable admin access and router forwarding. Check forwarding after any address change.
 
 ## Optional direct LAN administration
 

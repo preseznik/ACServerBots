@@ -9,7 +9,7 @@ namespace AssettoServer.RaceControl.Core.Web;
 // Passwords are write-only. Null preserves a password and an explicit empty string removes it.
 internal sealed record WebNetwork(string Revision, string Hosting, string BindAddress,
     ushort TcpPort, ushort UdpPort, ushort HttpPort, bool Upnp, bool AutoStart,
-    string? JoinPassword, string? AdminPassword)
+    string? JoinPassword, string? AdminPassword, bool Automatic = false)
 {
     internal NetworkOptions Apply(NetworkOptions current, int dashboardPort)
     {
@@ -23,7 +23,20 @@ internal sealed record WebNetwork(string Revision, string Hosting, string BindAd
         };
         if (mode == HostingMode.Lan && (Upnp || AutoStart))
             throw new EditorError("LAN hosting cannot request Internet options.");
-        if (!NetworkAddressService.GetServerIpv4Addresses().Contains(BindAddress))
+        next.AutomaticBinding = null;
+        if (Automatic)
+        {
+            if (current.BindAddress == BindAddress && current.AutomaticBinding != null)
+                next.AutomaticBinding = current.AutomaticBinding;
+            else
+            {
+                var matches = LanBinding.Current().Where(x => x.Address == BindAddress).ToArray();
+                if (matches.Length != 1)
+                    throw new EditorError("Choose a private LAN address on a single adapter for automatic binding.");
+                next.AutomaticBinding = matches[0].Adapter;
+            }
+        }
+        else if (!NetworkAddressService.GetServerIpv4Addresses().Contains(BindAddress))
             throw new EditorError("Choose an IPv4 address on this host.");
         if (TcpPort == 0 || UdpPort == 0 || HttpPort == 0 || HttpPort == TcpPort
             || TcpPort == dashboardPort || HttpPort == dashboardPort || UdpPort == dashboardPort)
@@ -54,6 +67,7 @@ public sealed partial class RaceControlWebServer
         return new
         {
             revision = NetworkRevision(host), hosting = n.Hosting.ToString(), n.BindAddress,
+            automatic = n.AutomaticBinding != null,
             n.TcpPort, n.UdpPort, n.HttpPort, upnp = n.EnableUpnp,
             hasJoinPassword = n.JoinPassword.Length > 0, hasAdminPassword = n.AdminPassword.Length > 0,
             addresses = NetworkAddressService.GetServerIpv4Addresses(), webPort = _options.Port,

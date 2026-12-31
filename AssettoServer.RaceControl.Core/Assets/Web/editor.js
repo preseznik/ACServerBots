@@ -939,8 +939,10 @@
     byId("network-test").disabled = !running || loadingNetwork;
     byId("network-lock").textContent = stopped ? "Applies to the host and all its race presets."
       : "Stop the game server in Admin to edit network settings.";
-    const lines = [running ? n.serverName + " · " + (internet ? "Internet — " + n.hosting : "LAN / VPN") + " · " + n.bindAddress
+    const lines = [running ? n.serverName + " · " + (internet ? "Internet — " + n.hosting : "LAN / VPN")
       : "Start the game server in Admin to test its ports."];
+    lines.push(status?.bindingStatus || "Game address · " + n.bindAddress);
+    if (n.dedicated) lines.push("Admin · " + status.webAddress + "admin");
     if (running && internet) lines.push(live
       ? "Steam " + live.steam + "   ·   Kunos " + live.lobby + "   ·   Forwarding " + live.mapping
         + "\n" + (live.publicAddress || "Waiting for a public IPv4 address")
@@ -1063,6 +1065,8 @@
     if (!n.addresses.includes(n.bindAddress)) addresses.unshift([n.bindAddress, n.bindAddress + " (unavailable)"]);
     const settings = el("fieldset", "",
       fields(label("Server visibility", mode), label("Bind address", select(addresses, n.bindAddress, v => n.bindAddress = v))),
+      ...(n.dedicated ? [tick("Automatic game binding (DHCP)", n.automatic, v => n.automatic = v),
+        hint("Select a private LAN address. Follow its adapter on the same subnet. An address change restarts the event once drivers leave. Admin access stays on its configured address or localhost. Check router forwarding after a change.")] : []),
       note, fields(input("tcpPort", "TCP port"), input("udpPort", "UDP port"), input("httpPort", "HTTP / Content Manager port")),
       options, el("h2", "", "ACCESS"), fields(input("joinPassword", "Join password", true), input("adminPassword", "In-game admin password", true)),
       hint("These passwords are stored on the host. The Web UI admin key stays separate."),

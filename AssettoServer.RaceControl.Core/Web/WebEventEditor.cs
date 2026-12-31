@@ -12,6 +12,7 @@ namespace AssettoServer.RaceControl.Core.Web;
 public sealed record WebEventState(RaceControlPreset Preset, AcContentCatalog Catalog, bool Stopped, bool CanInstall, bool AutoStart = false, Network.ServerHosting? RunningHosting = null)
 {
     public string Revision => WebEventEditor.Revision(Preset);
+    public string? BindingStatus { get; init; }
 }
 
 public interface IWebEventHost

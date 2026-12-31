@@ -11,28 +11,45 @@ internal sealed class DedicatedControl(ServerManagementService management, RaceC
     AcContentCatalog initialCatalog, PlayerRegistrationStore registrations, ActiveEventStore store, bool startOnBoot) : IRaceControlWebControl, IWebEventHost
 {
     private volatile DedicatedEvent _current = new(management, initial, initialCatalog, registrations, startOnBoot);
+    // The address monitor runs outside the Web request lock.
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public WebEventState ReadEvent() => _current.ReadEvent();
     public object GetDiagnostics() => management.Process.Diagnostics();
 
     public bool TryApplyEvent(string revision, RaceControlPreset? preset, AcContentCatalog catalog, bool? autoStart = null)
     {
-        var current = ReadEvent();
-        if (!current.Stopped || revision != current.Revision) return false;
-        bool boot = autoStart ?? current.AutoStart;
-        var next = new DedicatedEvent(management, preset ?? current.Preset, catalog, registrations, boot);
-        if (preset != null) store.Save(preset, boot);
-        _current = next;
-        return true;
+        if (!_gate.Wait(0)) return false;
+        try
+        {
+            var current = ReadEvent();
+            if (!current.Stopped || revision != current.Revision) return false;
+            bool boot = autoStart ?? current.AutoStart;
+            var next = new DedicatedEvent(management, preset ?? current.Preset, catalog, registrations, boot);
+            if (preset != null) store.Save(preset, boot);
+            _current = next;
+            return true;
+        }
+        finally { _gate.Release(); }
     }
 
-    public Task LaunchAsync(bool restart, CancellationToken token) => _current.LaunchAsync(restart, token);
+    public Task LaunchOnBootAsync(CancellationToken token) => _current.LaunchAsync(false, token, onBoot: true);
+    public async Task CheckAddressAsync(CancellationToken token)
+    {
+        if (!_gate.Wait(0)) return;
+        try { await _current.CheckAddressAsync(token); }
+        finally { _gate.Release(); }
+    }
     public RaceControlWebControlState GetState() => _current.GetState();
     public PlayerEventInfo GetPlayerEvent() => _current.GetPlayerEvent();
     public WebOverview GetOverview() => _current.GetOverview();
     public string? GetMediaPath(string key) => _current.GetMediaPath(key);
-    public Task<RaceControlWebActionResult> ExecuteAsync(RaceControlWebAction action, CancellationToken token)
-        => _current.ExecuteAsync(action, token);
+    public async Task<RaceControlWebActionResult> ExecuteAsync(RaceControlWebAction action, CancellationToken token)
+    {
+        if (!_gate.Wait(0)) return RaceControlWebActionResult.Rejected("The host is busy. Try again shortly.");
+        try { return await _current.ExecuteAsync(action, token); }
+        finally { _gate.Release(); }
+    }
     public Task<RaceControlWebActionResult> SetEnvironmentAsync(RaceControlWebEnvironmentRequest request,
         CancellationToken token) => _current.SetEnvironmentAsync(request, token);
 }
@@ -42,26 +59,81 @@ internal sealed class DedicatedEvent(ServerManagementService management, RaceCon
 {
     public WebEventState ReadEvent() => new(preset, catalog,
         !_staging && management.Process.State == ServerProcessState.Stopped, true, autoStart,
-        management.Process.State == ServerProcessState.Running ? management.Instance?.Hosting : null);
+        management.Process.State == ServerProcessState.Running ? management.Instance?.Hosting : null)
+    {
+        BindingStatus = _bindingStatus
+    };
 
     private volatile bool _staging;
+    private bool _waitingForLease;
+    private string? _lastLaunch;
+    private volatile string? _bindingStatus;
     private readonly Dictionary<string, AcCar> _cars =
         catalog.Cars.ToDictionary(car => car.Id, StringComparer.OrdinalIgnoreCase);
     private readonly AcTrackLayout? _track = catalog.Tracks.FirstOrDefault(track =>
         track.TrackId == preset.TrackId && track.LayoutId == preset.TrackLayoutId);
 
-    public async Task LaunchAsync(bool restart, CancellationToken token)
+    private string? GameAddress() => preset.Network.AutomaticBinding is { } binding
+        ? binding.Resolve(preset.Network.BindAddress, LanBinding.Current()) : preset.Network.BindAddress;
+
+    private bool Idle()
+    {
+        if (management.Instance is not { } instance) return false;
+        var client = new LiveRaceControlClient(instance.RootPath);
+        return File.GetLastWriteTimeUtc(client.SnapshotPath) > DateTime.UtcNow.AddSeconds(-10)
+            && client.TryReadSnapshot() is { ServerRunning: true, Cars.Count: > 0 } live
+            && !live.Cars.Any(c => c.IsConnected);
+    }
+
+    public async Task CheckAddressAsync(CancellationToken token)
+    {
+        if (preset.Network.AutomaticBinding == null) return;
+        var running = management.Process.State == ServerProcessState.Running;
+        var previous = running ? management.Instance?.Hosting?.Address : null;
+        var address = GameAddress();
+        _bindingStatus = $"DHCP · configured {preset.Network.BindAddress} · current {address ?? "unavailable"}"
+            + (running ? $" · running on {previous}" : "");
+        if (address == null || address == previous) return;
+        if (!running && !_waitingForLease && (_lastLaunch == null || _lastLaunch == address)) return;
+        if (running && !Idle())
+        {
+            _bindingStatus += " · waiting for an idle grid";
+            return;
+        }
+        Console.WriteLine($"Automatic game binding: {previous ?? "waiting"} -> {address}");
+        try { await LaunchAsync(running, token, recovery: true); }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            Console.Error.WriteLine($"Automatic game binding failed: {ex.Message}");
+            _bindingStatus += " · recovery failed, check the host log";
+        }
+    }
+
+    public async Task LaunchAsync(bool restart, CancellationToken token, bool onBoot = false, bool recovery = false)
     {
         _staging = true;
         try
         {
-            if (preset.Network.IsInternet && !NetworkAddressService.GetPrivateIpv4Addresses().Contains(preset.Network.BindAddress))
+            var address = GameAddress();
+            if (address == null)
+            {
+                if (!onBoot) throw new InvalidDataException("The selected adapter has no matching private LAN address.");
+                _waitingForLease = true;
+                Console.WriteLine("Waiting for the selected LAN adapter to obtain an address.");
+                return;
+            }
+            if (preset.Network.IsInternet && !NetworkAddressService.GetPrivateIpv4Addresses().Contains(address))
                 throw new InvalidDataException("Choose this host's LAN address for Internet hosting.");
             var requirement = RaceStartRequirement.Resolve(preset, registrations.List(preset.Id).Select(x => x.SteamId));
-            var instance = await management.StageAsync(preset.ForStaging(), catalog,
-                cancellationToken: token, startRequirement: requirement, restart: restart);
+            var staging = preset.ForStaging();
+            staging.Network.BindAddress = address;
+            var instance = await management.StageAsync(staging, catalog,
+                cancellationToken: token, startRequirement: requirement, restart: restart,
+                canRestart: recovery ? () => Idle() && GameAddress() == address : null);
             Console.WriteLine($"Staged {instance.SlotCount} slots, {instance.BotSlotCount} bots. Physics cache hit: {instance.PhysicsCacheHit}");
             management.Start();
+            _lastLaunch = address;
+            _waitingForLease = false;
         }
         finally { _staging = false; }
     }
@@ -91,6 +163,7 @@ internal sealed class DedicatedEvent(ServerManagementService management, RaceCon
                     await LaunchAsync(action == RaceControlWebAction.RestartServer, token);
                     return RaceControlWebActionResult.Success("Server process started.");
                 case RaceControlWebAction.StopServer when state.CanStopServer:
+                    _lastLaunch = null;
                     await management.StopAsync();
                     return RaceControlWebActionResult.Success("Server stopped.");
                 case RaceControlWebAction.StartSession when state.CanStartSession:

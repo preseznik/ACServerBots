@@ -126,6 +126,8 @@ public sealed partial class RaceControlWebServer
                     if (!PrivateControl) return Results.StatusCode(403);
                     if (!host.Stopped) throw new EditorError("Stop the server before changing network settings.");
                     var edit = await Read<WebNetwork>();
+                    if (edit.Automatic && _adminKey == null)
+                        throw new EditorError("Automatic binding requires a dedicated host.");
                     if (edit.Revision != NetworkRevision(host)) throw new EditorError("Host settings changed. Reload Network.");
                     var next = host.Preset.ForStaging();
                     next.Network = edit.Apply(next.Network, _options.Port);

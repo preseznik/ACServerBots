@@ -4,6 +4,7 @@ using System.Text.Json;
 using AssettoServer.RaceControl.Core.Configuration;
 using AssettoServer.RaceControl.Core.Content;
 using AssettoServer.RaceControl.Core.Infrastructure;
+using AssettoServer.RaceControl.Core.Network;
 using AssettoServer.RaceControl.Core.Players;
 using AssettoServer.RaceControl.Core.Runtime;
 using AssettoServer.RaceControl.Core.Storage;
@@ -124,10 +125,41 @@ try
             if (state == ServerProcessState.Stopped) shutdown.Cancel();
         };
 
-    await using var dashboard = web ? new RaceControlWebServer(webOptions,
-        paths, control, Console.WriteLine, registrations, adminKey: adminKey) : null;
+    RaceControlWebServer? dashboard = null;
+    async Task CheckDashboardAsync()
+    {
+        // Never follow the game onto another IP. A LAN certificate is issued for the
+        // configured IP, and a different interface is not approved for administration.
+        var network = control.ReadEvent().Preset.Network;
+        bool available = bind == "127.0.0.1" || (network.BindAddress == bind && network.AutomaticBinding is { } binding
+            ? binding.Resolve(bind, LanBinding.Current()) == bind
+            : NetworkAddressService.GetServerIpv4Addresses().Contains(bind));
+        var local = new RaceControlWebServerOptions(true, "127.0.0.1", port)
+        {
+            PlayerCertificatePath = webOptions.PlayerCertificatePath
+        };
+        var options = available ? webOptions : local;
+        if (dashboard?.BrowserUrl == options.BrowserUrl && dashboard.IsRunning) return;
+        if (dashboard != null) await dashboard.DisposeAsync();
+        if (!available) Console.WriteLine($"Admin address {bind} unavailable. Using authenticated localhost access only.");
+        dashboard = new RaceControlWebServer(options, paths, control, Console.WriteLine, registrations, adminKey: adminKey);
+        try { await dashboard.StartAsync(shutdown.Token); }
+        catch (Exception ex) when (available && bind != "127.0.0.1" &&
+            ex is IOException or System.Net.Sockets.SocketException)
+        {
+            // DHCP can remove the address between enumeration and Kestrel's bind.
+            await dashboard.DisposeAsync();
+            Console.Error.WriteLine($"Admin listener unavailable. Using localhost only. {ex.Message}");
+            dashboard = new RaceControlWebServer(local, paths, control, Console.WriteLine, registrations, adminKey: adminKey);
+            await dashboard.StartAsync(shutdown.Token);
+        }
+    }
+
     try
     {
+        if (web && !webOptions.TryValidate(out var validationError)) throw new InvalidDataException(validationError);
+        if (web && bind != "127.0.0.1" && certificate == null)
+            throw new InvalidDataException("A LAN dashboard requires HTTPS.");
         // An admin may remove a folder used by the startup preset. Keep the editor
         // accessible so the missing content can be restored after a service restart.
         if (web && (!catalog.Tracks.Any(t => t.TrackId == preset.TrackId && t.LayoutId == preset.TrackLayoutId)
@@ -137,20 +169,25 @@ try
             Console.WriteLine("Internet hosting awaits confirmation in the Web GUI.");
         else
         {
-            try { await control.LaunchAsync(false, shutdown.Token); }
+            try { await control.LaunchOnBootAsync(shutdown.Token); }
             catch (Exception error) when (web && error is not OperationCanceledException)
             {
                 Console.Error.WriteLine($"Startup failed. Review the event and Network in the Web GUI. {error.Message}");
             }
         }
-        if (dashboard != null)
-            await dashboard.StartAsync(shutdown.Token);
-        await Task.Delay(Timeout.Infinite, shutdown.Token);
+        if (!web) await Task.Delay(Timeout.Infinite, shutdown.Token);
+        await CheckDashboardAsync();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        while (await timer.WaitForNextTickAsync(shutdown.Token))
+        {
+            await CheckDashboardAsync();
+            await control.CheckAddressAsync(shutdown.Token);
+        }
     }
     catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
     finally
     {
-        if (dashboard != null) await dashboard.StopAsync();
+        if (dashboard != null) await dashboard.DisposeAsync();
         if (management.Process.State != ServerProcessState.Stopped) await management.StopAsync();
     }
     return web ? 0 : management.Process.LastExitCode ?? 0;

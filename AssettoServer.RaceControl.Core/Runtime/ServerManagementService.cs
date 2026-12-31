@@ -17,7 +17,8 @@ public sealed class ServerManagementService(RaceControlPaths paths, RaceControlV
     public async Task<StagedInstance> StageAsync(RaceControlPreset preset, AcContentCatalog catalog,
         IProgress<StagingProgress>? progress = null, CancellationToken cancellationToken = default,
         RaceStartRequirement? startRequirement = null,
-        Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads = null, bool restart = false)
+        Func<IReadOnlyList<EventDownload>, DownloadSelection?>? reviewDownloads = null, bool restart = false,
+        Func<bool>? canRestart = null)
     {
         if (!restart && Process.State != ServerProcessState.Stopped)
             throw new InvalidOperationException("Stop the server before staging another event.");
@@ -26,6 +27,8 @@ public sealed class ServerManagementService(RaceControlPaths paths, RaceControlV
             // A manual stop during preparation must stay stopped.
             if (Process.State != ServerProcessState.Running || Instance is null)
                 throw new OperationCanceledException();
+            if (canRestart != null && !canRestart())
+                throw new InvalidOperationException("Network restart deferred. Waiting for an idle grid and a stable address.");
             await StopAsync();
         }
 

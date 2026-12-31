@@ -135,6 +135,7 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             }
             // A private bind alone still accepts requests forwarded by the router.
             if (context.Connection.RemoteIpAddress is not { } remote
+                || (IsLoopback && !IPAddress.IsLoopback(remote))
                 || (!PlayersOnly && (!RaceControlValidator.TryHostAddress(remote.ToString(), out _, out _)
                     || context.Request.Headers.Keys.Any(h => h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
                         || h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))))
@@ -283,6 +284,8 @@ public sealed partial class RaceControlWebServer : IAsyncDisposable
             // Only admins can operate the server and race; others watch.
             controlToken = access.Role == WebRole.Admin ? access.Session!.CsrfToken : null,
             networkAdmin = PrivateControl && access.Role == WebRole.Admin && _control is IWebEventHost,
+            bindingStatus = access.Role == WebRole.Admin && _adminKey != null && _control is IWebEventHost host
+                ? host.ReadEvent()?.BindingStatus : null,
             launcher,
             live,
         });
